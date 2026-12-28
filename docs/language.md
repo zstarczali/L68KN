@@ -641,10 +641,11 @@ fast.
 
 * The blitter draws large areas quickly, but the start of each drawing costs time. One `fill_rect` of 100 x 100 is
   faster than 100 calls of `plot`.
-* Use few planes and draw only what changes. A `cls` of 5 planes takes about half a frame on an A500.
+* Use few planes and draw only what changes. A `cls` of 5 planes takes a little more than a
+  frame on an A500.
 * Take things out of loops: `table[i].pos.x` is worked out again each time it is written; a local `long` is not.
-* A multiplication or division by a constant power of two is a shift. Other divisions and everything `fixed` except
-  `+` and `-` are slow. Make tables of `sin` and `cos` results if you need many.
+* A multiplication or division by a constant is faster than one by a variable, fastest by a power of two. Everything
+  `fixed` except `+` and `-` is slow. Make tables of `sin` and `cos` results if you need many.
 * Hardware sprites, the copper and music cost next to nothing.
 * A program that needs more than a frame for a picture runs slower on the A500. Count with `frames()` instead of loop
   rounds if speeds have to be equal everywhere.

@@ -1590,7 +1590,7 @@ function command(long k) -> bool
     elseif k == 0x402 then
         help(true)
     elseif k == 0x401 then
-        message = "L68KN 1.1.0, a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
+        message = "L68KN 1.1.1, a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
     elseif k == K_UP or k == K_DOWN then
         vertical = true
         if key_ctrl() then total = ROWS - 1 else total = 1 end

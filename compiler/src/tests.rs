@@ -692,6 +692,82 @@ layer(2) pattern(4) scroll_to({x2}, {y2}) layer(1) scroll_to({x}, {y})\nwhile tr
     }
 }
 
+/// Constants get shorter code than variables: the results must be those of 32-bit arithmetic.
+#[test]
+fn arithmetic_with_constants() {
+    let values = [0, 1, -1, 7, -8, 255, 4095, 32767, 32768, -32768, 65535, 65536, -65537, 1000000, -7654321, 305419896, i32::MAX, i32::MIN];
+    let consts = [2, 3, 4, 5, 7, 10, 15, 24, 37, 40, 96, 127, 128, 129, 320, 1000, 4097, 32767, 32768, 40000, 65535, 65536, 65537, 100000, 1 << 30, -1, -2, -3, -10, -40, -300, -65535, -70000];
+    let init: String = values.iter().enumerate().map(|(i, v)| format!("v[{i}] = {}\n", if *v == i32::MIN { "1 << 31".into() } else { v.to_string() })).collect();
+    let body: String = consts.iter().map(|c| format!("    print(a * {c}, {c} * a, a / {c}, a % {c}, a + 1 - (a - 3) * {c})\n")).collect();
+    let mut want = String::new();
+    for a in values {
+        for c in consts {
+            let m = a.wrapping_mul(c);
+            let e = a.wrapping_add(1).wrapping_sub(a.wrapping_sub(3).wrapping_mul(c));
+            want += &format!("{m} {m} {} {} {e}\n", a.wrapping_div(c), a.wrapping_rem(c));
+        }
+    }
+    let src = format!("long v[{}]\n{init}for i = 0, {} do\n    long a = v[i]\n{body}end\n", values.len(), values.len() - 1);
+    let check = |o: String| for (i, (x, y)) in o.lines().zip(want.lines()).enumerate() {
+        assert_eq!(x, y, "{} and {}", values[i / consts.len()], consts[i % consts.len()]);
+    };
+    let o = out(&src);
+    assert_eq!(o.lines().count(), want.lines().count());
+    check(o);
+    let mut a = Amiga::new(true);
+    a.start(&build(&format!("chipset aga\nconsole()\n{src}")), "\n");
+    assert_eq!(a.run(2000), Some(0));
+    assert_eq!(a.output.lines().count(), want.lines().count());
+    check(a.output);
+}
+
+/// Rows are drawn by the processor, whole words without reading the screen, texts in one go:
+/// the picture must be the one of single pixels and single letters.
+#[test]
+fn fast_drawing_is_exact() {
+    let run = |src: String| {
+        let mut a = Amiga::new(false);
+        a.start(&build(&format!("screen(320, 256, 5)\nfor i = 0, 31 do color(i, i * 0x080808) end\n{src}\nwhile true do end")), "\n");
+        a.run(1500);
+        assert_eq!(a.bus.wild, None);
+        a.bus.render()
+    };
+    let mut seed = 1u32;
+    let mut rnd = |n: u32| { seed = seed.wrapping_mul(1103515245).wrapping_add(12345); (seed >> 16) % n };
+    let (mut fast, mut slow) = ("cls(9)\n".to_string(), "cls(9)\n".to_string());
+    slow += "function box(long x, long y, long w, long h, long c)\n    for j = y, y + h - 1 do for i = x, x + w - 1 do plot(i, j, c) end end\nend\n";
+    for y in 0..120 {
+        let (x, w) = match y % 4 { 0 => (rnd(20) * 16, rnd(8) * 16 + 16), 1 => (rnd(300), rnd(16) + 1), 2 => (rnd(200), rnd(90) + 1), _ => (290, 60) };
+        let (h, c) = (if y % 10 == 0 { 2 } else { 1 }, rnd(32));
+        fast += &format!("fill_rect({x}, {}, {w}, {h}, {c})\n", y * 2);
+        slow += &format!("box({x}, {}, {w}, {h}, {c})\n", y * 2);
+    }
+    assert!(run(fast) == run(slow), "rows");
+
+    let text = "Hello, World! 0123456789 {|}~ and the rest of a long line that wraps";
+    for (ink, paper) in [(31, 0), (0, 31), (5, 26), (21, 21), (12, -1), (0, -1)] {
+        let head = format!("cls(9)\nink({ink})\npaper({paper})\n");
+        let (mut a, mut b) = (head.clone(), head);
+        for (row, col, n) in [(0, 0, 68), (3, 1, 5), (4, 2, 6), (5, 3, 7), (6, 37, 9), (9, 0, 40), (12, 39, 2), (30, 5, 68)] {
+            a += &format!("at({row}, {col})\nwrite(\"{}\")\n", &text[..n]);
+            b += &format!("at({row}, {col})\n");
+            for c in text[..n].chars() { b += &format!("write(\"{c}\")\n"); }
+        }
+        let (a, b) = (run(a), run(b));
+        assert!(a == b, "text {ink} on {paper}");
+    }
+    let picture = |ink, paper| run(format!("cls({})\nink({ink})\npaper({paper})\nat(2, 1)\nwrite(\"{}\")", if paper < 0 { 6 } else { paper }, &text[..30])).2;
+    let plain = picture(31, 0);
+    assert!(plain.iter().any(|p| p[0] > 0));
+    for (ink, paper) in [(0, 31), (5, 26), (12, -1), (0, -1)] {
+        let (i, back) = (ink as usize, if paper < 0 { 6 } else { paper as usize });
+        let p = picture(ink, paper);
+        let level = |c: usize| p.iter().zip(&plain).find(|(_, q)| (q[0] > 0) == (c == 1)).unwrap().0[0];
+        assert!(level(1) as usize / 8 == i / 2 * 2 || level(1) as usize / 17 == i / 2, "ink {ink} on {back}");
+        for (x, q) in p.iter().zip(&plain) { assert_eq!(x[0], level((q[0] > 0) as usize)); }
+    }
+}
+
 /// Moving objects leave the picture as it was; sprites with 15 colours and wide ones.
 #[test]
 fn objects_and_wide_sprites() {

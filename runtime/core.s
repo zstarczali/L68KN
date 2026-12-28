@@ -409,6 +409,13 @@ rt_fillb:
 ; d0 * d1 -> d0
 rt_mul:
 	move.l d0,d2
+	or.l d1,d2
+	swap d2
+	tst.w d2
+	bne.s .long
+	mulu d1,d0			; both are small
+	rts
+.long:	move.l d0,d2
 	move.l d1,d3
 	swap d2
 	swap d3
@@ -428,7 +435,16 @@ rt_udiv:
 	move.l d0,d2
 	clr.w d2
 	swap d2
-	divu d1,d2
+	cmp.w d1,d2
+	bcc.s .two
+	divu d1,d0			; the result has 16 bits
+	moveq #0,d1
+	swap d0
+	move.w d0,d1
+	clr.w d0
+	swap d0
+	rts
+.two:	divu d1,d2
 	move.w d2,d3
 	move.w d0,d2
 	divu d1,d2
@@ -484,7 +500,7 @@ rt_mod:
 .a:	move.l d0,d4
 	bpl.s .b
 	neg.l d0
-.b:	bsr.s rt_udiv
+.b:	bsr rt_udiv
 	move.l d1,d0
 	tst.l d4
 	bpl.s .c
@@ -1026,14 +1042,7 @@ rt_print_str:
 	bsr rt_need_screen
 	moveq #0,d7
 	move.b (a0)+,d7
-	bra.s .in
-.l:	moveq #0,d0
-	move.b (a0)+,d0
-	move.l a0,-(sp)
-	bsr rt_putc
-	move.l (sp)+,a0
-.in:	dbra d7,.l
-	rts
+	bra rt_text
 rt_print_nl:
 	moveq #10,d0
 	bra.s rt_emit
@@ -1051,15 +1060,17 @@ rt_emit:
 write_mem:
 	move.l 8(sp),a0
 	move.l 4(sp),d7
-	subq.l #1,d7
-	bmi.s .no
-.l:	moveq #0,d0
-	move.b (a0)+,d0
-	move.l a0,-(sp)
-	bsr.s rt_emit
-	move.l (sp)+,a0
-	dbra d7,.l
-.no:	rts
+	tst.b rt_console(a4)
+	bne.s .con
+	bsr rt_need_screen
+	bra rt_text
+.l:	move.b (a0)+,d0
+	movem.l d7/a0,-(sp)
+	bsr.s rt_conc
+	movem.l (sp)+,d7/a0
+.con:	subq.l #1,d7
+	bpl.s .l
+	rts
 
 ; console output, buffered up to the end of the line
 rt_conout:
