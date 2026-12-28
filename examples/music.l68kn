@@ -1,0 +1,50 @@
+-- music.l68kn -- a ProTracker module, played by the frame interrupt
+--
+--  * asset tune = music("tune.mod"): a module with 4 channels
+--  * music_play repeats it, music_once plays it once
+--  * music_channels(7) keeps channel 3 for sound effects
+-- Space: stop / start, B: a sound over the music, + -: volume, Esc ends
+asset tune = music("assets/tune.mod")
+asset drum = sample("assets/drum.wav")
+
+screen(320, 256, 3)
+double_buffer()
+music_play(tune)
+long colours[] = {GREEN, CYAN, YELLOW, RED}
+long loud = 64
+long c
+long n
+while true do
+    c = inkey()
+    if c == 27 then break end
+    if c == ' ' then
+        if music_playing() then music_stop() else music_play(tune) end
+    end
+    if c == '+' and loud < 64 then loud += 8 end
+    if c == '-' and loud > 0 then loud -= 8 end
+    music_volume(loud)
+    if c == 'b' then
+        music_channels(7)           -- 1 + 2 + 4: channels 0 to 2
+        sample_play(3, drum, 64)
+    end
+    if not sample_playing(3) then music_channels(15) end
+
+    cls(0)
+    ink(WHITE)
+    at(1, 2)
+    write("A ProTracker module")
+    ink(CYAN)
+    at(4, 2)
+    write("Space  stop / start")
+    at(5, 2)
+    write("B      a drum over the music")
+    at(6, 2)
+    write("+ -    volume ", loud)
+    for i = 0, 3 do
+        n = music_level(i) * 4
+        rect(30, 80 + i * 36, 260, 24, BLUE)
+        fill_rect(32, 82 + i * 36, n, 20, colours[i])
+    end
+    flip()
+end
+exit(0)

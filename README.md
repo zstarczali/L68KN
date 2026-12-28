@@ -33,7 +33,7 @@ Start from the floppy `dist/l68kn.adf`, which `sh tools/build.sh` makes (see bel
 | Shift + cursor keys, mouse | select |
 | Ctrl + cursor keys | page up and down, start and end of the line |
 | Ctrl F, F3, Ctrl G | find, find next, go to line |
-| F1 or Help | help on the word at the cursor |
+| F1 or Help | the manual at the word under the cursor; C: contents, N P: pages, F: find |
 | F10 or mouse | menus |
 
 `l68knc prog.l68kn [output]` is the same compiler for the Shell. It has bigger tables, needs about 1 MB of
@@ -49,13 +49,13 @@ dist/l68knc --convert image ship.png               # optional: saves the Amiga c
 python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in build/uae.png
 ```
 
-`tools/build.sh` needs Rust and Python 3. The VS Code extension is `dist/l68kn-0.1.0.vsix`: highlighting,
+`tools/build.sh` needs Rust and Python 3. The VS Code extension is `dist/l68kn-1.0.0.vsix`: highlighting,
 errors, help, and F5 / Shift+F5 to run on an A1200 / A500 in WinUAE.
 
 ## More
 
-- [The language](docs/language.md), [the library](docs/library.md)
-- `examples/`: hello, classes, shapes, palette, sprites, images, sound, files, asm
+- [The manual](docs/language.md), [the library](docs/library.md)
+- `examples/`: 33 programs, from `hello` to a little space `shooter`
 - [CLAUDE.md](CLAUDE.md): how the parts fit together
 
 ## License

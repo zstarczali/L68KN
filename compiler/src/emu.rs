@@ -67,7 +67,7 @@ impl Bus {
         let (w, h) = ((self.reg(0x58) & 63) as u32, (self.reg(0x58) >> 6) as u32);
         let (w, h) = (if w == 0 { 64 } else { w }, if h == 0 { 1024 } else { h });
         let desc = con1 & 2 != 0;
-        assert!(con1 & 0x1c == 0 && (!desc || (con | con1) >> 12 == 0), "this blit is not emulated");
+        assert!(con1 & 0x1c == 0, "this blit is not emulated");
         let dir = |v: u32| if desc { v.wrapping_neg() } else { v };
         let mut p = [self.rl(0x50), self.rl(0x4c), self.rl(0x48), self.rl(0x54)];
         let m = [self.reg(0x64), self.reg(0x62), self.reg(0x60), self.reg(0x66)].map(|m| m as i16 as i32 as u32);
@@ -85,7 +85,9 @@ impl Bus {
                 }
                 let b = if on[1] { self.w16(p[1]) } else { self.reg(0x72) };
                 let c = if on[2] { self.w16(p[2]) } else { self.reg(0x70) };
-                let sh = |old: u16, new: u16, s: u16| (((old as u32) << 16 | new as u32) >> s) as u16;
+                let sh = |old: u16, new: u16, s: u16| {
+                    if desc { ((((new as u32) << 16 | old as u32) << s) >> 16) as u16 } else { (((old as u32) << 16 | new as u32) >> s) as u16 }
+                };
                 let d = Self::minterm(con, sh(pa, a, sa), if on[1] { sh(pb, b, sb) } else { b }, c);
                 (pa, pb) = (a, b);
                 if on[3] {
@@ -140,6 +142,10 @@ impl Bus {
             e += if neg { bm } else { am };
             neg = e < 0;
         }
+        // the chip counts in its registers: they are not what they were
+        self.regs[0x40 / 2] = con & 0xfff | x << 12;
+        self.regs[0x42 / 2] = con1 & !0x40 | if neg { 0x40 } else { 0 };
+        self.regs[0x52 / 2] = e as u16;
     }
 
     /// Run the copper list and draw the bitplanes: width, height, RGB pixels.
@@ -548,9 +554,24 @@ impl Amiga {
                     self.output.extend(data.iter().map(|c| *c as char));
                 } else {
                     let name = self.open[&h].0.clone();
-                    self.files.get_mut(&name).unwrap().extend_from_slice(&data);
+                    let pos = self.open[&h].1;
+                    let f = self.files.get_mut(&name).unwrap();
+                    f.resize(f.len().max(pos + n), 0);
+                    f[pos..pos + n].copy_from_slice(&data);
+                    self.open.get_mut(&h).unwrap().1 += n;
                 }
                 r = n as u32;
+            }
+            (DOS, 66) => {
+                let (h, to, mode) = (d(1), d(2) as i32, d(3) as i32);
+                let len = self.files[&self.open[&h].0].len() as i32;
+                let pos = &mut self.open.get_mut(&h).expect("Seek: bad handle").1;
+                let new = to + [0, *pos as i32, len][(mode + 1) as usize];
+                r = -1i32 as u32;
+                if (0..=len).contains(&new) {
+                    r = *pos as u32;
+                    *pos = new as usize;
+                }
             }
             (DOS, 60) => r = 1,
             (DOS, 72) => {

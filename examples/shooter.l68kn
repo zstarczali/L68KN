@@ -1,0 +1,353 @@
+-- shooter.l68kn -- a little space shooter
+--
+-- Two screens in turn: on the hidden one everything old is wiped with
+-- rectangles, then every object is drawn again by the blitter.
+-- Joystick, or cursor keys and Space. Esc ends.
+asset sheet = image("assets/ships.png")
+asset boom = sample("assets/boom.wav")
+asset zap = sample("assets/zap.wav")
+
+-- pictures of 16 x 16 pixels in the sheet, eight in a row
+const PLAYER = 0         -- 3 frames of 4 pictures
+const ENEMY = 12         -- kind k, frame f: ENEMY + 2k + f
+const MISSILE = 22       -- 2 frames
+const BOOM = 24          -- 4 frames
+const BULLET = 28        -- 2 frames
+
+const CRAB = 0
+const WASP = 1
+const ARROW = 2
+const ORB = 3
+const BOMBER = 4
+
+const NMISSILES = 6
+const NENEMIES = 6
+const NBULLETS = 6
+const NSTARS = 40
+const BOTTOM = 220
+byte points[] = {10, 20, 30, 40, 50}
+
+-- ---------------------------------------------------------------- drawing
+
+-- what was drawn on each of the two screens
+const MOST = 80
+long page = 0
+long hudleft = 2         -- screens that need new numbers
+long ndrawn[2]
+word wipex[2][MOST]
+word wipey[2][MOST]
+
+function put(long x, long y, long picture)
+    long n = ndrawn[page]
+    if x <= -16 or x >= 320 or y <= -16 or y >= 256 or n >= MOST then return end
+    draw_image_part(sheet, x, y, picture % 8 * 16, picture / 8 * 16, 16, 16)
+    wipex[page][n] = x + 16         -- a word has no sign
+    wipey[page][n] = y + 16
+    ndrawn[page] = n + 1
+    if y < 8 then hudleft = 3 end   -- it goes over the numbers
+end
+
+function wipe()
+    for i = 0, ndrawn[page] - 1 do fill_rect(wipex[page][i] - 16, wipey[page][i] - 16, 16, 16, 0) end
+    ndrawn[page] = 0
+end
+
+long starx[NSTARS]
+long stary[2][NSTARS]
+
+function stars()
+    long speed
+    long y
+    for i = 0, NSTARS - 1 do
+        speed = 1 + i % 3
+        plot(starx[i], stary[page][i], 0)
+        y = stary[1 - page][i] + speed
+        if y >= 256 then y = 12 end
+        stary[page][i] = y
+        plot(starx[i], y, 16 - speed * 5)
+    end
+end
+
+-- ---------------------------------------------------------------- the game
+
+long px = 144
+long py = BOTTOM
+long score = 0
+long lives = 3
+long cooldown = 0
+long safe = 0            -- nothing hurts for so many frames
+long pboom = 0           -- the player's explosion
+
+class Missile
+    bool active
+    long x
+    long y
+    function move()
+        if not self.active then return end
+        self.y -= 6
+        if self.y < -16 then self.active = false end
+        put(self.x, self.y, MISSILE + (frames() >> 2 & 1))
+    end
+end
+
+class Bullet
+    bool active
+    long x
+    long y
+    long dx
+    function move()
+        if not self.active then return end
+        self.y += 3
+        self.x += self.dx
+        if self.y > 256 or self.x < -16 or self.x > 320 then self.active = false end
+        put(self.x, self.y, BULLET + (frames() >> 3 & 1))
+    end
+end
+
+Missile missiles[NMISSILES]
+Bullet bullets[NBULLETS]
+
+function shoot(long x, long y)
+    for i = 0, NBULLETS - 1 do
+        if not bullets[i].active then
+            bullets[i].active = true
+            bullets[i].x = x
+            bullets[i].y = y + 8
+            bullets[i].dx = 0
+            if px > x + 8 then bullets[i].dx = 1 end
+            if px + 24 < x then bullets[i].dx = -1 end
+            return
+        end
+    end
+end
+
+class Enemy
+    long kind
+    long x
+    long y
+    long centre
+    long phase
+    long speed
+    long sway            -- how far to the side
+    long turn            -- and how fast
+    long health
+    long boom            -- the explosion's time, 0: it flies
+
+    function spawn()
+        -- more kinds come as the score grows
+        self.kind = random(min(5, 2 + score / 150))
+        self.y = -20 - random(100)
+        self.centre = 60 + random(190)
+        self.phase = random(256)
+        self.boom = 0
+        self.health = 1
+        self.speed = 1
+        self.sway = 48
+        self.turn = 2
+        if self.kind == WASP then
+            self.speed = 2
+            self.sway = 24
+            self.turn = 7
+        elseif self.kind == ARROW then
+            self.speed = 3
+            self.sway = 0
+        elseif self.kind == ORB then
+            self.sway = 32
+            self.turn = 1
+        elseif self.kind == BOMBER then
+            self.sway = 8
+            self.turn = 1
+            self.health = 3
+        end
+    end
+
+    function move()
+        if self.boom > 0 then
+            self.boom -= 1
+            put(self.x, self.y, BOOM + (23 - self.boom) / 6)
+            if self.boom == 0 then self.spawn() end
+            return
+        end
+        self.y += self.speed
+        if self.kind == ARROW then
+            if self.centre < px + 4 then self.centre += 1 end
+            if self.centre > px + 12 then self.centre -= 1 end
+        end
+        self.phase += self.turn
+        self.x = self.centre + round(sin(self.phase) * self.sway)
+        if self.y > 256 then self.spawn() end
+        if self.y > 0 and self.y < 150 and (self.kind == ORB or self.kind == BOMBER) then
+            if random(90) == 0 then shoot(self.x, self.y) end
+        end
+        put(self.x, self.y, ENEMY + self.kind * 2 + (frames() >> 3 & 1))
+    end
+
+    -- hit: true when it explodes
+    function damage() -> bool
+        self.health -= 1
+        if self.health > 0 then
+            self.y -= 4
+            return false
+        end
+        self.boom = 23
+        sample_play(2, boom, 56)
+        return true
+    end
+
+    -- is the box x, y, w, h in its body?
+    function meets(long x, long y, long w, long h) -> bool
+        if self.boom > 0 or self.y < -8 then return false end
+        return x + w > self.x + 1 and x < self.x + 15 and y + h > self.y + 2 and y < self.y + 14
+    end
+end
+
+Enemy enemies[NENEMIES]
+
+function hud()
+    if hudleft == 0 then return end
+    hudleft -= 1
+    at(0, 1)
+    ink(4)
+    write("SCORE ", score, "    ")
+    at(0, 31)
+    ink(5)
+    write("LIVES ", lives)
+end
+
+function new_game()
+    score = 0
+    lives = 3
+    px = 144
+    py = BOTTOM
+    safe = 60
+    for i = 0, NENEMIES - 1 do enemies[i].spawn() end
+    for i = 0, NMISSILES - 1 do missiles[i].active = false end
+    for i = 0, NBULLETS - 1 do bullets[i].active = false end
+    hudleft = 2
+end
+
+function fire()
+    for i = 0, NMISSILES - 1 do
+        if not missiles[i].active then
+            missiles[i].active = true
+            missiles[i].x = px + 8
+            missiles[i].y = py - 10
+            sample_play(1, zap, 32)
+            cooldown = 8
+            return
+        end
+    end
+end
+
+function player_hit()
+    pboom = 31
+    lives -= 1
+    hudleft = 2
+    sample_play(2, boom, 64)
+end
+
+function trigger() -> bool
+    return key(KEY_SPACE) or (joy(1) & JOY_FIRE) ~= 0
+end
+
+function game_over()
+    -- the text is put on the screen that is seen next
+    at(12, 15)
+    ink(12)
+    write("GAME OVER")
+    at(14, 10)
+    ink(1)
+    write("fire to play again")
+    flip()
+    while trigger() and not key(KEY_ESC) do vsync() end
+    while not trigger() and not key(KEY_ESC) do vsync() end
+    for i = 0, 1 do
+        cls(0)
+        flip()
+    end
+    ndrawn[0] = 0
+    ndrawn[1] = 0
+    new_game()
+end
+
+function player()
+    long j = joy(1)
+    long picture
+    if pboom > 0 then
+        pboom -= 1
+        put(px + 8, py + 8, BOOM + (31 - pboom) / 8)
+        if pboom == 0 then safe = 90 end
+        return
+    end
+    if ((j & JOY_LEFT) ~= 0 or key(KEY_LEFT)) and px > 0 then px -= 3 end
+    if ((j & JOY_RIGHT) ~= 0 or key(KEY_RIGHT)) and px < 288 then px += 3 end
+    if ((j & JOY_UP) ~= 0 or key(KEY_UP)) and py > 100 then py -= 2 end
+    if ((j & JOY_DOWN) ~= 0 or key(KEY_DOWN)) and py < BOTTOM then py += 2 end
+    if cooldown > 0 then cooldown -= 1 end
+    if cooldown == 0 and trigger() then fire() end
+    if safe > 0 then
+        safe -= 1
+        if (safe & 4) ~= 0 then return end          -- it blinks
+    end
+    picture = PLAYER + (frames() >> 2) % 3 * 4
+    put(px, py, picture)
+    put(px + 16, py, picture + 1)
+    put(px, py + 16, picture + 2)
+    put(px + 16, py + 16, picture + 3)
+end
+
+function collisions()
+    for e = 0, NENEMIES - 1 do
+        for m = 0, NMISSILES - 1 do
+            if missiles[m].active and enemies[e].meets(missiles[m].x + 7, missiles[m].y + 4, 2, 6) then
+                missiles[m].active = false
+                if enemies[e].damage() then
+                    score += points[enemies[e].kind]
+                    hudleft = 2
+                end
+            end
+        end
+        if safe == 0 and pboom == 0 and enemies[e].meets(px + 6, py + 4, 20, 24) then
+            enemies[e].health = 1
+            if enemies[e].damage() then player_hit() end
+        end
+    end
+    for b = 0, NBULLETS - 1 do
+        if bullets[b].active and safe == 0 and pboom == 0 then
+            if abs(bullets[b].x - px - 8) < 10 and abs(bullets[b].y - py - 8) < 14 then
+                bullets[b].active = false
+                player_hit()
+            end
+        end
+    end
+end
+
+-- ---------------------------------------------------------------- start
+
+if not screen(320, 256, 4) then exit(20) end
+image_palette(sheet)
+double_buffer()
+for i = 0, NSTARS - 1 do
+    starx[i] = random(320)
+    stary[0][i] = 12 + random(244)
+    stary[1][i] = stary[0][i]
+end
+new_game()
+while not key(KEY_ESC) do
+    wipe()
+    stars()
+    player()
+    for i = 0, NMISSILES - 1 do missiles[i].move() end
+    for i = 0, NENEMIES - 1 do enemies[i].move() end
+    for i = 0, NBULLETS - 1 do bullets[i].move() end
+    collisions()
+    hud()
+    if lives == 0 and pboom == 0 then
+        game_over()
+        page = 0
+    else
+        flip()
+        page = 1 - page
+    end
+end
+exit(0)

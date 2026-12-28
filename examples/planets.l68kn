@@ -1,0 +1,61 @@
+-- planets.l68kn -- circles and ellipses, some of them half off the screen
+--
+--  * a planet with a ring and a moon that goes behind it
+--  * a ball whose shadow is a flat ellipse
+byte starx[] = {12, 40, 77, 101, 140, 166, 199, 230, 250, 20, 60, 120, 180, 215, 245, 90}
+byte stary[] = {10, 30, 6, 44, 18, 52, 12, 36, 70, 80, 120, 140, 100, 130, 160, 170}
+const FLOOR = 232
+
+-- half of the ring: 0 the front, 128 the back
+function ring(long start)
+    long x = 130 + round(cos(start) * 80)
+    long y = 110 + round(sin(start) * 18)
+    long nx
+    long ny
+    for i = 1, 16 do
+        nx = 130 + round(cos(start + i * 8) * 80)
+        ny = 110 + round(sin(start + i * 8) * 18)
+        line(x, y, nx, ny, 5)
+        x = nx
+        y = ny
+    end
+end
+
+screen(320, 256, 4)
+long pal[] = {$000022, $ffffff, $ffb000, $ff7000, $dddd60, $b09030, $2050c0, $50a0e0, $000000, $ff3030, $ffd0d0}
+for i = 0, len(pal) - 1 do color(i, pal[i]) end
+double_buffer()
+long angle = 0
+fixed height = 110
+fixed speed = 0
+long mx
+long my
+while inkey() == 0 and mouse_clicks() == 0 do
+    cls(0)
+    for i = 0, 15 do plot(starx[i] * 5 / 4, stary[i], 1) end
+    fill_circle(310, -10, 46, 2)            -- the sun
+    circle(310, -10, 54, 3)
+
+    mx = 130 + round(cos(angle) * 105)
+    my = 110 + round(sin(angle) * 34)
+    if my < 110 then fill_circle(mx, my, 7, 4) end
+    ring(128)
+    fill_circle(130, 110, 38, 6)
+    fill_circle(120, 98, 12, 7)
+    ring(0)
+    if my >= 110 then fill_circle(mx, my, 7, 4) end
+    angle += 2
+
+    speed -= 0.35
+    height += speed
+    if height < 0 then
+        height = 0
+        speed = -speed * 0.9
+        if speed < 1 then speed = 8 end
+    end
+    fill_ellipse(262, FLOOR, 18 - round(height) / 10, 3, 8)
+    fill_circle(262, FLOOR - 13 - round(height), 12, 9)
+    fill_circle(257, FLOOR - 18 - round(height), 3, 10)
+    flip()
+end
+exit(0)

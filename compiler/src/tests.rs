@@ -306,6 +306,217 @@ fn errors() {
     }
 }
 
+/// What LZ80N can do too: the direction, files with a place, the parent's methods.
+#[test]
+fn files_directions_and_super() {
+    let o = out("
+print(atan2(0, 5), atan2(5, 5), atan2(7, 0), atan2(5, -5), atan2(0, -3), atan2(-9, 0), atan2(-100000, 100000), atan2(0, 0))
+long bad = 0
+for i = 0, 255 do
+    long d = (atan2(long(sin(i) * 500), long(cos(i) * 500)) - i) & 255
+    if d > 1 and d < 255 then bad += 1 end
+end
+print(bad, note_hertz(57))
+long f = file_open(\"a\", true)
+print(file_write(f, \"xhello\", 7))
+file_close(f)
+f = file_append(\"a\")
+byte bang[1]
+bang[0] = '!'
+print(file_write(f, bang, 1), file_pos(f), file_seek(f, 3), file_getc(f), file_pos(f), file_seek(f, 99))
+file_seek(f, 7)
+print(file_getc(f), file_getc(f))
+file_close(f)
+f = file_append(\"new\")
+file_write(f, addr(bad), 4)
+file_close(f)
+print(file_exists(\"new\"), file_exists(\"old\"), file_size(\"new\"))
+class A
+    long n
+    function init(long x) self.n = x end
+    function name() -> string return \"A\" .. self.n end
+end
+class B extends A
+    function init(long x) super.init(x * 2) super.n += 1 end
+    function name() -> string return super.name() .. \"B\" end
+end
+class C extends B
+    function name() -> string return super.name() .. \"C\" end
+end
+C c
+c.init(4)
+print(c.name())
+");
+    assert_eq!(o, "0 32 64 96 128 192 224 0\n0 440\ntrue\ntrue 8 true 101 4 false\n33 -1\ntrue false 4\nA9BC\n");
+}
+
+/// Every program in the manual compiles, and the ones that end by themselves run.
+#[test]
+fn manual() {
+    let text = std::fs::read_to_string("../docs/language.md").unwrap().replace('\r', "");
+    let blocks: Vec<&str> = text.split("```lua\n").skip(1).map(|b| b.split("```").next().unwrap()).collect();
+    assert!(blocks.len() >= 15);
+    for b in blocks {
+        let exe = compile(Path::new("../examples/manual.l68kn"), Some(b)).unwrap_or_else(|e| panic!("{e:?} in\n{b}")).exe;
+        let mut a = Amiga::new(true);
+        a.start(&exe, "\n");
+        for _ in 0..20 {
+            a.keys("esc");
+            if let Some(r) = a.run(60) {
+                assert_eq!(r, 0, "{b}");
+                break;
+            }
+        }
+        assert_eq!(a.allocated.len(), a.start_hunks, "this does not end or leaks:\n{b}");
+    }
+}
+
+/// Shapes, mirrored pictures and touching sprites, checked by the programs themselves.
+#[test]
+fn shapes_flips_and_collisions() {
+    let dir = Path::new("target/flips");
+    std::fs::create_dir_all(dir).unwrap();
+    std::fs::copy("testdata/rgb.png", dir.join("p.png")).unwrap();
+    std::fs::copy("testdata/sprite.png", dir.join("s.png")).unwrap();
+    let src = "
+asset p = image(\"p.png\")
+asset s = sprite(\"s.png\")
+const RED = 7                   -- a name of the library, used otherwise
+screen(320, 200, 5)
+long w = image_width(p)
+long h = image_height(p)
+if w > 100 then w = 100 end
+if h > 60 then h = 60 end
+long bad = 0
+function compare(long x, long y, long sx, long sy, long pw, long ph, long f)
+    cls(0)
+    draw_image_part(p, 5, 3, sx, sy, pw, ph)
+    draw_image_part_flip(p, x, y, sx, sy, pw, ph, f)
+    for j = 0, ph - 1 do
+        for i = 0, pw - 1 do
+            long a = x + i
+            long b = y + j
+            if (f & FLIP_X) ~= 0 then a = x + pw - 1 - i end
+            if (f & FLIP_Y) ~= 0 then b = y + ph - 1 - j end
+            if a >= 0 and a < 320 and b >= 0 and b < 200 then
+                if point(a, b) ~= point(5 + i, 3 + j) then bad += 1 end
+            end
+        end
+    end
+    if point(x - 1, y) ~= 0 or point(x + pw, y) ~= 0 or point(x, y - 1) ~= 0 or point(x, y + ph) ~= 0 then bad += 1000 end
+end
+long got = 0
+for f = 0, 3 do
+    compare(130, 80, 0, 0, w, h, f)
+    compare(137, 90, 3, 2, 7, 5, f)
+    compare(141, 70, 1, 0, w - 2, 3, f)
+    compare(-3, 190, 0, 0, w, h, f)
+    compare(319 - w / 2, -4, 0, 0, w, h, f)
+end
+cls(0)
+draw_image(p, 0, 0)
+draw_image_flip(p, 130, 80, FLIP_X | FLIP_Y)
+if point(130 + image_width(p) - 1, 80 + image_height(p) - 1) ~= point(0, 0) then bad += 1 end
+cls(0)
+fill_circle(60, 60, 20, 1)
+circle(60, 60, 20, 3)
+fill_ellipse(160, 60, 20, 20, 1)
+fill_ellipse(60, 140, 50, 10, 2)
+ellipse(160, 140, 50, 10, 4)
+fill_triangle(220, 10, 300, 20, 230, 90, 5)
+triangle(220, 110, 300, 120, 230, 190, 6)
+fill_ellipse(-10, 100, 15, 0, RED)
+long n = 0
+for y = 30, 90 do
+    for x = 30, 90 do
+        if (point(x, y) ~= 0) ~= (point(x + 100, y) ~= 0) then n += 1 end
+    end
+end
+print(\"\", bad, n)
+long want = 0
+if point(10, 140) == 2 and point(109, 140) == 2 and point(9, 140) == 0 and point(60, 130) == 2 and point(60, 150) == 2 and point(60, 151) == 0 then want += 1 end
+if point(110, 140) == 4 or point(210, 140) == 4 then want += 2 end
+if point(160, 130) == 4 and point(160, 140) == 0 and point(160, 150) == 4 then want += 4 end
+if point(220, 10) == 5 and point(300, 20) == 5 and point(230, 90) == 5 and point(240, 30) == 5 and point(300, 60) == 0 then want += 8 end
+if point(220, 110) == 6 and point(300, 120) == 6 and point(230, 190) == 6 and point(240, 130) == 0 then want += 16 end
+if point(5, 100) == RED and point(6, 100) == 0 then want += 32 end
+scroll_pixels(0, 100, 5)
+if point(295, 20) == 5 and point(296, 20) ~= 5 and point(300, 120) == 6 then want += 64 end
+scroll_pixels(0, 200, -15)
+if point(310, 20) == 5 and point(315, 120) == 6 and point(314, 120) == 6 then want += 128 end
+if want ~= 255 then bad += 100000 * (256 + want) end
+sprite_set(2, s, 0)
+sprite_set(3, s, 0)
+sprite_move(2, 100, 100)
+n = 0
+for x = 80, 120 do
+    sprite_move(3, x, 100)
+    if sprite_collision(2, 3) then n += 1 end
+end
+sprite_move(3, 100, 180)
+print(n, sprite_collision(3, 2), any_key())
+if n < 20 or n > 31 or sprite_collision(3, 2) or any_key() then bad += 1000000000 end
+file_save(\"done\", addr(bad), 4)
+";
+    let exe = compile(&dir.join("t.l68kn"), Some(src)).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    for aga in [false, true] {
+        let mut a = Amiga::new(aga);
+        a.start(&exe, "\n");
+        for _ in 0..60 {
+            assert_eq!(a.run(100), None);
+            if a.files.contains_key("done") {
+                break;
+            }
+        }
+        a.run(10);
+        a.save_png(&format!("target/flips-{aga}.png"));
+        assert_eq!(a.files["done"], [0; 4], "wrong pixels");
+        a.keys("esc");
+        assert_eq!(a.run(60), Some(0));
+        assert_eq!(a.allocated.len(), a.start_hunks);
+    }
+}
+
+/// A small module made here: notes, volume, a loop, speed and the end.
+#[test]
+fn modules() {
+    let mut m = vec![0u8; 1084 + 2 * 1024 + 64];
+    m[42..50].copy_from_slice(&[0, 32, 0, 40, 0, 8, 0, 8]); // 32 words, volume 40, loop 8 + 8
+    m[950] = 2;
+    m[953] = 1;
+    m[1080..1084].copy_from_slice(b"M.K.");
+    let mut cell = |pat: usize, row: usize, ch: usize, c: [u8; 4]| m[1084 + pat * 1024 + row * 16 + ch * 4..][..4].copy_from_slice(&c);
+    cell(0, 0, 0, [0x01, 0xac, 0x10, 0x00]); // C-2
+    cell(0, 0, 1, [0x00, 0x00, 0x0f, 0x03]); // speed 3
+    cell(0, 1, 0, [0x00, 0x00, 0x0c, 0x10]); // volume 16
+    cell(0, 2, 3, [0x00, 0xd6, 0x1c, 0x20]); // C-3, volume 32
+    cell(0, 3, 0, [0x01, 0x1d, 0x03, 0x20]); // slide to G-2
+    cell(0, 4, 0, [0x00, 0x00, 0x0d, 0x00]); // the next pattern
+    cell(1, 1, 0, [0x00, 0x00, 0x0a, 0x08]); // down
+    cell(1, 3, 0, [0x00, 0x00, 0x0d, 0x00]);
+    std::fs::create_dir_all("target/mod").unwrap();
+    std::fs::write("target/mod/t.mod", &m).unwrap();
+    let dir = Path::new("target/mod/t.l68kn");
+    let src = "console()\nasset t = music(\"t.mod\")\nmusic_once(t)\nlong n = frames()\nwhile music_playing() do vsync() end\nprint(frames() - n)";
+    let exe = compile(dir, Some(src)).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    let mut a = Amiga::new(false);
+    a.start(&exe, "\n");
+    let end = a.run(300);
+    assert_eq!(end, Some(0));
+    let n: i32 = a.output.trim().parse().unwrap();
+    assert!((26..=28).contains(&n), "9 rows of 3 frames took {n}");
+    let of = |r: u32| a.bus.audio.iter().filter(|x| x.0 == r).map(|x| x.1).collect::<Vec<_>>();
+    let dedup = |mut v: Vec<u16>| { v.dedup(); v };
+    assert_eq!(dedup(of(0xa6)), [428, 396, 364]); // 32 less in two ticks
+    assert_eq!(dedup(of(0xa8)), [40, 16, 8, 0]);
+    assert_eq!(dedup(of(0xd6)), [214]);
+    assert_eq!(dedup(of(0xd8)), [32, 0]);
+    assert_eq!(of(0xa4)[of(0xa4).len() - 2..], [32, 8]);
+    assert_eq!(a.allocated.len(), a.start_hunks);
+    let bad = compile(dir, Some("asset t = music(\"../../testdata/rgb.png\")"));
+    assert!(format!("{:?}", bad.err().unwrap()).contains("ProTracker"));
+}
+
 fn pixel(a: &Amiga, x: usize, y: usize) -> [u8; 3] {
     let (w, _, p) = a.bus.render();
     p[y * w + x]
@@ -478,6 +689,49 @@ fn ide_edits_builds_and_runs() {
     assert_eq!(a.allocated.len(), a.start_hunks, "memory was not given back");
 }
 
+/// F1 on a keyword, a library function and an unknown word; contents, pages, search.
+#[test]
+fn ide_help() {
+    let mut a = ide(false, &[], "t.l68kn");
+    let mut n = 0;
+    let mut shot = |a: &mut Amiga| {
+        settle(a);
+        n += 1;
+        a.save_png(&format!("target/help-{n}.png"));
+        a.bus.render().2
+    };
+    a.text("repeat");
+    a.keys("F1");
+    let page = shot(&mut a);
+    a.text(" npp");
+    assert!(shot(&mut a) == page, "Space, N, P, P come back to the page");
+    a.keys("up down");
+    assert!(shot(&mut a) == page);
+    a.keys("esc ret");
+    a.text("sprite_move");
+    a.keys("F1");
+    let function = shot(&mut a);
+    a.keys("esc ret");
+    a.text("zzz");
+    a.keys("F1");
+    let contents = shot(&mut a);
+    a.keys("down down down ret");
+    let types = shot(&mut a);
+    a.text("f");
+    a.text("Sprite_Move(");
+    a.keys("ret");
+    shot(&mut a);
+    a.text("c");
+    a.keys("esc");
+    settle(&mut a);
+    a.text("ok");
+    a.keys("C-s");
+    settle(&mut a);
+    a.save_png("target/help-after.png");
+    assert_eq!(a.files["t.l68kn"], b"repeat\n    sprite_move\n    zzzok");
+    assert!(page != function && function != contents && contents != types);
+}
+
 #[test]
 fn ide_shows_the_error() {
     let mut a = ide(true, &[("e.l68kn", "long a = 1\n\nprint(a, b)\n")], "e.l68kn");
@@ -532,22 +786,37 @@ fn many_big_arrays() {
 /// Every example compiles, runs on both machines and ends without a leak.
 #[test]
 fn examples() {
-    for e in std::fs::read_dir("../examples").unwrap() {
-        let p = e.unwrap().path();
-        if p.extension().is_none_or(|x| x != "l68kn") {
-            continue;
+    let mut list: Vec<_> = std::fs::read_dir("../examples").unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|x| x == "l68kn")).collect();
+    list.sort();
+    assert!(list.len() > 30);
+    // compiled one after the other, run on four threads
+    let list: Vec<_> = list.iter().map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), compile(p, None).unwrap_or_else(|e| panic!("{e:?}")).exe)).collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| while let Some((name, exe)) = list.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                example(name, exe);
+            });
         }
-        let name = p.file_stem().unwrap().to_string_lossy().into_owned();
-        let exe = compile(&p, None).unwrap_or_else(|e| panic!("{e:?}")).exe;
-        for aga in [false, true] {
-            let mut a = Amiga::new(aga);
-            a.start(&exe, "\n");
-            assert_eq!(a.run(400), None, "{name} ended by itself");
-            a.save_png(&format!("target/example-{name}-{aga}.png"));
-            a.keys("esc");
-            assert_eq!(a.run(300), Some(0), "{name} does not end");
-            assert_eq!(a.allocated.len(), a.start_hunks, "{name} leaks");
+    });
+}
+
+fn example(name: &str, exe: &[u8]) {
+    for aga in [false, true] {
+        let mut a = Amiga::new(aga);
+        a.start(exe, "\n");
+        assert_eq!(a.run(400), None, "{name} ended by itself");
+        a.save_png(&format!("target/example-{name}-{aga}.png"));
+        // Esc, held for a fifth of a second as a person does
+        a.events.push_back((1, 0x45, 0, 0, 0));
+        let mut end = a.run(10);
+        if end.is_none() {
+            a.events.push_back((1, 0xc5, 0, 0, 0));
+            end = a.run(290);
         }
+        assert_eq!(end, Some(0), "{name} does not end");
+        assert_eq!(a.allocated.len(), a.start_hunks, "{name} leaks");
+        assert_eq!(a.bus.wild, None, "{name} touches foreign memory");
     }
 }
 
@@ -721,4 +990,24 @@ fn speed_of_conversion() {
         let b = native(&[("p.l68kn", b"chipset ocs\n".to_vec())], "p.l68kn out");
         println!("{n}: {} instructions", a.instructions - b.instructions);
     }
+}
+
+/// One example after some frames: NAME=shooter KEYS="40" FRAMES=600 cargo test pictures -- --ignored
+/// KEYS are raw codes, one event per frame. The picture is target/picture-NAME-FRAMES.png.
+#[test]
+#[ignore]
+fn pictures() {
+    let v = |n: &str, d: &str| std::env::var(n).unwrap_or(d.into());
+    let name = v("NAME", "shooter");
+    let exe = compile(Path::new(&format!("../examples/{name}.l68kn")), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    let mut a = Amiga::new(false);
+    a.start(&exe, "\n");
+    a.run(20);
+    for k in v("KEYS", "").split_whitespace() {
+        a.events.push_back((1, u16::from_str_radix(k, 16).unwrap(), 0, 0, 0));
+    }
+    let n = a.instructions;
+    let f: u32 = v("FRAMES", "600").parse().unwrap();
+    println!("{:?}, {} instructions a frame", a.run(f), (a.instructions - n) / f as u64);
+    a.save_png(&format!("target/picture-{name}-{f}.png"));
 }

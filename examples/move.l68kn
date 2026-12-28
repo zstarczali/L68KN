@@ -1,0 +1,53 @@
+-- move.l68kn -- the first game: catch the star
+-- Joystick, cursor keys or Q A O P. Space changes the background, Esc ends.
+long x = 20
+long y = 16
+long nx
+long ny
+long starx = 5
+long stary = 5
+long score = 0
+long back = 0
+long j
+long backs[] = {$000000, $000060, $004000, $500000, $403000}
+
+function letter(long row, long column, string s, long c)
+    at(row, column)
+    ink(c)
+    write(s)
+end
+
+screen(320, 256, 3)
+letter(0, 0, "Joystick, cursor keys or QAOP", CYAN)
+letter(stary, starx, "*", YELLOW)
+letter(y, x, "O", GREEN)
+while not key(KEY_ESC) do
+    pause(3)
+    j = joy(1)
+    nx = x
+    ny = y
+    if ((j & JOY_LEFT) ~= 0 or key(KEY_LEFT) or key(KEY_O)) and x > 0 then nx -= 1 end
+    if ((j & JOY_RIGHT) ~= 0 or key(KEY_RIGHT) or key(KEY_P)) and x < 39 then nx += 1 end
+    if ((j & JOY_UP) ~= 0 or key(KEY_UP) or key(KEY_Q)) and y > 1 then ny -= 1 end
+    if ((j & JOY_DOWN) ~= 0 or key(KEY_DOWN) or key(KEY_A)) and y < 31 then ny += 1 end
+    if nx ~= x or ny ~= y then
+        letter(y, x, " ", WHITE)
+        x = nx
+        y = ny
+        letter(y, x, "O", GREEN)
+    end
+    if x == starx and y == stary then
+        score += 1
+        beep(0, 60 + score % 12, 6)
+        starx = random(40)
+        stary = 1 + random(30)
+        letter(stary, starx, "*", YELLOW)
+        letter(0, 32, "score " .. score, WHITE)
+    end
+    if key(KEY_SPACE) then
+        back = (back + 1) % len(backs)
+        color(0, backs[back])
+        while key(KEY_SPACE) do vsync() end
+    end
+end
+exit(0)

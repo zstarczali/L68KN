@@ -2,7 +2,7 @@
 
 Lua-like language for the Amiga (OCS + AGA). Sister of ../LZ80N.
 
-- `selfhost/compiler.l68kn`, `asm68k.l68kn` (asm blocks), `convert.l68kn` (PNG, WAV): the only compiler core,
+- `selfhost/compiler.l68kn`, `asm68k.l68kn` (asm blocks), `convert.l68kn` (PNG, WAV, MOD): the only compiler core,
   written in L68KN. `compiler/build.rs` translates it to Rust for the PC, so it may only use the subset build.rs knows. `amiga.l68kn` holds the platform hooks for
   the Amiga, `compiler/src/compiler.rs` those for the PC.
 - `selfhost/ide.l68kn`, `l68knc.l68kn`: editor and Shell compiler. Table sizes: `limits.l68kn` (editor, must fit
@@ -11,11 +11,17 @@ Lua-like language for the Amiga (OCS + AGA). Sister of ../LZ80N.
   a4 = small data, a5 = frame, the rest is scratch; arguments are longs, the last at 4(sp).
   `L68KN_RUNTIME=runtime` reads it from disk without a rebuild.
 - `compiler/src/emu.rs`: the test Amiga (system calls are emulated in Rust; not a real Kickstart).
-- `docs/library.txt` describes every library function: `tools/docs.py` makes the help, `library.md` and the
-  VS Code data from it, and fails if one is missing.
+- `docs/language.md` is the manual; every ```lua block in it must be a whole program (the test `manual` compiles and
+  runs them). `docs/library.txt` describes every library function. `tools/docs.py` makes the editor's help
+  `l68kn.hlp` from both (`<!-- words -->` under a chapter title: what F1 finds there), `library.md` and the VS Code
+  data, and fails if a function is missing.
 
 Tests: `cd compiler && cargo test` (seconds). They include self-compilation with identical output and the editor.
 For real Kickstarts: `sh tools/build.sh`, then `sh tools/both.sh name seconds` boots `build/name.adf` as A500 and
 A1200 in WinUAE; the picture is `build/name.png`. WinUAE needs `gfx_api=directdraw` for window pictures.
+
+The test Amiga is kinder than the real chips: look at new drawing code in WinUAE too.
+
+Commits carry only the owner's name, no co-author line.
 
 Every new feature gets an example in `examples/` (the test `examples` runs them all).

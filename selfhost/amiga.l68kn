@@ -41,7 +41,8 @@ function plat_load(string name, long at_end) -> long
 end
 
 -- Pictures and sounds. Converting takes a while, so the result is kept in a file
--- beside the source: ship.png -> ship.l68i (image), .l68s (sprite) or .l68w (sample).
+-- beside the source: ship.png -> ship.l68i (image), .l68s (sprite),
+-- .l68w (sample) or .l68m (music).
 -- It starts with "L68A", kind, size and filesum() of the source.
 const MAXASSET = 60
 const CACHEHEAD = 16
@@ -80,6 +81,7 @@ function cachename(string name, long kind) -> string
     string s = srcdir .. stem(name)
     if kind == K_IMAGE then return s .. ".l68i" end
     if kind == K_SPRITE then return s .. ".l68s" end
+    if kind == K_MUSIC then return s .. ".l68m" end
     return s .. ".l68w"
 end
 

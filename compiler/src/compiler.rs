@@ -115,7 +115,7 @@ unsafe fn plat_asset_(kind: i32, name: &str, _at: i32) -> i32 {
     n
 }
 
-/// Convert a picture or sound (kind 1 image, 2 sprite, 3 sample) to the file the
+/// Convert a picture or sound (kind 1 image, 2 sprite, 3 sample, 4 music) to the file the
 /// compiler on the Amiga keeps beside it.
 pub fn convert(kind: i32, path: &Path) -> Result<Vec<u8>, String> {
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());

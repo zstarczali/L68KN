@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.0
+
+- ProTracker modules: `asset tune = music("tune.mod")`, `music_play`, `music_once`, `music_stop`, `music_playing`,
+  `music_volume`, `music_channels`, `music_level`
+- Drawing: `ellipse`, `fill_ellipse`, `triangle`, `fill_triangle`, `scroll_pixels`, `draw_image_flip`,
+  `draw_image_part_flip`; `sprite_collision`, exact to the pixel
+- `super.method()`, `atan2`, `any_key`, `sample_stop`, `sample_playing`, `note_hertz`, `file_append`, `file_seek`,
+  `file_pos`, `file_getc`, `file_exists`; names for the first 16 colours and all letter and function keys
+- `include` paths start at the directory of the including file; a program may use the name of a library constant itself
+- A detailed manual, on the Amiga too: contents, pages, search, and F1 on keywords as well as on functions
+- The examples of LZ80N, 33 in all
+- Fixed: lines in more than one bitplane were drawn wrong on real chips
+
 ## 0.1.0
 
 First version: the compiler for PC and Amiga, the runtime library for OCS and AGA, the editor on the Amiga,

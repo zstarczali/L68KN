@@ -1,0 +1,75 @@
+-- bigmap.l68kn -- a big array: a cave of 720 x 22 cells made by chance
+-- Cursor keys move along it, with Shift faster; Esc ends
+const W = 720
+const H = 22
+byte cave[H][W]             -- 0 air, 1 rock, 2 edge, 3 crystal
+long colours[] = {BLACK, DARK_BLUE, BLUE, YELLOW}
+
+function make()
+    long roof = 3
+    long floor = 17
+    long t
+    for x = 0, W - 1 do
+        roof = clamp(roof + random(3) - 1, 1, 9)
+        floor = clamp(floor + random(3) - 1, roof + 7, 20)
+        for y = 0, H - 1 do
+            t = 0
+            if y < roof or y > floor then t = 1 end
+            if y == roof or y == floor then t = 2 end
+            cave[y][x] = t
+        end
+        if random(8) == 0 then cave[floor - 1][x] = 3 end
+    end
+end
+
+-- columns first .. first + n - 1 of the screen, cells of 8 x 10 pixels
+function draw(long left, long first, long n)
+    long from
+    for x = first, first + n - 1 do
+        -- equal cells below each other are one rectangle
+        from = 0
+        for y = 1, H do
+            if y == H then
+                fill_rect(x * 8, 24 + from * 10, 8, (y - from) * 10, colours[cave[from][left + x]])
+            elseif cave[y][left + x] ~= cave[from][left + x] then
+                fill_rect(x * 8, 24 + from * 10, 8, (y - from) * 10, colours[cave[from][left + x]])
+                from = y
+            end
+        end
+    end
+end
+
+screen(320, 256, 4)
+at(0, 0)
+write("A map of ", W * H, " bytes")
+seed(1234)
+make()
+long left = 0
+draw(0, 0, 40)
+long step
+while not key(KEY_ESC) do
+    vsync()
+    step = 1
+    if key(KEY_SHIFT) then step = 8 end
+    if key(KEY_RIGHT) and left + step <= W - 40 then
+        left += step
+        if step == 1 then
+            scroll_pixels(24, H * 10, 8)
+            draw(left, 39, 1)
+        else
+            draw(left, 0, 40)
+        end
+    end
+    if key(KEY_LEFT) and left >= step then
+        left -= step
+        if step == 1 then
+            scroll_pixels(24, H * 10, -8)
+            draw(left, 0, 1)
+        else
+            draw(left, 0, 40)
+        end
+    end
+    at(1, 0)
+    write("x = ", left, "   ")
+end
+exit(0)

@@ -568,6 +568,8 @@ clamp:	move.l 12(sp),d0
 
 	export sqrt,(l)l
 sqrt:	move.l 4(sp),d0
+rt_sqrt:
+	tst.l d0
 	ble.s .zero
 	moveq #0,d1			; the root
 	move.l #$40000000,d2
@@ -611,6 +613,58 @@ rt_sin:	and.w #255,d0
 	neg.l d1
 .b:	move.l d1,d0
 	rts
+
+	export atan2,(ll)l		; down, right: the direction, 0-255
+atan2:	move.l 8(sp),d1
+	bpl.s .a
+	neg.l d1
+.a:	move.l 4(sp),d0
+	bpl.s .b
+	neg.l d0
+.b:	cmp.l d0,d1			; d3 = the smaller one, d2 = the bigger one
+	sgt d4
+	move.l d0,d2
+	move.l d1,d3
+	tst.b d4
+	beq.s .c
+	exg d2,d3
+.c:	tst.l d2
+	beq.s .zero
+.s:	cmp.l #16384,d2
+	bcs.s .t
+	lsr.l #1,d2
+	lsr.l #1,d3
+	bra.s .s
+.t:	lsl.l #6,d3
+	move.l d2,d0
+	lsr.l #1,d0
+	add.l d0,d3
+	divu d2,d3
+	moveq #0,d0
+	lea rt_atan(pc),a0
+	move.b 0(a0,d3.w),d0
+	tst.b d4
+	beq.s .d
+	neg.w d0
+	add.w #64,d0
+.d:	tst.l 4(sp)
+	bpl.s .e
+	neg.w d0
+	add.w #128,d0
+.e:	tst.l 8(sp)
+	bpl.s .f
+	neg.w d0
+.f:	and.l #255,d0
+	rts
+.zero:	moveq #0,d0
+	rts
+rt_atan:
+	dc.b 0,1,1,2,3,3,4,4,5,6,6,7,8,8,9,9
+	dc.b 10,11,11,12,12,13,13,14,15,15,16,16,17,17,18,18
+	dc.b 19,19,20,20,21,21,22,22,23,23,24,24,25,25,25,26
+	dc.b 26,27,27,27,28,28,29,29,29,30,30,30,31,31,31,32
+	dc.b 32
+	even
 
 	export seed,(l)v
 seed:	move.l 4(sp),rt_seed(a4)

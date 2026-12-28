@@ -9,6 +9,7 @@
 const K_IMAGE = 1
 const K_SPRITE = 2
 const K_SAMPLE = 3
+const K_MUSIC = 4
 const WINDOW = 32768
 const ROWMAX = 8200
 const SLOTS = 2048          -- a hash table for colours in fixpos and callpos
@@ -980,10 +981,44 @@ function sound(string name) -> long
     return total + 8
 end
 
+-- a ProTracker module stays as it is
+function module(string name) -> long
+    long total = 0
+    long at1 = 0
+    long n
+    if plat_open(name) then
+        repeat
+            n = plat_read()
+            total += n
+        until n <= 0
+    end
+    if total == 0 or not plat_open(name) then
+        err("cannot read " .. name)
+        return 0
+    end
+    if total < 1084 then
+        err("this is not a ProTracker module with 4 channels")
+        return 0
+    end
+    if not plat_out((total + 1) & -2) then return 0 end
+    repeat
+        n = plat_read()
+        for i = 0, n - 1 do
+            if at1 + i == 1080 and inbuf[i] ~= 'M' and inbuf[i] ~= 'F' then err("this is not a ProTracker module with 4 channels") end
+            if at1 + i == 1081 and inbuf[i] ~= '.' and inbuf[i] ~= '!' and inbuf[i] ~= 'L' then err("this is not a ProTracker module with 4 channels") end
+            plat_put(at1 + i, inbuf[i])
+        end
+        at1 += n
+    until n <= 0 or failed
+    if failed then return 0 end
+    return (total + 1) & -2
+end
+
 -- convert a file; the size of the result, 0 after an error
 function convert(long kind, string name) -> long
     cvkind = kind
     if kind == K_SAMPLE then return sound(name) end
+    if kind == K_MUSIC then return module(name) end
     return picture(name)
 end
 

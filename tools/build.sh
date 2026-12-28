@@ -12,11 +12,12 @@ $c selfhost/l68knc.l68kn -o dist/l68knc-amiga
 $c --lib dist/l68kn.lib
 cp docs/l68kn.hlp dist/
 rm -f examples/assets/*.l68*
-for f in ball:image hills:image ship:sprite; do $c --convert ${f#*:} examples/assets/${f%:*}.png; done
-$c --convert sample examples/assets/drum.wav
+for f in ball:image hills:image ships:image tiles:image ship:sprite; do $c --convert ${f#*:} examples/assets/${f%:*}.png; done
+for f in drum boom zap hum; do $c --convert sample examples/assets/$f.wav; done
+$c --convert music examples/assets/tune.mod
 set -- 
 for f in examples/*.l68kn; do set -- "$@" "$f=$f"; done
-for f in examples/assets/*; do set -- "$@" "$f=$f"; done
+for f in examples/lib/* examples/assets/*; do set -- "$@" "$f=$f"; done
 $c --disk dist/l68kn.adf --boot l68ide l68ide=dist/l68ide l68knc=dist/l68knc-amiga l68kn.lib=dist/l68kn.lib l68kn.hlp=dist/l68kn.hlp "$@"
 for f in examples/*.l68kn; do n=$(basename $f .l68kn); $c $f -o build/$n --adf build/$n.adf >/dev/null; done
 python tools/vsix.py

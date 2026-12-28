@@ -1,0 +1,65 @@
+-- strings.l68kn -- texts: joining, cutting, searching
+-- A string has up to 127 characters.
+
+function reverse(string s) -> string
+    string r = ""
+    for i = len(s) - 1, 0, -1 do r = r .. chr(s[i]) end
+    return r
+end
+
+function replace(string s, string from, string to) -> string
+    string out = ""
+    string rest = s
+    long p
+    if len(from) == 0 then return s end
+    while true do
+        p = find(rest, from)
+        if p == NOT_FOUND then break end
+        out = out .. sub(rest, 0, p) .. to
+        rest = sub(rest, p + len(from), 127)
+    end
+    return out .. rest
+end
+
+-- a number at the right of `width` characters
+function pad(long n, long width) -> string
+    string s = str(n)
+    while len(s) < width do s = " " .. s end
+    return s
+end
+
+string name = "amiga forever"
+screen(320, 256, 3)
+ink(YELLOW)
+print("Strings")
+print()
+ink(WHITE)
+print("text:   ", name)
+print("upper:  ", upper(name))
+print("reverse:", reverse(name))
+print("replace:", replace(name, "a", "4"))
+print("find:   ", find(name, "for"), "  len:", len(name))
+print("val:    ", val("-120") + 20, "  hex:", hex(48879, 4))
+print("order:  ", "apple" < "pear", name == "amiga forever")
+print()
+ink(CYAN)
+print("    n   n*n    n*n*n")
+for n = 1, 8 do print(pad(n, 5) .. pad(n * n, 6) .. pad(n * n * n, 9)) end
+
+-- a window of 40 characters moves over the message
+string msg = "*** L68KN: like Lua, compiled for the Amiga, on the Amiga *** "
+string view
+long pos = 0
+while inkey() == 0 and mouse_clicks() == 0 do
+    view = sub(msg, pos, 40)
+    if len(view) < 40 then view = view .. sub(msg, 0, 40 - len(view)) end
+    ink(GREEN)
+    at(28, 0)
+    write(view)
+    ink(WHITE)
+    at(30, 1)
+    write("time: " .. frames() / 50 .. " s")
+    pos = (pos + 1) % len(msg)
+    pause(5)
+end
+exit(0)

@@ -1,0 +1,98 @@
+-- life.l68kn -- Conway's Game of Life
+-- Space starts again, R adds cells, Esc ends
+--
+-- `around` keeps the number of neighbours of every cell. Only cells that
+-- change cost time: they are drawn and tell their eight neighbours.
+
+const ROWS = 28
+const COLS = 40
+const WIDE = COLS + 2           -- one more cell on every side
+byte cells[(ROWS + 2) * WIDE]
+byte around[(ROWS + 2) * WIDE]
+long changed[ROWS * COLS]
+long near[] = {-WIDE - 1, -WIDE, -WIDE + 1, -1, 1, WIDE - 1, WIDE, WIDE + 1}
+byte glider[3][3] = {{0, 1, 0}, {0, 0, 1}, {1, 1, 1}}
+byte rpent[3][3] = {{0, 1, 1}, {1, 1, 0}, {0, 1, 0}}
+
+-- a cell is born or dies
+function change(long i)
+    long c = DARK_BLUE
+    if cells[i] == 0 then
+        cells[i] = 1
+        c = GREEN
+        for k = 0, 7 do around[i + near[k]] += 1 end
+    else
+        cells[i] = 0
+        for k = 0, 7 do around[i + near[k]] -= 1 end
+    end
+    fill_rect((i % WIDE - 1) * 8, 8 + i / WIDE * 8, 7, 7, c)
+end
+
+function stamp(long r, long c, bool isglider)
+    for y = 0, 2 do
+        for x = 0, 2 do
+            if isglider then
+                if glider[y][x] ~= 0 then change((r + y) * WIDE + c + x) end
+            elseif rpent[y][x] ~= 0 then
+                change((r + y) * WIDE + c + x)
+            end
+        end
+    end
+end
+
+function restart()
+    mem_fill(cells, len(cells), 0)
+    mem_fill(around, len(around), 0)
+    fill_rect(0, 16, 320, ROWS * 8, DARK_BLUE)
+    stamp(2, 2, true)
+    stamp(12, 18, false)
+    stamp(3, 30, true)
+end
+
+function step()
+    long n = 0
+    long i
+    for y = 1, ROWS do
+        i = y * WIDE
+        for x = 1, COLS do
+            i += 1
+            if cells[i] ~= 0 then
+                if around[i] < 2 or around[i] > 3 then
+                    changed[n] = i
+                    n += 1
+                end
+            elseif around[i] == 3 then
+                changed[n] = i
+                n += 1
+            end
+        end
+    end
+    for k = 0, n - 1 do change(changed[k]) end
+end
+
+screen(320, 256, 4)
+ink(WHITE)
+at(0, 0)
+write("Life   Space: restart   R: random")
+restart()
+long gen = 0
+long c = 0
+long i
+while c ~= 27 do
+    step()
+    gen += 1
+    at(1, 0)
+    write("generation ", gen, "   ")
+    c = inkey()
+    if c == ' ' then
+        restart()
+        gen = 0
+    end
+    if c == 'r' then
+        for k = 1, 60 do
+            i = (1 + random(ROWS)) * WIDE + 1 + random(COLS)
+            if cells[i] == 0 then change(i) end
+        end
+    end
+end
+exit(0)

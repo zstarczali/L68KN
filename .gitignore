@@ -8,6 +8,7 @@ examples/assets/*.l68*
 examples/*
 !examples/*.l68kn
 !examples/assets/
+!examples/lib/
 selfhost/*
 !selfhost/*.l68kn
 tools/uae.local.json

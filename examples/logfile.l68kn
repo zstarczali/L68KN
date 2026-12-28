@@ -1,0 +1,31 @@
+-- logfile.l68kn -- files read and written piece by piece
+--
+-- Every start adds a line to "starts.log" and shows the last lines of it.
+const NEWLINE = 10
+byte line1[20]
+
+if file_exists("starts.log") then print("One more start.") else print("The first start.") end
+long f = file_append("starts.log")
+if f == 0 then
+    print("The disk is write protected.")
+    exit(5)
+end
+string s = "seed " .. random(100000)
+for i = 0, len(s) - 1 do line1[i] = s[i] end
+line1[len(s)] = NEWLINE
+file_write(f, line1, len(s) + 1)
+print("The file has", file_pos(f), "bytes now.")
+file_close(f)
+
+f = file_open("starts.log", false)
+long size = file_size("starts.log")
+if size > 200 then
+    file_seek(f, size - 200)
+    while file_getc(f) ~= NEWLINE do end    -- to the start of a line
+end
+long c = file_getc(f)
+while c >= 0 do
+    if c == NEWLINE then print() else write(chr(c)) end
+    c = file_getc(f)
+end
+file_close(f)

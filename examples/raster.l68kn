@@ -1,0 +1,43 @@
+-- raster.l68kn -- colours by screen line and a clock in the interrupt
+--
+--  * the copper changes colour 0 on every fourth line: a moving rainbow
+--  * it changes colour 1 in the middle: the same ink has two colours
+--  * `interrupt frame` counts, whatever the program does
+long ticks = 0
+interrupt frame
+    ticks += 1
+end
+
+long rainbow[32]
+for i = 0, 7 do
+    rainbow[i] = rgb(136, i * 18, 0)
+    rainbow[i + 8] = rgb(136 - i * 18, 136, 0)
+    rainbow[i + 16] = rgb(0, 136 - i * 18, i * 18)
+    rainbow[i + 24] = rgb(i * 18, 0, 136)
+end
+
+screen(320, 256, 2)
+paper(TRANSPARENT)
+at(2, 6)
+write("Copper and frame interrupt")
+for r = 8, 23 do
+    at(r, 8)
+    write("One ink, two colours")
+end
+at(30, 2)
+write("seconds:")
+paper(0)
+long t = 0
+while inkey() == 0 and mouse_clicks() == 0 do
+    vsync()
+    copper_clear()
+    for y = 0, 63 do
+        if y == 0 then copper_color(0, 1, $ffffff) end
+        if y == 32 then copper_color(128, 1, $ffff40) end
+        copper_color(y * 4, 0, rainbow[(y / 2 + t / 2) & 31])
+    end
+    t += 1
+    at(30, 11)
+    write(ticks / 50, "  ")
+end
+exit(0)

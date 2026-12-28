@@ -1,0 +1,48 @@
+-- layers.l68kn -- three things over each other, each made by other chips
+--
+--  * at the back the sky: the copper changes colour 0 line by line
+--  * a picture drawn once in the bitplanes; its pixels of colour 0 show the sky
+--  * at the front hardware sprites: they move without drawing anything again
+-- Esc ends
+asset ship = sprite("assets/ship.png")
+
+screen(320, 256, 4)
+paper(TRANSPARENT)
+for i = 0, 63 do copper_color(i * 4, 0, rgb(i * 2, i, 90 + i * 2)) end
+-- lines from the middle of the right side
+long hue = 1
+for x = 160, 319, 10 do
+    line(240, 128, x, 20, hue)
+    line(240, 128, x, 235, hue)
+    hue = hue % 15 + 1
+end
+for y = 20, 235, 12 do
+    line(240, 128, 160, y, hue)
+    line(240, 128, 319, y, hue)
+    hue = hue % 15 + 1
+end
+for i = 0, 14 do fill_rect(10 + i * 9, 40 + i * 10, 8, 200 - i * 12, i + 1) end
+rect(0, 0, 320, 256, WHITE)
+rect(2, 2, 316, 252, YELLOW)
+at(1, 2)
+write("sprites, bitplanes and copper")
+
+long x1 = 40
+long y1 = 40
+long dx = 2
+long dy = 1
+long t = 0
+while not key(KEY_ESC) do
+    vsync()
+    if x1 < 4 or x1 > 300 then dx = -dx end
+    if y1 < 4 or y1 > 236 then dy = -dy end
+    x1 += dx
+    y1 += dy
+    t += 1
+    sprite_set(2, ship, t / 4 & 3)
+    sprite_move(2, x1, y1)
+    sprite_set(4, ship, t / 4 & 3)
+    sprite_move(4, 304 - x1, 240 - y1)
+    if sprite_collision(2, 4) then color(WHITE, $ff4040) else color(WHITE, $ffffff) end
+end
+exit(0)

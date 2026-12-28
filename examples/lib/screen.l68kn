@@ -1,0 +1,14 @@
+-- lib/screen.l68kn -- text helpers for modules.l68kn
+
+-- a title in the middle of the top row
+function title(string s)
+    at(0, (text_columns() - len(s)) / 2)
+    ink(YELLOW)
+    write(s)
+end
+
+function status(long bounces)
+    at(text_rows() - 1, 1)
+    ink(CYAN)
+    write("bounces: ", bounces)
+end

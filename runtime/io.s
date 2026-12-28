@@ -266,30 +266,72 @@ key:	bsr rt_need_screen
 	const KEY_LEFT,$4f
 	const KEY_F1,$50
 	const KEY_HELP,$5f
-	const KEY_LSHIFT,$60
-	const KEY_RSHIFT,$61
-	const KEY_CTRL,$63
-	const KEY_LALT,$64
-	const KEY_RALT,$65
-	const KEY_LAMIGA,$66
-	const KEY_RAMIGA,$67
 	const KEY_1,$01
 	const KEY_2,$02
 	const KEY_3,$03
 	const KEY_4,$04
+	const KEY_5,$05
+	const KEY_6,$06
+	const KEY_7,$07
+	const KEY_8,$08
+	const KEY_9,$09
+	const KEY_0,$0a
 	const KEY_Q,$10
 	const KEY_W,$11
 	const KEY_E,$12
 	const KEY_R,$13
+	const KEY_T,$14
+	const KEY_Y,$15
+	const KEY_U,$16
+	const KEY_I,$17
+	const KEY_O,$18
 	const KEY_P,$19
 	const KEY_A,$20
 	const KEY_S,$21
 	const KEY_D,$22
 	const KEY_F,$23
+	const KEY_G,$24
+	const KEY_H,$25
+	const KEY_J,$26
+	const KEY_K,$27
+	const KEY_L,$28
 	const KEY_Z,$31
 	const KEY_X,$32
 	const KEY_C,$33
+	const KEY_V,$34
+	const KEY_B,$35
+	const KEY_N,$36
 	const KEY_M,$37
+	const KEY_F2,$51
+	const KEY_F3,$52
+	const KEY_F4,$53
+	const KEY_F5,$54
+	const KEY_F6,$55
+	const KEY_F7,$56
+	const KEY_F8,$57
+	const KEY_F9,$58
+	const KEY_F10,$59
+	const KEY_SHIFT,$60
+	const KEY_CTRL,$63
+	const KEY_ALT,$64
+	export any_key,()b		; is any key held?
+any_key:
+	bsr rt_need_screen
+	lea rt_keydown(a4),a0
+	moveq #31,d1
+	moveq #0,d0
+.l:	or.l (a0)+,d0
+	dbra d1,.l
+	tst.l d0
+	beq.s .no
+	moveq #1,d0
+.no:	rts
+	const KEY_LSHIFT,$60
+	const KEY_RSHIFT,$61
+	const KEY_LALT,$64
+	const KEY_RALT,$65
+	const KEY_LAMIGA,$66
+	const KEY_RAMIGA,$67
 
 ; wait until a key, the left mouse button or the fire button is pressed
 rt_waitany:
@@ -403,6 +445,7 @@ rt_ptrtick:
 	var rt_wave,4			; chip memory: square wave 16, silence 16, noise 1024
 	var rt_beept,8			; frames left of beep, by channel
 	var rt_tunes,608		; 4 * 152: the background tunes
+	var rt_samn,8			; frames left of a sample, -1: for ever
 	var rt_tone,4			; per channel: 1 = the square wave is playing
 
 TUNE	equ 152
@@ -456,7 +499,7 @@ rt_start_sample:
 	moveq #1,d5
 	lsl.w d0,d5
 	move.w d5,$dff096		; DMA off
-	bsr.s .wait
+	bsr rt_pwait
 	move.l a0,(a1)
 	move.w d1,4(a1)
 	move.w d2,6(a1)
@@ -466,16 +509,22 @@ rt_start_sample:
 	move.w d6,$dff096
 	tst.w d4
 	bne.s .rep
-	bsr.s .wait
+	bsr rt_pwait
 	move.l rt_wave(a4),a0		; then silence
 	lea 16(a0),a0
 	move.l a0,(a1)
 	move.w #2,4(a1)
 .rep:	lea rt_tone(a4),a0
 	clr.b 0(a0,d0.w)
+rt_nosample:
+	lea rt_samn(a4),a0
+	add.w d0,a0
+	add.w d0,a0
+	clr.w (a0)
 	rts
 ; Paula needs a moment to notice: seven raster lines
-.wait:	moveq #6,d7
+rt_pwait:
+	moveq #6,d7
 .wl:	move.b $dff006,d6
 .wv:	cmp.b $dff006,d6
 	beq.s .wv
@@ -495,7 +544,7 @@ rt_square:
 	move.l rt_wave(a4),a0
 	moveq #8,d1
 	moveq #1,d4
-	bsr.s rt_start_sample
+	bsr rt_start_sample
 	move.l (sp)+,a0
 	st 0(a0,d0.w)
 	rts
@@ -524,6 +573,7 @@ sound_off:
 rt_silence:
 	bsr rt_chan
 	move.w #0,8(a1)
+	bsr rt_nosample
 	lea rt_tunes(a4),a0
 	mulu #TUNE,d0
 	clr.b TTEXT(a0,d0.w)
@@ -566,7 +616,50 @@ rt_sample:
 	move.l 12(sp),d0
 	and.w #3,d0
 	move.l 4(sp),d3
-	bra rt_start_sample
+	move.l d1,-(sp)
+	bsr rt_start_sample
+	move.l (sp)+,d2
+	moveq #-1,d1
+	tst.w d4
+	bne.s .set
+	move.l 8(sp),a0			; words * 100 / rate = frames
+	move.w d0,d5
+	moveq #100,d0
+	mulu d2,d0
+	move.l (a0),d1
+	bsr rt_udiv
+	move.l d0,d1
+	addq.l #1,d1
+	move.w d5,d0
+.set:	lea rt_samn(a4),a0
+	add.w d0,a0
+	add.w d0,a0
+	move.w d1,(a0)
+	rts
+
+	export sample_stop,(l)v
+sample_stop:
+	bra sound_off
+	export sample_playing,(l)b
+sample_playing:
+	move.l 4(sp),d1
+	and.w #3,d1
+	add.w d1,d1
+	lea rt_samn(a4),a0
+	moveq #0,d0
+	tst.w 0(a0,d1.w)
+	beq.s .no
+	moveq #1,d0
+.no:	rts
+
+	export note_hertz,(l)l		; the frequency of a note, for tone()
+note_hertz:
+	move.l 4(sp),d1
+	bsr.s rt_note
+	moveq #0,d1
+	move.w d2,d1
+	move.l #221681,d0
+	bra rt_udiv
 
 ; the period of note d1 (octave * 12 + semitone) -> d2
 rt_note:
@@ -649,7 +742,8 @@ playing:
 ; the sound driver, in the vertical blank
 rt_sndtick:
 	tst.l rt_wave(a4)
-	beq.s .no
+	beq .no
+	bsr rt_modtick
 	moveq #0,d7			; channel
 .ch:	lea rt_beept(a4),a0
 	add.w d7,a0
@@ -659,7 +753,13 @@ rt_sndtick:
 	subq.w #1,(a0)
 	bne.s .nb
 	bsr.s .quiet
-.nb:	move.w d7,d0
+.nb:	lea rt_samn(a4),a0
+	add.w d7,a0
+	add.w d7,a0
+	tst.w (a0)
+	ble.s .ns
+	subq.w #1,(a0)
+.ns:	move.w d7,d0
 	mulu #TUNE,d0
 	lea rt_tunes(a4),a2
 	add.w d0,a2
@@ -813,6 +913,9 @@ rt_sndoff:
 	clr.b TUNE+TTEXT(a0)
 	clr.b 2*TUNE+TTEXT(a0)
 	clr.b 3*TUNE+TTEXT(a0)
+	clr.l rt_module(a4)
+	clr.l rt_samn(a4)
+	clr.l rt_samn+4(a4)
 	clr.l rt_tone(a4)
 	clr.l rt_beept(a4)
 	clr.l rt_beept+4(a4)
@@ -1082,6 +1185,72 @@ file_open:
 	beq.s .r
 	addq.l #1,d2
 .r:	jsr -30(a6)
+	bra rt_dos_out
+	export file_append,(s)l		; open to write on at the end; 0: it failed
+file_append:
+	bsr rt_dos_in
+	move.l 4(sp),a0
+	bsr rt_cstr
+	move.l d1,d4
+	move.l #1005,d2
+	jsr -30(a6)
+	move.l d0,d5
+	beq.s .new
+	move.l d0,d1
+	moveq #0,d2
+	moveq #1,d3
+	jsr -66(a6)			; Seek to the end
+	move.l d5,d0
+	bra rt_dos_out
+.new:	move.l d4,d1
+	move.l #1006,d2
+	jsr -30(a6)
+	bra rt_dos_out
+	export file_seek,(ll)b		; file, position from the start
+file_seek:
+	bsr rt_dos_in
+	move.l 8(sp),d1
+	move.l 4(sp),d2
+	moveq #-1,d3
+	jsr -66(a6)
+	addq.l #1,d0			; -1 is an error
+	beq rt_dos_out
+	moveq #1,d0
+	bra rt_dos_out
+	export file_pos,(l)l
+file_pos:
+	bsr rt_dos_in
+	move.l 4(sp),d1
+	moveq #0,d2
+	moveq #0,d3
+	jsr -66(a6)
+	bra rt_dos_out
+	export file_getc,(l)l		; the next byte, -1 at the end
+file_getc:
+	bsr rt_dos_in
+	move.l 4(sp),d1
+	lea rt_cbuf(a4),a0
+	move.l a0,d2
+	moveq #1,d3
+	jsr -42(a6)
+	moveq #0,d1
+	move.b rt_cbuf(a4),d1
+	subq.l #1,d0
+	beq.s .ok
+	moveq #-1,d1
+.ok:	move.l d1,d0
+	bra rt_dos_out
+	export file_exists,(s)b		; a file or directory
+file_exists:
+	bsr rt_dos_in
+	move.l 4(sp),a0
+	bsr rt_cstr
+	moveq #-2,d2
+	jsr -84(a6)			; Lock
+	move.l d0,d1
+	beq rt_dos_out
+	jsr -90(a6)			; UnLock
+	moveq #1,d0
 	bra rt_dos_out
 	export file_close,(l)v
 file_close:

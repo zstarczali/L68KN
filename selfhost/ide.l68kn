@@ -773,73 +773,210 @@ end
 
 ---------------------------------------------------------------- help
 
--- l68kn.hlp: lines of text; topics start with the name at column 0
-function help()
-    long n
-    long p
+-- l68kn.hlp (made by tools/docs.py): "= title =" starts a page, ": words" are the
+-- words it explains, a name at the start of a line is a function of the library.
+-- It is loaded over the code of the last program.
+const MAXPAGE = 30
+long hlpsize
+long hlppage[MAXPAGE]           -- where the pages start
+long npage
+
+function nextline(long p) -> long
+    while p < hlpsize and code[p] ~= 10 do p += 1 end
+    return min(p + 1, hlpsize)
+end
+
+function backline(long p) -> long
+    if p > 0 then p -= 1 end
+    while p > 0 do
+        if code[p - 1] == 10 then break end
+        p -= 1
+    end
+    return p
+end
+
+-- where the word with this hash and length is explained; -1: nowhere
+function hlpword(long h, long l) -> long
+    long found = -1
+    long p = 0
+    long i
+    long k
+    long m
+    bool list
+    while p < hlpsize do
+        list = code[p] == ':'
+        i = p
+        if list then i += 2 end
+        repeat
+            k = 0
+            m = 0
+            while isname(code[i]) do
+                k = hashadd(k, code[i])
+                i += 1
+                m += 1
+            end
+            if k == h and m == l then
+                if not list then return p end
+                -- the function itself is better than a page about it
+                if found < 0 then found = hlppage[pageof(p)] end
+            end
+            while code[i] ~= 32 and code[i] ~= 10 and i < hlpsize do i += 1 end
+            while code[i] == 32 do i += 1 end
+        until not list or i >= hlpsize or code[i] == 10
+        p = nextline(p)
+    end
+    return found
+end
+
+function pageof(long p) -> long
+    long n = 0
+    for i = 1, npage - 1 do
+        if hlppage[i] <= p then n = i end
+    end
+    return n
+end
+
+function hlpline(long row, long p, bool marked)
+    long e = p
+    long k
+    while e < hlpsize and code[e] ~= 10 do e += 1 end
+    k = min(e - p, WIDTH)
+    at(row, 0)
+    paper(C_BACK)
+    ink(C_TEXT)
+    if p < hlpsize then
+        if code[p] == '=' then ink(C_NUMBER) elseif isname(code[p]) then ink(C_MARK) elseif code[p] == ':' then ink(C_COMMENT) end
+    end
+    if marked then
+        paper(C_MARK)
+        ink(C_BACK)
+    end
+    write_mem(addr(code) + p, k)
+    for j = k, WIDTH - 1 do write(" ") end
+end
+
+-- the list of pages; the number chosen or -1
+function contents(long sel) -> long
+    long k
+    long old
+    bar(0, " Contents: cursor keys, Return, Esc")
+    for r = 0, 30 do
+        if r < npage then hlpline(r + 1, hlppage[r], r == sel) else hlpline(r + 1, hlpsize, false) end
+    end
+    mouse_clicks()
+    while true do
+        k = inkey()
+        old = sel
+        if k == 27 then return -1 end
+        if k == 13 or k == 32 then return sel end
+        if k == K_DOWN and sel < npage - 1 then sel += 1 end
+        if k == K_UP and sel > 0 then sel -= 1 end
+        if mouse_clicks() > 0 then
+            k = mouse_y() / 8 - 1
+            if k >= 0 and k < npage then return k end
+        end
+        if sel ~= old then
+            hlpline(old + 1, hlppage[old], false)
+            hlpline(sel + 1, hlppage[sel], true)
+        end
+    end
+    return -1
+end
+
+-- the next place of the text looked for, from p on and again from the start
+function hlpfind(long p) -> long
+    long l = len(lastfind)
+    long k
+    long c
+    if l == 0 then return -1 end
+    lastfind = lower(lastfind)
+    for i = 1, hlpsize do
+        if p >= hlpsize then p = 0 end
+        k = 0
+        while k < l do
+            c = code[p + k]
+            if c >= 'A' and c <= 'Z' then c += 32 end
+            if c ~= lastfind[k] then break end
+            k += 1
+        end
+        if k == l then return p end
+        p += 1
+    end
+    return -1
+end
+
+-- list: begin with the contents
+function help(bool list)
     long a = cur
     long h = 0
     long l = 0
+    long top = -1
+    long p
     long k
-    long row
-    long i
-    long top = 0
+    long last = -1
+    long found
     -- the word at the cursor
     while a > 0 and isname(ch(a - 1)) do a -= 1 end
     while isname(ch(a + l)) do
         h = hashadd(h, ch(a + l))
         l += 1
     end
-    n = file_load("l68kn.hlp", code, MAXCODE - 1)
-    if n <= 0 then
+    hlpsize = file_load("l68kn.hlp", code, MAXCODE - 200)
+    if hlpsize <= 0 then
         message = "l68kn.hlp is missing"
         return
     end
-    code[n] = 0
-    if l > 0 then
-        i = 0
-        while i < n do
-            k = 0
-            p = i
-            while isname(code[p]) do
-                k = hashadd(k, code[p])
-                p += 1
-            end
-            if p - i == l and k == h then top = i end
-            while i < n and code[i] ~= 10 do i += 1 end
-            i += 1
+    mem_fill(addr(code) + hlpsize, 200, 0)
+    npage = 0
+    p = 0
+    while p < hlpsize and npage < MAXPAGE do
+        if code[p] == '=' then
+            hlppage[npage] = p
+            npage += 1
         end
+        p = nextline(p)
     end
-    bar(0, " Help: cursor keys, Space, Esc")
-    while true do
-        p = top
-        for r = 1, 31 do
-            i = p
-            while p < n and code[p] ~= 10 do p += 1 end
-            k = min(p - i, WIDTH)
-            at(r, 0)
-            paper(C_BACK)
-            ink(C_TEXT)
-            if code[i] == '=' then ink(C_NUMBER) elseif isname(code[i]) and i < n then ink(C_MARK) end
-            if i < n then write_mem(addr(code) + i, k) else k = 0 end
-            for j = k, WIDTH - 1 do write(" ") end
-            p += 1
-            if r == 1 then row = p end
+    if l > 0 and not list then top = hlpword(h, l) end
+    if top < 0 then
+        top = contents(0)
+        if top >= 0 then top = hlppage[top] end
+    end
+    while top >= 0 do
+        if top ~= last then
+            if last < 0 then bar(0, " Help: cursor keys, Space, Backspace   N P: page   C: contents   F: find   Esc") end
+            p = top
+            for r = 1, 31 do
+                hlpline(r, p, false)
+                p = nextline(p)
+            end
+            last = top
         end
         k = wait_key()
-        if k == 27 or k == K_F1 or k == 13 then break end
-        if k == K_DOWN and p < n then top = row end
-        if k == 32 and p < n then top = p end
-        if k == K_UP or k == 8 then
-            row = 1
-            if k == 8 then row = 30 end
-            for r = 1, row do
-                if top > 0 then top -= 1 end
-                while top > 0 do
-                    if code[top - 1] == 10 then break end
-                    top -= 1
-                end
-            end
+        if k >= 'A' and k <= 'Z' then k += 32 end
+        if k == 27 or k == K_F1 then break end
+        if k == K_DOWN or k == 13 then top = min(nextline(top), backline(hlpsize)) end
+        if k == 32 and p < hlpsize then
+            top = backline(p)
+        end
+        if k == K_UP then top = backline(top) end
+        if k == 8 then
+            for r = 1, 30 do top = backline(top) end
+        end
+        if k == 'n' and pageof(top) < npage - 1 then top = hlppage[pageof(top) + 1] end
+        if k == 'p' then
+            if top == hlppage[pageof(top)] then top = hlppage[max(pageof(top) - 1, 0)] else top = hlppage[pageof(top)] end
+        end
+        if k == 'c' then
+            top = contents(pageof(top))
+            last = -1
+        end
+        if k == 'f' then
+            mem_fill(addr(scol) + STATUS * WIDTH, WIDTH, 255)
+            lastfind = ask("Find in the help:", lastfind)
+            message = ""
+            found = hlpfind(nextline(top))
+            if found >= 0 then top = backline(found + 1) else beep(0, 40, 10) end
+            last = -1
         end
     end
     fullscreen()
@@ -852,15 +989,15 @@ word menukey[4][8] = {
     {14, 15, 19, 1, 17},
     {26, 24, 3, 22, 6, 0x152, 7},
     {2, 18},
-    {0x150, 0x401}
+    {0x150, 0x402, 0x401}
 }
 string menutext[4][7] = {
     {"New          Ctrl N", "Open...      Ctrl O", "Save         Ctrl S", "Save as...   Ctrl A", "Quit         Ctrl Q"},
     {"Undo         Ctrl Z", "Cut          Ctrl X", "Copy         Ctrl C", "Paste        Ctrl V", "Find...      Ctrl F", "Find next    F3", "Go to line   Ctrl G"},
     {"Build        Ctrl B", "Run          Ctrl R"},
-    {"Help         F1", "About"}
+    {"Help         F1", "Contents", "About"}
 }
-byte menulen[] = {5, 7, 2, 2}
+byte menulen[] = {5, 7, 2, 3}
 byte menux[] = {0, 7, 14, 22}
 
 function menu(long m, bool bymouse) -> long
@@ -1072,9 +1209,11 @@ function command(long k) -> bool
     elseif k == 18 or k == 0x154 then
         runprogram()
     elseif k == K_F1 or k == K_HELP then
-        help()
+        help(false)
+    elseif k == 0x402 then
+        help(true)
     elseif k == 0x401 then
-        message = "L68KN 0.1, a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
+        message = "L68KN 1.0.0, a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
     elseif k == K_UP or k == K_DOWN then
         vertical = true
         if key_ctrl() then total = ROWS - 1 else total = 1 end

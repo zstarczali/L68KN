@@ -8,10 +8,11 @@
 use crate::asm::{self, Sym};
 use std::collections::HashMap;
 
-const SOURCES: [(&str, &str); 4] = [
+const SOURCES: [(&str, &str); 5] = [
     ("core.s", include_str!("../../runtime/core.s")),
     ("gfx.s", include_str!("../../runtime/gfx.s")),
     ("io.s", include_str!("../../runtime/io.s")),
+    ("music.s", include_str!("../../runtime/music.s")),
     ("tables.s", include_str!("../../runtime/tables.s")),
 ];
 

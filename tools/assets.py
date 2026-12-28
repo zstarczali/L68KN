@@ -70,3 +70,66 @@ with wave.open(f"{out}/drum.wav", "wb") as w:
         v = math.sin(ph) * math.exp(-t * 9) + random.uniform(-.4, .4) * math.exp(-t * 60)
         data += struct.pack("<h", int(max(-1, min(1, v)) * 30000))
     w.writeframes(data)
+
+# a tune in the ProTracker format: lead, bass, chords, drums
+def period(n):  # 0 = C-1 of ProTracker
+    return [856, 808, 762, 720, 678, 640, 604, 570, 538, 508, 480, 453, 428, 404, 381, 360, 339, 320, 302, 285, 269, 254, 240, 226,
+            214, 202, 190, 180, 170, 160, 151, 143, 135, 127, 120, 113][n]
+def tone(f, n=32):
+    return bytes(int(max(-1, min(1, f(i / n))) * 110) & 255 for i in range(n))
+def drum(n, f):
+    return bytes(2) + bytes(int(max(-1, min(1, f(i / 8287))) * 120) & 255 for i in range(n - 2))
+def kick():
+    ph = [0]
+    def f(t):
+        ph[0] += 2 * math.pi * (45 + 160 * math.exp(-t * 30)) / 8287
+        return math.sin(ph[0]) * math.exp(-t * 11)
+    return drum(2400, f)
+samples = [  # name, data, volume, loops
+    ("lead", tone(lambda x: .75 if x < .25 else -.35), 40, True),
+    ("bass", tone(lambda x: 1 - 2 * x), 56, True),
+    ("chord", tone(lambda x: .6 * math.sin(2 * math.pi * x) + .3 * math.sin(6 * math.pi * x)), 34, True),
+    ("kick", kick(), 64, False),
+    ("snare", drum(2200, lambda t: random.uniform(-1, 1) * math.exp(-t * 16)), 48, False),
+    ("hat", drum(700, lambda t: random.uniform(-1, 1) * math.exp(-t * 60)), 30, False)]
+chords = [(9, 0x37), (5, 0x47), (0, 0x47), (7, 0x47)]  # Am F C G: root, arpeggio
+lead1 = "e4 . a4 . c5 . b4 a4 | f4 . a4 . c5 . d5 c5 | g4 . c5 . e5 . d5 c5 | d5 . b4 . g4 . a4 b4"
+lead2 = "a5 . g5 e5 . d5 e5 . | f5 . e5 c5 . a4 c5 . | e5 . d5 c5 . g4 c5 . | d5 . e5 d5 b4 . g4 ."
+note = lambda s: {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}[s[0]] + 12 * (int(s[1]) - 3)
+def pattern(lead, drums, bass):
+    rows = [[(0, None, 0, 0)] * 4 for _ in range(64)]
+    for bar, (root, arp) in enumerate(chords):
+        r0 = bar * 16
+        rows[r0][2] = (3, root + 12, 0, arp)
+        for r in range(1, 16):
+            rows[r0 + r][2] = (0, None, 0, arp) if r < 12 else (0, None, 0xA, 3)
+        if bass:
+            for r in range(0, 16, 2):
+                rows[r0 + r][1] = (2, root + (12 if r % 8 == 6 else 0), 0, 0)
+                rows[r0 + r + 1][1] = (0, None, 0xA, 8)
+        if lead:
+            for k, w in enumerate(lead.split("|")[bar].split()):
+                if w != ".":
+                    rows[r0 + k * 2][0] = (1, note(w), 0, 0)
+                else:
+                    rows[r0 + k * 2][0] = (0, None, 4, 0x54)
+                rows[r0 + k * 2 + 1][0] = (0, None, 0xA, 2)
+        if drums:
+            for r in range(16):
+                s = {0: 4, 10: 4, 4: 5, 12: 5}.get(r, 6 if r % 2 == 0 else 0)
+                if s:
+                    rows[r0 + r][3] = (s, 12, 0, 0)
+    out = b""
+    for row in rows:
+        for s, n, fx, par in row:
+            p = 0 if n is None else period(n)
+            out += bytes([s & 0xf0 | p >> 8, p & 255, (s & 15) << 4 | fx, par])
+    return out
+patterns = [pattern(None, False, True), pattern(lead1, True, True), pattern(lead2, True, True)]
+order = [0, 1, 1, 2, 1, 2]
+mod = b"l68kn tune".ljust(20, b"\0")
+for i in range(31):
+    name, data, vol, loop = samples[i] if i < len(samples) else ("", b"", 0, False)
+    mod += name.encode().ljust(22, b"\0") + struct.pack(">HBBHH", len(data) // 2, 0, vol, 0, len(data) // 2 if loop else 1)
+mod += bytes([len(order), 127]) + bytes(order).ljust(128, b"\0") + b"M.K." + b"".join(patterns) + b"".join(s[1] for s in samples)
+open(f"{out}/tune.mod", "wb").write(mod)

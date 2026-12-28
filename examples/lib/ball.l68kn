@@ -1,0 +1,44 @@
+-- lib/ball.l68kn -- a bouncing ball for modules.l68kn
+-- The path is seen from this file. modules.l68kn includes the same file too;
+-- every file is taken only once.
+include "screen.l68kn"
+
+long bounces = 0
+
+class Ball
+    long x
+    long y
+    long dx
+    long dy
+    long r
+    long colour
+
+    function start(long colour)
+        self.r = 6 + random(12)
+        self.x = 30 + random(250)
+        self.y = 40 + random(150)
+        self.dx = 1 + random(3)
+        self.dy = 1 + random(2)
+        self.colour = colour
+    end
+
+    function move()
+        self.x += self.dx
+        self.y += self.dy
+        if self.x < self.r or self.x > 319 - self.r then
+            self.dx = -self.dx
+            self.x += self.dx
+            bounces += 1
+        end
+        if self.y < 10 + self.r or self.y > 245 - self.r then
+            self.dy = -self.dy
+            self.y += self.dy
+            bounces += 1
+        end
+    end
+
+    function draw()
+        fill_circle(self.x, self.y, self.r, self.colour)
+        fill_circle(self.x - self.r / 3, self.y - self.r / 3, self.r / 4, WHITE)
+    end
+end

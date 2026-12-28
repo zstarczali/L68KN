@@ -1,0 +1,24 @@
+-- modules.l68kn -- a program in several files
+--
+--   lib/screen.l68kn   title() and status()
+--   lib/ball.l68kn     the class Ball
+include "lib/screen.l68kn"
+include "lib/ball.l68kn"
+
+const NBALLS = 6
+Ball balls[NBALLS]
+
+screen(320, 256, 3)
+double_buffer()
+for i = 0, NBALLS - 1 do balls[i].start(2 + i) end
+while inkey() == 0 and mouse_clicks() == 0 do
+    cls(0)
+    for i = 0, NBALLS - 1 do
+        balls[i].move()
+        balls[i].draw()
+    end
+    title("Balls from another file")
+    status(bounces)
+    flip()
+end
+exit(0)

@@ -1,0 +1,47 @@
+-- samples.l68kn -- sounds from .wav files on Paula's four channels
+-- The program goes on while they play. 1 2 3: play, 0: stop, Esc ends
+asset boom = sample("assets/boom.wav")
+asset zap = sample("assets/zap.wav")
+asset hum = sample("assets/hum.wav")
+
+screen(320, 256, 3)
+double_buffer()
+long played = 0
+long c = 0
+long width[4]
+while c ~= 27 do
+    c = inkey()
+    if c == '1' then sample_play(0, boom, 64) end
+    if c == '2' then sample_play(1, zap, 48) end
+    if c == '3' then sample_loop(2, hum, 40) end
+    if c == '0' then
+        for i = 0, 2 do sample_stop(i) end
+    end
+    if c >= '1' and c <= '3' then played += 1 end
+
+    cls(0)
+    ink(YELLOW)
+    at(1, 2)
+    write("Sampled sounds")
+    ink(WHITE)
+    at(4, 2)
+    write("1  explosion")
+    at(5, 2)
+    write("2  laser")
+    at(6, 2)
+    write("3  engine, again and again")
+    at(7, 2)
+    write("0  stop            played: ", played)
+    -- a bar for each channel that sounds
+    for i = 0, 2 do
+        if sample_playing(i) then
+            if width[i] < 240 then width[i] += 12 end
+        elseif width[i] > 0 then
+            width[i] -= 6
+        end
+        fill_rect(40, 100 + i * 40, width[i], 24, 2 + i)
+        rect(40, 100 + i * 40, 240, 24, GREY - 1)
+    end
+    flip()
+end
+exit(0)

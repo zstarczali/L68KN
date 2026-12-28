@@ -1,0 +1,42 @@
+-- text.l68kn -- letters: the character set, inks and papers
+screen(320, 256, 4)
+ink(CYAN)
+print("Character set:")
+ink(WHITE)
+for c = 32, 126 do
+    at(2 + (c - 32) / 32, 4 + (c - 32) % 32)
+    write(chr(c))
+end
+at(7, 0)
+ink(CYAN)
+print("Inks and papers:")
+for k = 0, 15 do
+    ink(k)
+    paper(0)
+    if k == 0 then paper(GREY) end
+    at(9 + k / 8, k % 8 * 5)
+    write("ink", k)
+    ink(WHITE)
+    if k == WHITE then ink(BLACK) end
+    paper(k)
+    at(12 + k / 8, k % 8 * 5)
+    write("pap", k)
+end
+paper(TRANSPARENT)
+for i = 0, 31 do fill_rect(i * 10, 124, 10, 24, i & 15) end
+ink(BLACK)
+at(16, 2)
+write("Letters over a picture: TRANSPARENT")
+paper(0)
+at(20, 0)
+ink(YELLOW)
+print("The quick brown fox jumps over")
+print("THE LAZY DOG. the lazy dog!")
+print("0123456789 +-*/ = <> () [] {} ?! @#$%&")
+while inkey() == 0 and mouse_clicks() == 0 do
+    vsync()
+    at(25, 0)
+    ink(1 + (frames() >> 3) % 15)
+    write("frame ", frames())
+end
+exit(0)

@@ -26,6 +26,8 @@
 	var rt_sprh,16			; the height of each sprite
 	var rt_pal,1024			; the palette, $00RRGGBB
 	var rt_im,48			; draw_image's rectangle
+	var rt_ell,72			; ellipses and triangles
+	var rt_mir,4			; the mirrored pictures
 	var rt_on,1			; the display is ours
 	var rt_palset,1
 
@@ -186,6 +188,23 @@ rt_rgb24:
 	swap d1
 	move.w d2,d1
 	rts
+; names for the first 16 colours
+	const BLACK,0
+	const WHITE,1
+	const RED,2
+	const GREEN,3
+	const BLUE,4
+	const YELLOW,5
+	const CYAN,6
+	const MAGENTA,7
+	const GREY,8
+	const DARK_RED,9
+	const DARK_GREEN,10
+	const DARK_BLUE,11
+	const ORANGE,12
+	const PINK,13
+	const BROWN,14
+	const LIGHT_GREY,15
 rt_pal32:
 	dc.w $000,$fff,$e22,$2c2,$24e,$fe2,$2dd,$d2d,$888,$811,$171,$117,$f80,$fa9,$840,$bbb
 	dc.w $111,$222,$333,$444,$555,$666,$777,$999,$aaa,$ccc,$ddd,$8cf,$48c,$7f7,$fc8,$f4a
@@ -860,8 +879,6 @@ line:	bsr rt_need_screen
 	addq.w #2,d2			; BLTSIZE
 	lea $dff000,a6
 	bsr rt_waitblit
-	move.w d5,$42(a6)
-	move.w d0,$40(a6)
 	move.w d3,$62(a6)		; BLTBMOD
 	move.w d6,$64(a6)		; BLTAMOD
 	move.w d7,$60(a6)
@@ -877,6 +894,7 @@ line:	bsr rt_need_screen
 	bcc.s .z
 	moveq #-1,d3
 .z:	move.w d3,$72(a6)		; BLTBDAT: all ones or all zeros
+	move.w d0,$40(a6)		; the last line has changed these
 	move.w d5,$42(a6)
 	move.w d1,$52(a6)		; BLTAPT, low word
 	move.l a1,$48(a6)
@@ -1021,6 +1039,218 @@ fill_circle:
 	bsr rt_fillc
 	movem.l (sp)+,d5-d7
 	rts
+
+	export ellipse,(lllll)v		; x, y, radius across, radius down, colour
+ellipse:
+	bsr rt_need_screen
+	moveq #0,d0
+	bra.s rt_ellipse
+	export fill_ellipse,(lllll)v
+fill_ellipse:
+	bsr rt_need_screen
+	moveq #1,d0
+EX	equ 0
+EY	equ 4
+ERX	equ 8
+ERY	equ 12
+ECOL	equ 16
+EFILL	equ 20
+EW	equ 24				; the half width of this row
+EFROM	equ 28				; the outline starts here
+EDY	equ 32				; the distance from the middle
+ENEXT	equ 36
+rt_ellipse:
+	lea rt_ell(a4),a2
+	move.l d0,EFILL(a2)
+	move.l 20(sp),EX(a2)
+	move.l 16(sp),EY(a2)
+	move.l 4(sp),ECOL(a2)
+	move.l 12(sp),d0
+	move.l 8(sp),d1
+	cmp.l #1000,d0
+	bhi .no
+	cmp.l #1000,d1
+	bhi .no
+	move.l d0,ERX(a2)
+	move.l d1,ERY(a2)
+	moveq #0,d7
+	move.l d7,EDY(a2)
+	bsr .width
+	move.l d0,EW(a2)
+.l:	move.l EDY(a2),d7
+	moveq #-1,d0
+	cmp.l ERY(a2),d7
+	beq.s .last
+	addq.l #1,d7
+	bsr .width
+.last:	move.l d0,ENEXT(a2)
+	addq.l #1,d0
+	cmp.l EW(a2),d0
+	ble.s .a
+	move.l EW(a2),d0
+.a:	tst.l EFILL(a2)
+	beq.s .b
+	moveq #0,d0
+.b:	move.l d0,EFROM(a2)
+	move.l EY(a2),d1
+	add.l EDY(a2),d1
+	bsr.s .row
+	move.l EY(a2),d1
+	move.l EDY(a2),d0
+	beq.s .mid
+	sub.l d0,d1
+	bsr.s .row
+.mid:	move.l ENEXT(a2),EW(a2)
+	addq.l #1,EDY(a2)
+	move.l EDY(a2),d0
+	cmp.l ERY(a2),d0
+	ble.s .l
+.no:	rts
+; one row at y = d1
+.row:	tst.l EFROM(a2)
+	bne.s .two
+	move.l EW(a2),d2
+	move.l EX(a2),d0
+	sub.l d2,d0
+	add.l d2,d2
+	addq.l #1,d2
+	bra.s .go
+.two:	move.l d1,-(sp)
+	move.l EX(a2),d0
+	add.l EFROM(a2),d0
+	bsr.s .part
+	move.l (sp)+,d1
+	move.l EX(a2),d0
+	sub.l EW(a2),d0
+.part:	move.l EW(a2),d2
+	sub.l EFROM(a2),d2
+	addq.l #1,d2
+.go:	moveq #1,d3
+	move.l ECOL(a2),d4
+	bra rt_fillc
+; d0 = the half width at distance d7: rx * sqrt(ry * (ry + 1) - d7 * d7) / ry
+.width:	move.l ERY(a2),d1
+	beq.s .flat
+	move.l d1,d0
+	mulu d0,d0
+	add.l d1,d0
+	move.w d7,d2
+	mulu d2,d2
+	sub.l d2,d0
+	lsl.l #8,d0
+	bsr rt_sqrt
+	mulu ERX+2(a2),d0
+	lsr.l #4,d0
+	divu ERY+2(a2),d0
+	and.l #$ffff,d0
+	cmp.l ERX(a2),d0
+	ble.s .ok
+.flat:	move.l ERX(a2),d0
+.ok:	rts
+
+	export triangle,(lllllll)v	; x0, y0, x1, y1, x2, y2, colour
+triangle:
+	movem.l 4(sp),d0-d6		; colour y2 x2 y1 x1 y0 x0
+	move.l d2,-(sp)
+	move.l d1,-(sp)
+	move.l d6,-(sp)
+	move.l d5,-(sp)
+	move.l d0,-(sp)
+	move.l d4,-(sp)
+	move.l d3,-(sp)
+	move.l d2,-(sp)
+	move.l d1,-(sp)
+	move.l d0,-(sp)
+	move.l d6,-(sp)
+	move.l d5,-(sp)
+	move.l d4,-(sp)
+	move.l d3,-(sp)
+	move.l d0,-(sp)
+	bsr line
+	lea 20(sp),sp
+	bsr line
+	lea 20(sp),sp
+	bsr line
+	lea 20(sp),sp
+	rts
+
+	export fill_triangle,(lllllll)v
+fill_triangle:
+	bsr rt_need_screen
+	movem.l 4(sp),d0-d6
+	lea rt_ell(a4),a2
+	move.l d0,(a2)
+	cmp.l d3,d5			; the corners from top to bottom
+	ble.s .a
+	exg d3,d5
+	exg d4,d6
+.a:	cmp.l d1,d5
+	ble.s .b
+	exg d1,d5
+	exg d2,d6
+.b:	cmp.l d1,d3
+	ble.s .c
+	exg d1,d3
+	exg d2,d4
+.c:	move.l d5,4(a2)			; the row
+	movem.l d1-d6,40(a2)		; yc xc yb xb ya xa
+	move.l d6,d0
+	bsr .start
+	move.l d0,16(a2)		; the long side: x and its step
+	move.l d0,24(a2)		; the side from the top to the middle
+	move.l d4,d0
+	bsr .start
+	move.l d0,32(a2)		; and from there to the bottom
+	move.l 44(a2),d0
+	sub.l 60(a2),d0
+	move.l 40(a2),d1
+	sub.l 56(a2),d1
+	bsr .step
+	move.l d0,20(a2)
+	move.l 52(a2),d0
+	sub.l 60(a2),d0
+	move.l 48(a2),d1
+	sub.l 56(a2),d1
+	bsr.s .step
+	move.l d0,28(a2)
+	move.l 44(a2),d0
+	sub.l 52(a2),d0
+	move.l 40(a2),d1
+	sub.l 48(a2),d1
+	bsr.s .step
+	move.l d0,36(a2)
+.l:	lea 24(a2),a3
+	move.l 4(a2),d1
+	cmp.l 48(a2),d1
+	blt.s .up
+	addq.l #8,a3
+.up:	move.w 16(a2),d0
+	move.w (a3),d2
+	ext.l d0
+	ext.l d2
+	cmp.l d0,d2
+	bge.s .ord
+	exg d0,d2
+.ord:	sub.l d0,d2
+	addq.l #1,d2
+	moveq #1,d3
+	move.l (a2),d4
+	bsr rt_fillc
+	move.l 20(a2),d0
+	add.l d0,16(a2)
+	move.l 4(a3),d0
+	add.l d0,(a3)
+	addq.l #1,4(a2)
+	move.l 4(a2),d0
+	cmp.l 40(a2),d0
+	ble.s .l
+	rts
+.start:	swap d0
+	move.w #$8000,d0
+	rts
+.step:	swap d0
+	clr.w d0
+	bra rt_div			; 0 for a height of 0
 
 ; ---- text ----
 
@@ -1260,6 +1490,50 @@ scroll_lines:
 	dbra d2,.l
 .no:	rts
 
+	export scroll_pixels,(lll)v	; from line y, this many lines: move left by n (right if n < 0), up to 15
+scroll_pixels:
+	bsr rt_need_screen
+	move.l 12(sp),d0
+	move.l 8(sp),d1
+	ble .no
+	move.l 4(sp),d2
+	beq .no
+	move.l rt_rowb(a4),d3
+	mulu d3,d0
+	add.l rt_draw(a4),d0
+	moveq #0,d4			; to the right: from the first word on
+	tst.l d2
+	bpl.s .left
+	neg.l d2
+	bra.s .go
+.left:	moveq #2,d4			; to the left: from the last word back
+	move.w d1,d5
+	mulu d3,d5
+	subq.l #2,d5
+	add.l d5,d0
+.go:	and.w #15,d2
+	ror.w #4,d2
+	or.w #$09f0,d2
+	lsl.w #6,d1
+	lsr.w #1,d3
+	or.w d3,d1
+	lea $dff000,a6
+	bsr rt_waitblit
+	move.w d2,$40(a6)
+	move.w d4,$42(a6)
+	moveq #-1,d2
+	move.l d2,$44(a6)
+	move.l #0,$64(a6)
+	move.w rt_depth+2(a4),d2
+	subq.w #1,d2
+.l:	bsr rt_waitblit
+	move.l d0,$50(a6)
+	move.l d0,$54(a6)
+	move.w d1,$58(a6)
+	add.l rt_psize(a4),d0
+	dbra d2,.l
+.no:	rts
+
 ; ---- pictures ----
 ; An image asset: width.w height.w planes.w rowbytes.w colours.w pad.w,
 ; the palette as longs, the bitplanes, the mask.
@@ -1297,6 +1571,7 @@ IMSX	equ 8
 IMSY	equ 12
 IMW	equ 16
 IMH	equ 20
+IMF	equ 24				; not 0: upside down
 
 	export draw_image,(pll)v	; picture, x, y
 draw_image:
@@ -1312,6 +1587,7 @@ draw_image:
 	move.l d0,IMW(a3)
 	move.w 2(a2),d0
 	move.l d0,IMH(a3)
+	clr.l IMF(a3)
 	bra.s rt_image
 
 	export draw_image_part,(pllllll)v	; picture, x, y, from x, from y, width, height
@@ -1325,6 +1601,7 @@ draw_image_part:
 	move.l 12(sp),IMSY(a3)
 	move.l 8(sp),IMW(a3)
 	move.l 4(sp),IMH(a3)
+	clr.l IMF(a3)
 ; a2 = picture, a3 = the rectangle: clip to the picture, then to the screen
 rt_image:
 	moveq #0,d3
@@ -1431,7 +1708,12 @@ rt_image:
 	; the source address
 	move.w 6(a2),d5
 	move.l IMSY(a3),d4
-	mulu d5,d4
+	tst.l IMF(a3)
+	beq.s .up
+	neg.l d4			; from the last row up
+	add.w 2(a2),d4
+	subq.w #1,d4
+.up:	mulu d5,d4
 	add.w d0,d0
 	ext.l d0
 	add.l d0,d4
@@ -1451,7 +1733,10 @@ rt_image:
 .mk:	add.l d0,a3			; the mask is behind the bitplanes
 	dbra d7,.mk
 	add.w d1,d1
-	sub.w d1,d5			; source modulo
+	tst.l rt_im+IMF(a4)
+	beq.s .down
+	neg.w d5
+.down:	sub.w d1,d5			; source modulo
 	move.l rt_rowb(a4),d0
 	move.l rt_im+IMY(a4),d4
 	mulu d0,d4
@@ -1491,6 +1776,120 @@ rt_image:
 	addq.w #1,d7
 	dbra d5,.pl
 	rts
+
+	const FLIP_X,1
+	const FLIP_Y,2
+	export draw_image_flip,(plll)v	; picture, x, y, FLIP_X + FLIP_Y
+draw_image_flip:
+	bsr rt_need_screen
+	lea rt_im(a4),a3
+	move.l 16(sp),a2
+	move.l 12(sp),IMX(a3)
+	move.l 8(sp),IMY(a3)
+	clr.l IMSX(a3)
+	clr.l IMSY(a3)
+	moveq #0,d0
+	move.w (a2),d0
+	move.l d0,IMW(a3)
+	move.w 2(a2),d0
+	move.l d0,IMH(a3)
+	move.l 4(sp),d0
+	bra.s rt_flipped
+
+	export draw_image_part_flip,(plllllll)v	; the same, from x, from y, width, height, flip
+draw_image_part_flip:
+	bsr rt_need_screen
+	lea rt_im(a4),a3
+	move.l 32(sp),a2
+	move.l 28(sp),IMX(a3)
+	move.l 24(sp),IMY(a3)
+	move.l 20(sp),IMSX(a3)
+	move.l 16(sp),IMSY(a3)
+	move.l 12(sp),IMW(a3)
+	move.l 8(sp),IMH(a3)
+	move.l 4(sp),d0
+rt_flipped:
+	clr.l IMF(a3)
+	btst #0,d0
+	beq.s .nox
+	move.l d0,-(sp)
+	bsr.s rt_mirror
+	move.l (sp)+,d0
+	lea rt_im(a4),a3
+	moveq #0,d1
+	move.w (a2),d1
+	sub.l IMSX(a3),d1
+	sub.l IMW(a3),d1
+	move.l d1,IMSX(a3)
+.nox:	btst #1,d0
+	beq rt_image
+	moveq #0,d1
+	move.w 2(a2),d1
+	sub.l IMSY(a3),d1
+	sub.l IMH(a3),d1
+	move.l d1,IMSY(a3)
+	move.l d0,IMF(a3)
+	bra rt_image
+
+; the picture a2 -> its mirrored copy, made at the first use. Its rows are whole
+; words turned round, so the unused pixels are on the left. No memory: a2 stays.
+rt_mirror:
+	lea rt_mir(a4),a0
+.f:	move.l (a0),d0
+	beq.s .new
+	move.l d0,a0
+	cmp.l 4(a0),a2
+	bne.s .f
+	lea 8(a0),a2
+	rts
+.new:	move.w 4(a2),d4
+	addq.w #1,d4			; and the mask
+	mulu 2(a2),d4			; rows
+	move.l d4,d0
+	mulu 6(a2),d0
+	add.l #20,d0
+	moveq #2,d1
+	bsr rt_alloc
+	tst.l d0
+	beq.s .no
+	move.l d0,a1
+	move.l rt_mir(a4),(a1)
+	move.l d0,rt_mir(a4)
+	move.l a2,4(a1)
+	move.w 6(a2),d5
+	move.w d5,d0
+	lsl.w #3,d0
+	move.w d0,8(a1)
+	move.w 2(a2),10(a1)
+	move.w 4(a2),12(a1)
+	move.w d5,14(a1)		; the copy has no palette
+	moveq #0,d0
+	move.w 8(a2),d0
+	lsl.l #2,d0
+	lea 12(a2),a0
+	add.l d0,a0
+	lea 8(a1),a2
+	lea 20(a1),a1
+	add.w d5,a1			; the end of the first row
+	lea rt_nibbles(pc),a3
+.r:	move.w d5,d2
+	subq.w #1,d2
+.b:	moveq #0,d0
+	move.b (a0)+,d0
+	move.w d0,d1
+	and.w #15,d0
+	lsr.w #4,d1
+	move.b 0(a3,d0.w),d0
+	lsl.b #4,d0
+	or.b 0(a3,d1.w),d0
+	move.b d0,-(a1)
+	dbra d2,.b
+	add.w d5,a1
+	add.w d5,a1
+	subq.l #1,d4
+	bne.s .r
+.no:	rts
+rt_nibbles:	dc.b 0,8,4,12,2,10,6,14,1,9,5,13,3,11,7,15
 
 ; ---- hardware sprites ----
 ; A sprite asset: height.w frames.w, 3 colours as longs, then for every frame
@@ -1585,6 +1984,85 @@ rt_sprmove:
 	swap d2
 	move.w d0,d2
 	move.l d2,(a0)
+	rts
+
+	export sprite_collision,(ll)b	; do two sprites touch, pixel by pixel?
+sprite_collision:
+	bsr rt_need_screen
+	move.l 8(sp),d0
+	bsr.s .get
+	move.w d1,d4
+	move.w d2,d5
+	move.w d3,d6
+	move.l a0,a1
+	move.l 4(sp),d0
+	bsr.s .get
+	sub.w d4,d1			; the second one is so far to the right
+	cmp.w #16,d1
+	bge.s .no
+	cmp.w #-16,d1
+	ble.s .no
+	sub.w d5,d2			; and down
+	bmi.s .above
+	sub.w d2,d6
+	add.w d2,d2
+	add.w d2,d2
+	add.w d2,a1
+	bra.s .rows
+.above:	add.w d2,d3
+	add.w d2,d2
+	add.w d2,d2
+	sub.w d2,a0
+.rows:	cmp.w d3,d6
+	ble.s .m
+	move.w d3,d6
+.m:	subq.w #1,d6
+	bmi.s .no
+.l:	move.l (a1)+,d0
+	move.l d0,d3
+	swap d3
+	or.l d3,d0
+	clr.w d0
+	move.l (a0)+,d2
+	move.l d2,d3
+	swap d3
+	or.l d3,d2
+	clr.w d2
+	move.w d1,d3
+	bmi.s .left
+	lsr.l d3,d2
+	bra.s .t
+.left:	neg.w d3
+	lsr.l d3,d0
+.t:	and.l d0,d2
+	bne.s .yes
+	dbra d6,.l
+.no:	moveq #0,d0
+	rts
+.yes:	moveq #1,d0
+	rts
+; sprite d0 -> d1 = x, d2 = y, d3 = height, a0 = its rows
+.get:	and.w #7,d0
+	lea rt_sprh(a4),a0
+	add.w d0,a0
+	add.w d0,a0
+	move.w (a0),d3
+	mulu #SPRSIZE,d0
+	add.l rt_sprmem(a4),d0
+	move.l d0,a0
+	moveq #0,d1
+	move.b 1(a0),d1
+	add.w d1,d1
+	moveq #0,d2
+	move.b (a0),d2
+	move.b 3(a0),d0
+	btst #0,d0
+	beq.s .g1
+	addq.w #1,d1
+.g1:	btst #2,d0
+	beq.s .g2
+	add.w #256,d2
+.g2:	addq.l #4,a0
 	rts
 
 	export sprite_hide,(l)v

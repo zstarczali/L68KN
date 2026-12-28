@@ -1,0 +1,52 @@
+-- flip.l68kn -- pictures mirrored with FLIP_X and FLIP_Y
+--
+--  * the ships of the picture point up: the ones that come down are the same
+--    picture with FLIP_Y
+--  * the wasp faces the way it flies; FLIP_X makes a mirrored copy of the
+--    picture when it is used first, FLIP_Y costs nothing
+-- Joystick or cursor keys: your ship. Esc ends.
+asset ships = image("assets/ships.png")
+
+long enemy_x[] = {30, 100, 190, 260}
+long enemy_y[] = {-16, -60, -110, -150}
+long starx[40]
+long stary[40]
+
+screen(320, 256, 4)
+image_palette(ships)
+color(0, $000018)
+double_buffer()
+for i = 0, 39 do
+    starx[i] = random(320)
+    stary[i] = random(256)
+end
+long player = 150
+long x = 10
+long y = 60
+long dx = 3
+long dy = 2
+long flips
+long j
+while not key(KEY_ESC) do
+    cls(0)
+    for i = 0, 39 do plot(starx[i], stary[i], 8) end
+    flips = 0
+    if dx < 0 then flips |= FLIP_X end
+    if dy < 0 then flips |= FLIP_Y end
+    draw_image_part_flip(ships, x, y, 96, 16, 16, 16, flips)
+    for i = 0, 3 do
+        draw_image_part_flip(ships, enemy_x[i], enemy_y[i], 7, 0, 19, 16, FLIP_Y)
+        enemy_y[i] += 2
+        if enemy_y[i] > 256 then enemy_y[i] = -16 end
+    end
+    draw_image_part(ships, player, 230, 7, 0, 19, 16)
+    flip()
+    x += dx
+    y += dy
+    if x < -8 or x > 312 then dx = -dx end      -- half off the edge
+    if y < 0 or y > 200 then dy = -dy end
+    j = joy(1)
+    if ((j & JOY_LEFT) ~= 0 or key(KEY_LEFT)) and player > 0 then player -= 3 end
+    if ((j & JOY_RIGHT) ~= 0 or key(KEY_RIGHT)) and player < 300 then player += 3 end
+end
+exit(0)

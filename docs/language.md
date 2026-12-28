@@ -1,111 +1,593 @@
-# The L68KN language
+# The L68KN manual
 
-A program is a list of lines, run from the top. `--` starts a comment. Newlines mean nothing special:
-several statements may share a line.
+L68KN is a small language that looks like Lua and compiles to 68000 machine code. The same compiler runs on
+a PC and on the Amiga. This manual is also the help of the editor on the Amiga: F1 on a word opens it at the
+place where the word is explained. Every function of the library is described in [library.md](library.md).
 
-## Types
+## 1. Getting started
 
-| Type | Values |
-|---|---|
-| `bool` | `true`, `false` |
-| `byte`, `sbyte` | 0 to 255, -128 to 127 |
-| `word`, `sword` | 0 to 65535, -32768 to 32767 |
-| `long` | 32 bits with a sign |
-| `fixed` | 16.16 bits: -32768 to 32767 with four decimals |
-| `string` | up to 127 characters |
+<!-- l68knc l68ide -->
 
-Whole numbers are calculated with 32 bits and cut off when stored in a smaller variable. `x / 0` is -1 and
-`x % 0` is `x`. `$ff` and `0xff` are hexadecimal; `'a'` is the code of a character. `round(x)` makes a whole
-number of a `fixed`.
+**On the Amiga** start from the L68KN floppy. The editor opens; Ctrl O shows the programs on the disk,
+Ctrl R compiles and runs the one in the editor. An Amiga 500 with Kickstart 1.3 and 1 MB of memory is enough.
+In the Shell, `l68knc prog.l68kn` writes the program `prog`.
+
+**On a PC** `l68knc prog.l68kn` does the same, and `l68knc prog.l68kn --adf prog.adf` also makes a floppy image that
+starts the program.
+
+```lua
+-- a first program
+for i = 1, 10 do
+    print(i, i * i)
+end
+```
+
+`print` opens a screen when there is none: 320 x 256 pixels, 32 colours. When the program is through, it waits
+for a key or a mouse click, so the result can be read. `exit(0)` ends a program at once.
+
+A program that draws in every frame usually looks like this:
+
+```lua
+screen(320, 256, 4)
+double_buffer()
+long x = 0
+while inkey() == 0 and mouse_clicks() == 0 do
+    cls(0)
+    fill_circle(x, 128, 10, YELLOW)
+    flip()
+    x = (x + 2) % 320
+end
+exit(0)
+```
+
+## 2. How a program is written
+
+<!-- include -->
+
+A program is a list of lines, run from the top to the bottom. `--` starts a comment that ends with the line.
+Line ends have no special meaning: several statements may share a line, and a long one may go on in the next.
+
+Names have letters, digits and `_`; capital and small letters are different. The language uses these words
+itself: `and or not true false if then elseif else end while do for break return repeat until function const
+struct class extends include asset chipset interrupt asm var` and the names of the types.
+
+Numbers are written as `100`, `$ff` or `0xff` (hexadecimal), `1.5` (a fixed point number) or `'a'` (the
+code of a character).
+
+`include "lib/ball.l68kn"` takes in another source file at this place. The path starts at the directory of the file
+it stands in, and every file is taken only once, even if several files include it. Functions, classes,
+constants and variables of all the files are then known everywhere.
+
+## 3. Types, variables, constants
+
+<!-- bool byte sbyte word sword long fixed string var const true false round -->
+
+| Type | Bytes | Values |
+|---|---|---|
+| `bool` | 1 | `true`, `false` |
+| `byte` | 1 | 0 to 255 |
+| `sbyte` | 1 | -128 to 127 |
+| `word` | 2 | 0 to 65535 |
+| `sword` | 2 | -32768 to 32767 |
+| `long` | 4 | -2147483648 to 2147483647 |
+| `fixed` | 4 | -32768 to 32767.9999, in steps of 1/65536 |
+| `string` | 128 | a text of up to 127 characters |
 
 ```lua
 long score = 0
+fixed speed = 1.5
+string name = "Amiga"
+bool ready                      -- without a value: 0, false or ""
+var step = 0.25                 -- var takes the type of the value: fixed
 const LIVES = 3
-byte map[20][32]                    -- arrays start at 0
-byte prime[] = {2, 3, 5, 7}         -- values only for global arrays
-string name = "Amiga " .. 500       -- .. joins, numbers become text
+const ALL = LIVES * 2 + 1       -- constants may use constants
 ```
 
-`name[0]` is the first character of a string. Indexes are **not** checked.
+A variable is known from its line on to the end of its block (`end`, `else`, `until`). One that stands outside all
+blocks and functions is global: every function can use it. In a function a name may be used again for
+something else.
 
-Operators, weakest first: `or`, `and`, `not`, comparisons `== ~= < <= > >=`, then the bit operators `|`,
-`~` (exclusive or), `&`, the shifts `<< >>`, the joining `..`, `+ -`, `* / %`, and the signs `-` and `~`. When in doubt use
-parentheses. `+= -= *= /=` and so on change a variable.
+**Use `long` when in doubt.** The 68000 calculates with it best. The small types are for big arrays.
 
-## Flow
+A value that is too big for a small variable loses its upper bits: `byte(300)` is 44. The name of a type
+converts: `long(2.7)` is 2, `fixed(3)` is 3.0, `word(-1)` is 65535. `round(2.7)` is 3. A `fixed` never goes into a whole
+number by itself, you have to write `long` or `round`.
+
+The library has constants for the first 16 colours: BLACK WHITE RED GREEN BLUE YELLOW CYAN MAGENTA GREY
+DARK_RED DARK_GREEN DARK_BLUE ORANGE PINK BROWN LIGHT_GREY, and names for keys (KEY_ESC) and the joystick
+(JOY_LEFT). A program may use such a name for something of its own.
+
+## 4. Arrays
+
+<!-- len addr mem_copy mem_fill -->
 
 ```lua
-if x > 5 then ... elseif x == 5 then ... else ... end
-while x < 10 do ... end
-for i = 10, 0, -2 do ... end        -- i is new here; the step must be a constant
-repeat ... until x == 0
+long table[100]                         -- table[0] to table[99], all 0
+byte map[20][32]                        -- 20 rows with 32 columns
+byte prime[] = {2, 3, 5, 7}             -- the size comes from the list
+byte glider[3][3] = {{0, 1, 0}, {0, 0, 1}, {1, 1, 1}}
+string menu[] = {"Start", "Options", "Quit"}
+
+for i = 0, len(prime) - 1 do table[i] = prime[i] * 10 end
+map[2][5] = 1
+mem_fill(map, 20 * 32, 0)               -- every byte of it
+long copy[100]
+mem_copy(table, copy, 100 * 4)          -- lengths are in bytes
+print(menu[1], table[3])
 ```
+
+The first element has the number 0. **An index is not checked while the program runs**: `table[100]`
+is memory that belongs to something else. Constant indexes are checked by the compiler.
+
+Lists of values are only possible for global arrays. An array in a function is new and empty in every
+call; big ones (some thousand bytes) have to be global.
+
+`len(a)` is the number of elements, `addr(a)` the address of the first one.
+
+## 5. Calculating
+
+<!-- and or not mod shift -->
+
+From the weakest to the strongest:
+
+| Operators | |
+|---|---|
+| `or` | one of two conditions |
+| `and` | both conditions |
+| `not` | the opposite of a condition |
+| `== ~= < <= > >=` | equal, not equal, less ... ; texts too |
+| `\|` | bits: or |
+| `~` | bits: exclusive or |
+| `&` | bits: and |
+| `<< >>` | shift bits to the left, to the right |
+| `..` | join texts |
+| `+ -` | plus, minus |
+| `* / %` | times, divided by, rest |
+| `- ~` | in front of a value: the sign, all bits turned round |
+
+```lua
+long a = 7 / 2                  -- 3: whole numbers stay whole
+fixed b = 7.0 / 2               -- 3.5: one fixed number is enough
+long rest = -7 % 4              -- -3: the sign of the left one
+long c = 5
+c += 2                          -- also -= *= /= %= &= |= <<= >>=
+if (c & 1) ~= 0 then print("c is odd") end
+print(a, b, rest, c)
+```
+
+`x / 0` is -1 and `x % 0` is x; the program does not stop. A division by a constant 0 is an error of the compiler.
+
+A condition is a `bool`, a number is none: write `if x ~= 0 then`, not `if x then`. `and` and `or` look at the
+right side only if the left one does not decide: `if i < 10 and table[i] > 0 then` never looks behind
+the end of the table.
+
+**fixed.** Multiplying and dividing two of them takes much longer than adding. The result must stay
+under 32768: `x * x` is too big from 182 on. `0.001` is stored as 66/65536, so many small steps add up to a
+small error.
+
+## 6. Decisions and loops
+
+<!-- if then else elseif end while do for repeat until break -->
+
+```lua
+long x = 3
+if x > 5 then
+    print("big")
+elseif x == 5 then
+    print("five")
+else
+    print("small")
+end
+
+while x > 0 do x -= 1 end
+
+for i = 1, 10 do write(i, " ") end          -- 1 to 10, both included
+for i = 10, 0, -2 do write(i, " ") end      -- the step is a constant
+
+repeat                                      -- at least once
+    x += 1
+until x == 5
+```
+
+The counter of a `for` is a new `long` that is known only in the loop. The end is calculated once, before the
+loop. If it is already passed, the loop does not run at all: `for i = 3, 1 do`.
 
 `break` leaves the innermost loop.
 
-## Functions
+## 7. Functions
+
+<!-- function return -->
 
 ```lua
 function area(long w, long h) -> long
     return w * h
 end
-function clear(byte a[], long n)    -- any byte array
-    mem_fill(a, n, 0)
+
+function clear(byte a[], long n)            -- any array of bytes
+    for i = 0, n - 1 do a[i] = 0 end
 end
+
+function hanoi(long n) -> long              -- it may call itself
+    if n == 0 then return 0 end
+    return 2 * hanoi(n - 1) + 1
+end
+
+byte room[50]
+clear(room, 50)
+print(area(3, 4), hanoi(10))
 ```
 
-Numbers are copied. Strings, arrays, structs and objects are passed as the thing itself, so the function
-can change them. Functions may call themselves and may stand after their use. Large arrays have to be
-global: the stack has 64 KB.
+Behind `->` stands the type of the result: a number, a `bool` or a `string`. A function without it returns nothing;
+`return` alone leaves it.
 
-## Structs and classes
+Numbers are copied. **Strings, arrays, structs and objects are passed as the thing itself**: what the
+function changes is changed for the caller too. An array parameter does not know its length, so give it along.
+
+A function may stand behind the place where it is used. Functions cannot be defined in functions.
+
+The stack has 64 KB. A function that calls itself some thousand times deep, or has large local arrays, can use it
+up.
+
+## 8. Structs and classes
+
+<!-- struct class extends self super init -->
+
+A `struct` keeps several values together, a `class` also has functions of its own, its methods.
 
 ```lua
-class Shape
+struct Point
     long x
-    function move(long dx)
-        self.x += dx
+    long y
+end
+
+class Shape
+    Point pos                   -- a struct in a class
+    long colour
+    function init(long x, long y, long c)
+        self.pos.x = x
+        self.pos.y = y
+        self.colour = c
+    end
+    function move(long dx, long dy)
+        self.pos.x += dx
+        self.pos.y += dy
     end
 end
-class Disc extends Shape
+
+class Disc extends Shape        -- has all of Shape, and more
     long radius
+    function init(long x, long y, long c, long r)
+        super.init(x, y, c)     -- the method of Shape
+        self.radius = r
+    end
     function draw()
-        fill_circle(self.x, 100, self.radius, 1)
+        fill_circle(self.pos.x, self.pos.y, self.radius, self.colour)
     end
 end
+
 Disc d
-d.radius = 9
-d.move(5)
+Disc many[10]
+d.init(100, 80, RED, 20)
+d.move(5, 0)
+d.draw()
+for i = 0, 9 do
+    many[i].init(20 + i * 30, 200, 2 + i, 10)
+    many[i].draw()
+end
 ```
 
-A `struct` has only fields. New variables are full of zeros. Which function a call reaches is decided by
-the declared type. Not in this version: constructors, `super`, starting values for fields, functions that
-return structs.
+`self` is the object the method was called for, and has to be written. `super` is the same object seen as
+its parent class.
 
-## Other lines
+A new object is full of zeros; `init` is a method like any other, call it yourself. Fields have no starting
+values. `a = b` copies a whole struct. A function can take objects as parameters, also those of a child class, but
+cannot return them.
+
+Which method a call means is decided when the program is compiled, by the type of the variable. If `Shape` had a
+method that calls `self.draw()`, it would get the `draw` of `Shape`, never that of `Disc`.
+
+## 9. Texts
+
+<!-- string find sub val chr asc str upper lower hex NOT_FOUND -->
+
+```lua
+string s = "Score: " .. 500             -- .. joins; numbers become text
+s = s .. "!"
+print(s, len(s))                        -- 11 characters
+print(s[0] == 'S', chr(s[0]))           -- s[0] is the code of the first one
+print(sub(s, 7, 3), find(s, "50"))      -- 500 7
+if find(s, "xyz") == NOT_FOUND then print("no xyz") end
+print(val("123") + 1, hex(255, 4), upper(s))
+if "apple" < "pear" then print("in this order") end
+```
+
+A string has room for 127 characters; what is longer is cut off. In memory it is one byte with the length,
+then the characters.
+
+`..` makes a new text every time and takes a while. For output give `print` and `write` several values: `write("x = ",
+x)` is faster than `write("x = " .. x)`.
+
+## 10. Screens and colours
+
+<!-- screen color rgb double_buffer flip cls OCS AGA -->
+
+| | OCS: A500, A600, A2000 | AGA: A1200, A4000 |
+|---|---|---|
+| 320 wide | 5 planes, 32 colours; 6 planes, 64 half-brite | 8 planes, 256 colours |
+| 640 wide | 4 planes, 16 colours | 8 planes, 256 colours |
+| chosen from | 4096 | 16.7 million |
+
+```lua
+if not screen(320, 256, 8) then screen(320, 256, 5) end    -- AGA or OCS
+color(1, $ff8000)                       -- red, green, blue
+color(2, rgb(0, 128, 255))
+fill_rect(10, 10, 100, 50, 1)
+print(screen_width(), aga())
+```
+
+n planes give 2 to the power of n colours. Every plane more costs 10,240 bytes of chip memory and drawing time, so use
+as few as you can: 3 or 4 planes are good for a game on an A500. `screen` returns `false` if this Amiga cannot do it.
+Colour 0 is the background and the border around the picture. With 6 planes on OCS the colours 32 to 63
+are 0 to 31 at half brightness.
+
+**Drawing without flicker.** After `double_buffer()` everything is drawn on a hidden second screen, `flip()` shows it at the
+next frame. Then the other screen is hidden, and it still has the picture of *two* frames ago. So either draw everything
+again each time (`cls`, then the picture), or remember for both screens what has to be wiped, as
+`images.l68kn` and `shooter.l68kn` do.
+
+`scroll_lines` and `scroll_pixels` move a part of the picture; the new lines or columns at the edge are yours to draw.
+
+## 11. Pictures and sprites
+
+<!-- asset image sprite draw_image sprite_set FLIP_X FLIP_Y PNG TRANSPARENT -->
+
+An `asset` puts a file into the program when it is compiled. The path starts at the directory of the program.
+
+```lua
+asset ball = image("assets/ball.png")
+asset ship = sprite("assets/ship.png")
+screen(320, 256, 5)
+image_palette(ball)                     -- take over its colours
+draw_image(ball, 100, 50)
+draw_image_part(ball, 200, 50, 0, 0, 16, 32)            -- its left half
+draw_image_flip(ball, 100, 150, FLIP_X | FLIP_Y)
+sprite_set(2, ship, 0)                  -- sprite 2, frame 0 of the picture
+sprite_move(2, 160, 128)
+```
+
+**image** takes a PNG of up to 1024 x 1024 pixels, not interlaced. With a palette it keeps its colour numbers, so several pictures
+can share one palette. Other pictures get up to 31 colours from number 1 on. Transparent pixels are not drawn.
+The blitter draws pictures anywhere and clips them at the edges.
+
+**sprite** is for hardware sprites: a row of frames, each 16 pixels wide, with 3 colours and transparent. There are 8, they
+move over the picture without drawing anything. Sprites 0 and 1 share colours 17 to 19, 2 and 3 have 21 to 23,
+4 and 5 have 25 to 27, 6 and 7 have 29 to 31. Sprite 0 is also the mouse pointer. `sprite_collision(a, b)`
+looks at the pixels.
+
+The compiler on the Amiga converts the files itself. A picture that fills the screen takes about a minute on a 68000, but only once: the
+result is kept beside it (`ball.l68i`, `ship.l68s`, for sounds `.l68w`, for music `.l68m`) until the source changes.
+
+## 12. Letters and input
+
+<!-- print write at ink paper inkey wait_key key joy KEY JOY mouse -->
+
+```lua
+at(5, 10)                               -- row 5, column 10
+ink(YELLOW)
+paper(TRANSPARENT)                      -- do not paint behind the letters
+write("Lives: ", 3)                     -- print also ends the line
+long c = wait_key()                     -- 'a', 13 for Return, 27 for Esc
+while not key(KEY_ESC) do               -- is it held down now?
+    vsync()
+    long j = joy(1)                     -- the joystick in port 1
+    if (j & JOY_LEFT) ~= 0 or key(KEY_LEFT) then write("<") end
+    if (j & JOY_FIRE) ~= 0 then write("*") end
+end
+```
+
+Letters are 8 x 8 pixels. `inkey()` gives the next key typed or 0 and does not wait. Keys without a character give 256 +
+their raw code: `256 + KEY_F1`. For movement use `key()`, for texts and menus `inkey()`.
+
+Only what is asked for takes part: `mouse_show(true)` shows the pointer, `mouse_x()`, `mouse_y()`, `mouse_button(0)` and
+`mouse_clicks()` tell the rest.
+
+## 13. Sound and music
+
+<!-- play beep tone noise sample music sample_play music_play MOD WAV -->
+
+Paula has four channels, 0 to 3; 0 and 3 are on the left, 1 and 2 on the right. Volumes go from 0 to 64. All sounds go on by
+themselves while the program runs.
+
+```lua
+asset boom = sample("assets/boom.wav")
+asset tune = music("assets/tune.mod")
+play(0, "o4 l10 c d e8 r >c< v40 g20")  -- notes as text
+play_loop(1, "o2 l20 c g")
+beep(2, 57, 25)                         -- 440 Hz for half a second
+sample_play(3, boom, 64)
+pause(100)
+sound_reset()
+music_channels(7)                       -- channels 0, 1 and 2
+music_play(tune)
+sample_play(3, boom, 64)                -- over the music
+wait_key()
+```
+
+In a text of notes `c d e f g a b` are notes, `+` or `#` behind one is sharp, `-` flat, a number is its length in frames
+(1/50 second), `r` a rest, `o4` the octave, `>` and `<` one octave up and down, `l10` the usual length, `v64` the volume.
+
+**sample** takes `.wav` files with 8 or 16 bit PCM; they become 8 bit mono with at most 28 kHz. **music** takes ProTracker modules
+with 4 channels. The player knows all the usual effects: arpeggio, slides, vibrato, tremolo, sample offset,
+jumps, volume, speed and tempo, and of the E effects fine slides, loops, retrigger, cut and delay.
+
+## 14. Files and memory
+
+<!-- file_load file_save file_open dir_open alloc peek poke run_program args -->
+
+```lua
+byte data[200]
+data[0] = 65
+if not file_save("test.dat", data, 200) then print("cannot write") end
+print(file_size("test.dat"), file_load("test.dat", data, 200))
+
+long f = file_open("test.dat", false)   -- true: a new file
+if f ~= 0 then
+    file_seek(f, 0)
+    print(file_getc(f), file_pos(f))
+    file_close(f)
+end
+
+if dir_open("") then                    -- the current directory
+    string n = dir_next()
+    while n ~= "" do
+        print(n)
+        n = dir_next()
+    end
+    dir_close()
+end
+
+long p = alloc(1000)                    -- 0 if there is not enough
+if p ~= 0 then
+    pokew(p + 2, 1234)
+    print(peekw(p + 2))
+end
+```
+
+The system stays alive under a program, so files work at any time, also while a screen is open and music plays. Names
+may have a path: `df0:data/level1`.
+
+Memory from `alloc` is given back at the end of the program, `alloc_chip` is for things the chips have to read.
+
+`run_program("other")` runs another L68KN program and comes back. `args()` is what stands behind the program's
+name in the Shell; `console()` at the start sends `print` to the Shell window.
+
+## 15. The copper, the frame interrupt, chip sets
+
+<!-- interrupt frame copper_color copper_clear chipset aga vsync -->
+
+```lua
+long ticks = 0
+interrupt frame                         -- 50 times a second
+    ticks += 1
+end
+
+screen(320, 256, 2)
+for i = 0, 63 do copper_color(i * 4, 0, rgb(0, i * 2, 60 + i * 3)) end
+while inkey() == 0 do
+    vsync()
+    at(0, 0)
+    write(ticks / 50, " seconds")
+end
+```
+
+`copper_color(line, number, colour)` changes a colour from this line of the screen on. So two planes can show hundreds of
+colours. Call it with rising lines. `copper_clear()` starts a new list.
+
+A program has one `interrupt frame`. It runs whatever the main program is doing. Keep it short, and do not use texts, files or
+drawing in it: it may come in the middle of the same thing. Variables of up to 4 bytes are safe to share.
+
+`chipset aga` as a line of its own says that the program needs AGA; on another Amiga it ends with a message. Without it ask
+`aga()` and choose.
+
+## 16. Assembler
+
+<!-- asm jsr dc.b -->
+
+```lua
+long sum = 0
+asm
+        moveq   #0,d0
+        moveq   #100,d1
+.loop:  add.l   d1,d0           ; comments as usual
+        subq.l  #1,d1
+        bne.s   .loop
+        move.l  d0,{sum}
+end
+print(sum)
+```
+
+`asm` takes 68000 instructions, `dc.b dc.w dc.l`, `even` and labels with `:` behind them. Labels that begin with a point are
+only known up to the next normal label. `{name}` is a variable or a constant of the program, a plain name can be a label, a constant or a
+function (`jsr name`). For an array take its address into a variable first: `long table = addr(wave)`.
+
+**Keep a4, a5 and a7.** All other registers are free. Function arguments are pushed as longs, the first one
+first; the result is in d0.
+
+## 17. Fast programs
+
+An A500 executes about 700,000 instructions a second, 14,000 in a frame. An A1200 is three to four times as
+fast.
+
+* The blitter draws large areas quickly, but the start of each drawing costs time. One `fill_rect` of 100 x 100 is
+  faster than 100 calls of `plot`.
+* Use few planes and draw only what changes. A `cls` of 5 planes takes about half a frame on an A500.
+* Take things out of loops: `table[i].pos.x` is worked out again each time it is written; a local `long` is not.
+* A multiplication or division by a constant power of two is a shift. Other divisions and everything `fixed` except
+  `+` and `-` are slow. Make tables of `sin` and `cos` results if you need many.
+* Hardware sprites, the copper and music cost next to nothing.
+* A program that needs more than a frame for a picture runs slower on the A500. Count with `frames()` instead of loop
+  rounds if speeds have to be equal everywhere.
+
+```lua
+long t = frames()
+long x = 0
+for i = 1, 100000 do x += i & 7 end
+print("frames:", frames() - t)
+```
+
+## 18. When something goes wrong
+
+The compiler stops at the first error and says where it is; in the editor the cursor goes there.
+
+| Message | What to do |
+|---|---|
+| a condition (true or false) is expected | write `x ~= 0` instead of `x` |
+| a fixed number does not fit here | write `long(...)` or `round(...)` |
+| a text is expected: use str(...) | the function wants a text, not a number |
+| arrays are copied with mem_copy | `a = b` works for structs and strings, not for arrays |
+| end is missing at the end of the program | an `if`, `for`, `while` or `function` was not closed; look at the indents |
+| the local variables are too big | put the array outside the function |
+| the length of an array parameter is not known | give the length as another parameter |
+| this does nothing | a value stands alone; perhaps `=` or `()` is missing |
+| this name is already used | also by a function of the library; choose another one |
+| this name is not known | a spelling mistake, or a variable of a block that has ended |
+| save this picture without interlacing | an option in the paint program |
+
+If a program **crashes or shows rubbish**, look first for an index outside its array, then for a wrong length in `mem_copy`,
+`file_load` and the like, a drawing in `interrupt frame`, or a changed a4 or a5 in `asm`.
+
+If **nothing is seen**, the colour may be 0 or black, or `flip()` is missing after `double_buffer()`.
+
+## 19. Limits, and what LZ80N does differently
 
 | | |
 |---|---|
-| `include "file.l68kn"` | another source file |
-| `asset x = image("a.png")` | a picture; also `sprite` (16-pixel wide frames side by side, 3 colours) and `sample` (`.wav`) |
-| `chipset aga` | the program says so and ends on a machine without AGA |
-| `interrupt frame ... end` | runs 50 times a second; keep it short and do not use files or strings in it |
-| `asm ... end` | 68000 assembler, `{x}` is a variable or constant; labels end with `:`, `.x` is a local one, `jsr name` calls a function. Keep a4, a5 and a7 |
+| string | 127 characters |
+| parameters of a function | 8 |
+| structs and classes | 62 |
+| include | 6 files deep, 38 files |
+| program in the editor (1 MB) | 90,000 characters with all files, 90,000 bytes of code |
+| program for `l68knc` in the Shell | 200,000 characters, 160,000 bytes of code |
+| picture | 1024 x 1024; sample 131,070 bytes |
 
-The compiler on the Amiga reads the same files. The first time it needs up to a minute for a full screen on a
-68000, then it keeps the result beside the source (`ship.l68i`, `.l68s` or `.l68w`) until the source changes.
-PNG files must not be interlaced.
+Programs for LZ80N, the sister on the ZX Spectrum Next, need these changes:
 
-A PNG with a palette keeps its colour numbers. Other pictures get up to 31 colours from number 1 on.
-
-## Screens
-
-| | OCS | AGA |
-|---|---|---|
-| 320 wide | 32 colours, 64 half-brite | 256 |
-| 640 wide | 16 | 256 |
-| out of | 4096 | 16.7 million |
-
-`print` opens a 320 x 256 screen with 32 colours if there is none. When the program is through and a screen
-is open, it waits for a key or click; `exit(0)` ends at once. The system stays alive under the program, so
-files work at any time.
+| LZ80N | L68KN |
+|---|---|
+| `layer2_visible`, `layer2_mode` | `screen(width, height, planes)` |
+| `layer2_clear`, `layer2_flip` | `cls`, `double_buffer` once and `flip` |
+| `layer2_copy` | `scroll_lines`, `scroll_pixels` |
+| `palette(...)`, `rgb(0-7, ...)` | `color(n, rgb(0-255, ...))` |
+| a colour value in `plot` | the number of a colour |
+| `border(c)` | `color(0, ...)`: the border has colour 0 |
+| `draw_image(p, x, y, FLIP_X)` | `draw_image_flip(p, x, y, FLIP_X)` |
+| `sprite[n].position(x, y)`, `show`, `hide` | `sprite_move`, `sprite_set`, `sprite_hide` |
+| `kempston()` | `joy(1)` |
+| `sample_play(s)` | `sample_play(channel, s, volume)` |
+| `tone(channel, period)` | `tone(channel, hertz, volume)`; `note_hertz(n)` |
+| `.pt3` music | `music("tune.mod")`: ProTracker modules |
+| `interrupt raster(line)` | `copper_color` for colours |
+| `Vec(1, 2)`, struct results, field values | set the fields, or a method `init` |
+| `byte + byte` in 8 or 16 bits | everything is calculated with 32 bits |
+| `fixed` 8.8, `fixed16` | `fixed` is 16.16 |
+| `cpu_speed`, `nextreg`, `port`, `ay_write`, `far` | not needed or not there |

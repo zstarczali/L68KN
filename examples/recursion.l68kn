@@ -1,0 +1,46 @@
+-- recursion.l68kn -- functions that call themselves
+--
+--  * a tree: every branch draws two smaller ones
+--  * the Towers of Hanoi
+--  * is_even and is_odd call each other
+long moves = 0
+
+function branch(long x, long y, long angle, long size, long depth)
+    long x2 = x + round(cos(angle) * size)
+    long y2 = y - round(sin(angle) * size)
+    if depth >= 6 then line(x, y, x2, y2, GREEN) else line(x, y, x2, y2, BROWN) end
+    if depth == 9 then return end
+    branch(x2, y2, angle + 22, size * 3 / 4, depth + 1)
+    branch(x2, y2, angle - 18, size * 3 / 4, depth + 1)
+end
+
+function hanoi(long n, long from, long to, long via)
+    if n == 0 then return end
+    hanoi(n - 1, from, via, to)
+    moves += 1
+    hanoi(n - 1, via, to, from)
+end
+
+function is_even(long n) -> bool
+    if n == 0 then return true end
+    return is_odd(n - 1)
+end
+function is_odd(long n) -> bool
+    if n == 0 then return false end
+    return is_even(n - 1)
+end
+function factorial(long n) -> long
+    if n <= 1 then return 1 end
+    return n * factorial(n - 1)
+end
+
+screen(320, 256, 4)
+branch(170, 255, 64, 52, 0)
+at(0, 0)
+ink(YELLOW)
+print("Recursion")
+ink(WHITE)
+hanoi(12, 1, 3, 2)
+print("Hanoi, 12 discs:", moves, "moves")
+print("10! =", factorial(10))
+print("is 77 even?", is_even(77))

@@ -1,0 +1,69 @@
+-- scroll.l68kn -- a landscape that moves by 2 pixels in every frame
+--
+--  * scroll_pixels moves the picture with the blitter, only the new columns
+--    at the edge are drawn
+--  * column() draws any column of the world, so it is the same on the way back
+-- Joystick or cursor keys: direction, Space: stop / go, Esc ends
+const STEP = 2
+const WORLD = 1280
+const TOP = 24
+const LINES = 200
+
+function column(long x, long wx)
+    long far1 = 60 + round(sin(wx / 2) * 20) + round(sin(wx * 2) * 7)
+    long near1 = 130 + round(cos(wx) * 12) + round(sin(wx / 3) * 10)
+    long d = abs((wx & 63) - 32)
+    long tree
+    vline(x, TOP, far1, 0)                          -- the sky is the copper's
+    vline(x, TOP + far1, 5, 1)                      -- snow
+    vline(x, TOP + far1 + 5, near1 - far1 - 5, 2)
+    vline(x, TOP + near1, 4, 3)                     -- grass
+    vline(x, TOP + near1 + 4, LINES - near1 - 4, 4)
+    -- a pine in every 64 columns
+    if d < 10 then
+        tree = (10 - d) * 3
+        vline(x, TOP + near1 - 6 - tree, tree, 5)
+        if d < 2 then vline(x, TOP + near1 - 6, 8, 6) end
+    end
+end
+
+screen(320, 256, 3)
+color(2, $706070)
+color(3, $50d020)
+color(4, $208020)
+color(5, $006030)
+color(6, $704010)
+color(7, $ffff80)
+for i = 0, 39 do copper_color(TOP + i * 4, 0, rgb(20 + i * 5, 50 + i * 4, 160 + i * 2)) end
+copper_color(TOP + LINES, 0, 0)
+ink(7)
+at(0, 4)
+write("Cursor keys, Space, Esc")
+long left = 0
+for i = 0, 319 do column(i, i) end
+bool right = true
+bool go = true
+bool held = false
+long j
+while not key(KEY_ESC) do
+    vsync()
+    j = joy(1)
+    if key(KEY_LEFT) or (j & JOY_LEFT) ~= 0 then right = false end
+    if key(KEY_RIGHT) or (j & JOY_RIGHT) ~= 0 then right = true end
+    if key(KEY_SPACE) and not held then go = not go end
+    held = key(KEY_SPACE)
+    if left == 0 then right = true end
+    if left >= WORLD - 320 then right = false end
+    if go then
+        if right then
+            scroll_pixels(TOP, LINES, STEP)
+            left += STEP
+            for i = 320 - STEP, 319 do column(i, left + i) end
+        else
+            scroll_pixels(TOP, LINES, -STEP)
+            left -= STEP
+            for i = 0, STEP - 1 do column(i, left + i) end
+        end
+    end
+end
+exit(0)

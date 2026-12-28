@@ -60,6 +60,10 @@
    "cos(angle) -> fixed",
    "Cosine; 256 is a full turn."
   ],
+  "atan2": [
+   "atan2(down, right) -> long",
+   "The direction of a point seen from 0, 0: 0 right, 64 down, 128 left, 192 up."
+  ],
   "round": [
    "round(x) -> long",
    "A fixed number rounded to a whole one."
@@ -188,6 +192,10 @@
    "scroll_lines(y, lines, n)",
    "Move part of the screen up by n lines, down if n is negative."
   ],
+  "scroll_pixels": [
+   "scroll_pixels(y, lines, n)",
+   "Move these lines left by n pixels (up to 15), right if n is negative. Draw the new columns at the edge yourself."
+  ],
   "cls": [
    "cls(colour)",
    "Fill the screen; text starts at the top again."
@@ -228,6 +236,22 @@
    "fill_circle(x, y, radius, colour)",
    "A filled circle."
   ],
+  "ellipse": [
+   "ellipse(x, y, across, down, colour)",
+   "The outline of an ellipse; across and down are its two radii."
+  ],
+  "fill_ellipse": [
+   "fill_ellipse(x, y, across, down, colour)",
+   "A filled ellipse."
+  ],
+  "triangle": [
+   "triangle(x0, y0, x1, y1, x2, y2, colour)",
+   "The outline of a triangle."
+  ],
+  "fill_triangle": [
+   "fill_triangle(x0, y0, x1, y1, x2, y2, colour)",
+   "A filled triangle."
+  ],
   "draw_image": [
    "draw_image(picture, x, y)",
    "Draw an image asset; its transparent pixels stay free."
@@ -235,6 +259,14 @@
   "draw_image_part": [
    "draw_image_part(picture, x, y, from_x, from_y, width, height)",
    "Draw a part of a picture."
+  ],
+  "draw_image_flip": [
+   "draw_image_flip(picture, x, y, flips)",
+   "Draw a picture mirrored: FLIP_X left and right, FLIP_Y upside down, FLIP_X | FLIP_Y both. The first FLIP_X of a picture makes a copy in chip memory."
+  ],
+  "draw_image_part_flip": [
+   "draw_image_part_flip(picture, x, y, from_x, from_y, width, height, flips)",
+   "Draw a part of a picture mirrored."
   ],
   "image_width": [
    "image_width(picture) -> long",
@@ -260,6 +292,10 @@
    "sprite_hide(n)",
    "Take a sprite away."
   ],
+  "sprite_collision": [
+   "sprite_collision(a, b) -> bool",
+   "Do these two sprites touch? Only pixels that are not transparent count."
+  ],
   "inkey": [
    "inkey() -> long",
    "The next key typed or 0: a character code, or 256 + raw code for special keys."
@@ -271,6 +307,10 @@
   "key": [
    "key(raw) -> bool",
    "Is this key held down? Use the KEY_ names."
+  ],
+  "any_key": [
+   "any_key() -> bool",
+   "Is any key held down?"
   ],
   "key_shift": [
    "key_shift() -> bool",
@@ -328,6 +368,10 @@
    "tone(channel, hertz, volume)",
    "A steady tone."
   ],
+  "note_hertz": [
+   "note_hertz(note) -> long",
+   "The frequency of a note, for tone(); 57 is 440 Hz."
+  ],
   "noise": [
    "noise(channel, period, volume)",
    "Noise; period 124 is the brightest."
@@ -340,6 +384,14 @@
    "sample_loop(channel, asset, volume)",
    "Repeat a sample."
   ],
+  "sample_stop": [
+   "sample_stop(channel)",
+   "Stop a sample."
+  ],
+  "sample_playing": [
+   "sample_playing(channel) -> bool",
+   "Is a sample still going on?"
+  ],
   "volume": [
    "volume(channel, volume)",
    "Volume 0-64."
@@ -351,6 +403,34 @@
   "sound_reset": [
    "sound_reset()",
    "Silence everything."
+  ],
+  "music_play": [
+   "music_play(asset)",
+   "Play a ProTracker module over and over; the frame interrupt does it."
+  ],
+  "music_once": [
+   "music_once(asset)",
+   "Play a module once."
+  ],
+  "music_stop": [
+   "music_stop()",
+   "Stop it."
+  ],
+  "music_playing": [
+   "music_playing() -> bool",
+   "Is a module going on?"
+  ],
+  "music_volume": [
+   "music_volume(volume)",
+   "The volume of the whole module, 0-64."
+  ],
+  "music_channels": [
+   "music_channels(set)",
+   "The channels the music may use: 1 + 2 + 4 + 8 for 0 to 3. 7 keeps channel 3 free for sound effects."
+  ],
+  "music_level": [
+   "music_level(channel) -> long",
+   "How loud the music is on this channel now, 0-64."
   ],
   "file_load": [
    "file_load(name, where, most) -> long",
@@ -368,6 +448,10 @@
    "file_open(name, new) -> long",
    "Open to read (false) or to write a new file (true); 0: it failed."
   ],
+  "file_append": [
+   "file_append(name) -> long",
+   "Open to write on at the end of a file; it is made if there is none."
+  ],
   "file_read": [
    "file_read(file, where, most) -> long",
    "Read on: the bytes read."
@@ -376,9 +460,25 @@
    "file_write(file, from, length) -> bool",
    "Write on."
   ],
+  "file_getc": [
+   "file_getc(file) -> long",
+   "The next byte, -1 at the end. For big files file_read is much faster."
+  ],
+  "file_seek": [
+   "file_seek(file, place) -> bool",
+   "Go on reading or writing at this byte."
+  ],
+  "file_pos": [
+   "file_pos(file) -> long",
+   "The place in the file."
+  ],
   "file_close": [
    "file_close(file)",
    "Close it."
+  ],
+  "file_exists": [
+   "file_exists(name) -> bool",
+   "Is there a file or directory with this name?"
   ],
   "file_delete": [
    "file_delete(name) -> bool",
@@ -474,36 +574,84 @@
   "KEY_LEFT": "$4f",
   "KEY_F1": "$50",
   "KEY_HELP": "$5f",
-  "KEY_LSHIFT": "$60",
-  "KEY_RSHIFT": "$61",
-  "KEY_CTRL": "$63",
-  "KEY_LALT": "$64",
-  "KEY_RALT": "$65",
-  "KEY_LAMIGA": "$66",
-  "KEY_RAMIGA": "$67",
   "KEY_1": "$01",
   "KEY_2": "$02",
   "KEY_3": "$03",
   "KEY_4": "$04",
+  "KEY_5": "$05",
+  "KEY_6": "$06",
+  "KEY_7": "$07",
+  "KEY_8": "$08",
+  "KEY_9": "$09",
+  "KEY_0": "$0a",
   "KEY_Q": "$10",
   "KEY_W": "$11",
   "KEY_E": "$12",
   "KEY_R": "$13",
+  "KEY_T": "$14",
+  "KEY_Y": "$15",
+  "KEY_U": "$16",
+  "KEY_I": "$17",
+  "KEY_O": "$18",
   "KEY_P": "$19",
   "KEY_A": "$20",
   "KEY_S": "$21",
   "KEY_D": "$22",
   "KEY_F": "$23",
+  "KEY_G": "$24",
+  "KEY_H": "$25",
+  "KEY_J": "$26",
+  "KEY_K": "$27",
+  "KEY_L": "$28",
   "KEY_Z": "$31",
   "KEY_X": "$32",
   "KEY_C": "$33",
+  "KEY_V": "$34",
+  "KEY_B": "$35",
+  "KEY_N": "$36",
   "KEY_M": "$37",
+  "KEY_F2": "$51",
+  "KEY_F3": "$52",
+  "KEY_F4": "$53",
+  "KEY_F5": "$54",
+  "KEY_F6": "$55",
+  "KEY_F7": "$56",
+  "KEY_F8": "$57",
+  "KEY_F9": "$58",
+  "KEY_F10": "$59",
+  "KEY_SHIFT": "$60",
+  "KEY_CTRL": "$63",
+  "KEY_ALT": "$64",
+  "KEY_LSHIFT": "$60",
+  "KEY_RSHIFT": "$61",
+  "KEY_LALT": "$64",
+  "KEY_RALT": "$65",
+  "KEY_LAMIGA": "$66",
+  "KEY_RAMIGA": "$67",
   "JOY_UP": "1",
   "JOY_DOWN": "2",
   "JOY_LEFT": "4",
   "JOY_RIGHT": "8",
   "JOY_FIRE": "16",
+  "BLACK": "0",
+  "WHITE": "1",
+  "RED": "2",
+  "GREEN": "3",
+  "BLUE": "4",
+  "YELLOW": "5",
+  "CYAN": "6",
+  "MAGENTA": "7",
+  "GREY": "8",
+  "DARK_RED": "9",
+  "DARK_GREEN": "10",
+  "DARK_BLUE": "11",
+  "ORANGE": "12",
+  "PINK": "13",
+  "BROWN": "14",
+  "LIGHT_GREY": "15",
   "TRANSPARENT": "-1",
+  "FLIP_X": "1",
+  "FLIP_Y": "2",
   "NOT_FOUND": "-1"
  }
 }

@@ -31,6 +31,7 @@ Made by tools/docs.py from library.txt.
 | `sqrt(x) -> long` | The whole part of the square root. |
 | `sin(angle) -> fixed` | Sine; 256 is a full turn. |
 | `cos(angle) -> fixed` | Cosine; 256 is a full turn. |
+| `atan2(down, right) -> long` | The direction of a point seen from 0, 0: 0 right, 64 down, 128 left, 192 up. |
 | `round(x) -> long` | A fixed number rounded to a whole one. |
 | `random(n) -> long` | A random number from 0 to n - 1. |
 | `seed(n)` | Start the random numbers at a known place. |
@@ -73,6 +74,7 @@ Made by tools/docs.py from library.txt.
 | `double_buffer() -> bool` | From now on draw on a hidden second screen. |
 | `flip()` | Show what was drawn at the next frame and draw on the other screen. |
 | `scroll_lines(y, lines, n)` | Move part of the screen up by n lines, down if n is negative. |
+| `scroll_pixels(y, lines, n)` | Move these lines left by n pixels (up to 15), right if n is negative. Draw the new columns at the edge yourself. |
 
 ## Drawing
 
@@ -88,6 +90,10 @@ Made by tools/docs.py from library.txt.
 | `fill_rect(x, y, width, height, colour)` | A filled rectangle. |
 | `circle(x, y, radius, colour)` | The outline of a circle. |
 | `fill_circle(x, y, radius, colour)` | A filled circle. |
+| `ellipse(x, y, across, down, colour)` | The outline of an ellipse; across and down are its two radii. |
+| `fill_ellipse(x, y, across, down, colour)` | A filled ellipse. |
+| `triangle(x0, y0, x1, y1, x2, y2, colour)` | The outline of a triangle. |
+| `fill_triangle(x0, y0, x1, y1, x2, y2, colour)` | A filled triangle. |
 
 ## Pictures and sprites
 
@@ -95,12 +101,15 @@ Made by tools/docs.py from library.txt.
 |---|---|
 | `draw_image(picture, x, y)` | Draw an image asset; its transparent pixels stay free. |
 | `draw_image_part(picture, x, y, from_x, from_y, width, height)` | Draw a part of a picture. |
+| `draw_image_flip(picture, x, y, flips)` | Draw a picture mirrored: FLIP_X left and right, FLIP_Y upside down, FLIP_X | FLIP_Y both. The first FLIP_X of a picture makes a copy in chip memory. |
+| `draw_image_part_flip(picture, x, y, from_x, from_y, width, height, flips)` | Draw a part of a picture mirrored. |
 | `image_width(picture) -> long` | The width in pixels. |
 | `image_height(picture) -> long` | The height in pixels. |
 | `image_palette(picture)` | Take over the colours of a picture. |
 | `sprite_set(n, asset, frame)` | Give hardware sprite 0-7 a picture. 0+1, 2+3, 4+5 and 6+7 share colours; 0 is the mouse pointer. |
 | `sprite_move(n, x, y)` | Place a sprite, in pixels of a 320 wide screen. |
 | `sprite_hide(n)` | Take a sprite away. |
+| `sprite_collision(a, b) -> bool` | Do these two sprites touch? Only pixels that are not transparent count. |
 
 ## Input
 
@@ -109,6 +118,7 @@ Made by tools/docs.py from library.txt.
 | `inkey() -> long` | The next key typed or 0: a character code, or 256 + raw code for special keys. |
 | `wait_key() -> long` | Wait for a key. |
 | `key(raw) -> bool` | Is this key held down? Use the KEY_ names. |
+| `any_key() -> bool` | Is any key held down? |
 | `key_shift() -> bool` | Was Shift down with the last key from inkey? |
 | `key_ctrl() -> bool` | Was Ctrl down with it? |
 | `key_amiga() -> bool` | Was an Amiga key down with it? |
@@ -128,12 +138,22 @@ Made by tools/docs.py from library.txt.
 | `playing(channel) -> bool` | Is a tune or beep going on? |
 | `beep(channel, note, length)` | A note for some frames; 57 is 440 Hz. |
 | `tone(channel, hertz, volume)` | A steady tone. |
+| `note_hertz(note) -> long` | The frequency of a note, for tone(); 57 is 440 Hz. |
 | `noise(channel, period, volume)` | Noise; period 124 is the brightest. |
 | `sample_play(channel, asset, volume)` | Play a sample once. |
 | `sample_loop(channel, asset, volume)` | Repeat a sample. |
+| `sample_stop(channel)` | Stop a sample. |
+| `sample_playing(channel) -> bool` | Is a sample still going on? |
 | `volume(channel, volume)` | Volume 0-64. |
 | `sound_off(channel)` | Silence a channel, 0-3. |
 | `sound_reset()` | Silence everything. |
+| `music_play(asset)` | Play a ProTracker module over and over; the frame interrupt does it. |
+| `music_once(asset)` | Play a module once. |
+| `music_stop()` | Stop it. |
+| `music_playing() -> bool` | Is a module going on? |
+| `music_volume(volume)` | The volume of the whole module, 0-64. |
+| `music_channels(set)` | The channels the music may use: 1 + 2 + 4 + 8 for 0 to 3. 7 keeps channel 3 free for sound effects. |
+| `music_level(channel) -> long` | How loud the music is on this channel now, 0-64. |
 
 ## Files
 
@@ -143,9 +163,14 @@ Made by tools/docs.py from library.txt.
 | `file_save(name, from, length) -> bool` | Write a file. |
 | `file_size(name) -> long` | Its length, or -1 if there is none. |
 | `file_open(name, new) -> long` | Open to read (false) or to write a new file (true); 0: it failed. |
+| `file_append(name) -> long` | Open to write on at the end of a file; it is made if there is none. |
 | `file_read(file, where, most) -> long` | Read on: the bytes read. |
 | `file_write(file, from, length) -> bool` | Write on. |
+| `file_getc(file) -> long` | The next byte, -1 at the end. For big files file_read is much faster. |
+| `file_seek(file, place) -> bool` | Go on reading or writing at this byte. |
+| `file_pos(file) -> long` | The place in the file. |
 | `file_close(file)` | Close it. |
+| `file_exists(name) -> bool` | Is there a file or directory with this name? |
 | `file_delete(name) -> bool` | Delete a file. |
 | `file_rename(from, to) -> bool` | Rename a file. |
 | `make_dir(name) -> bool` | Make a directory. |
@@ -174,4 +199,4 @@ Made by tools/docs.py from library.txt.
 
 ## Constants
 
-`KEY_SPACE`, `KEY_RETURN`, `KEY_ESC`, `KEY_TAB`, `KEY_BACKSPACE`, `KEY_DEL`, `KEY_UP`, `KEY_DOWN`, `KEY_RIGHT`, `KEY_LEFT`, `KEY_F1`, `KEY_HELP`, `KEY_LSHIFT`, `KEY_RSHIFT`, `KEY_CTRL`, `KEY_LALT`, `KEY_RALT`, `KEY_LAMIGA`, `KEY_RAMIGA`, `KEY_1`, `KEY_2`, `KEY_3`, `KEY_4`, `KEY_Q`, `KEY_W`, `KEY_E`, `KEY_R`, `KEY_P`, `KEY_A`, `KEY_S`, `KEY_D`, `KEY_F`, `KEY_Z`, `KEY_X`, `KEY_C`, `KEY_M`, `JOY_UP`, `JOY_DOWN`, `JOY_LEFT`, `JOY_RIGHT`, `JOY_FIRE`, `TRANSPARENT`, `NOT_FOUND`
+`KEY_SPACE`, `KEY_RETURN`, `KEY_ESC`, `KEY_TAB`, `KEY_BACKSPACE`, `KEY_DEL`, `KEY_UP`, `KEY_DOWN`, `KEY_RIGHT`, `KEY_LEFT`, `KEY_F1`, `KEY_HELP`, `KEY_1`, `KEY_2`, `KEY_3`, `KEY_4`, `KEY_5`, `KEY_6`, `KEY_7`, `KEY_8`, `KEY_9`, `KEY_0`, `KEY_Q`, `KEY_W`, `KEY_E`, `KEY_R`, `KEY_T`, `KEY_Y`, `KEY_U`, `KEY_I`, `KEY_O`, `KEY_P`, `KEY_A`, `KEY_S`, `KEY_D`, `KEY_F`, `KEY_G`, `KEY_H`, `KEY_J`, `KEY_K`, `KEY_L`, `KEY_Z`, `KEY_X`, `KEY_C`, `KEY_V`, `KEY_B`, `KEY_N`, `KEY_M`, `KEY_F2`, `KEY_F3`, `KEY_F4`, `KEY_F5`, `KEY_F6`, `KEY_F7`, `KEY_F8`, `KEY_F9`, `KEY_F10`, `KEY_SHIFT`, `KEY_CTRL`, `KEY_ALT`, `KEY_LSHIFT`, `KEY_RSHIFT`, `KEY_LALT`, `KEY_RALT`, `KEY_LAMIGA`, `KEY_RAMIGA`, `JOY_UP`, `JOY_DOWN`, `JOY_LEFT`, `JOY_RIGHT`, `JOY_FIRE`, `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `GREY`, `DARK_RED`, `DARK_GREEN`, `DARK_BLUE`, `ORANGE`, `PINK`, `BROWN`, `LIGHT_GREY`, `TRANSPARENT`, `FLIP_X`, `FLIP_Y`, `NOT_FOUND`

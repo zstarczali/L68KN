@@ -1,0 +1,47 @@
+-- hires.l68kn -- 320 and 640 pixels across, Space switches, P: other colours, Esc ends
+--
+-- A pixel is half as wide in a 640 screen. The OCS chips show 16 colours there.
+long pal[] = {$000022, $ff0000, $ff7000, $ffff00, $80ff00, $00ff40, $00a0a0, $0060ff, $6030ff, $ff00ff, $ffb0b0, $303030, $606060, $909090, $c8c8c8, $ffffff}
+bool dimmed = false
+long wide = 320
+
+function colours()
+    for i = 0, 15 do
+        if dimmed then color(i, pal[i] >> 1 & $7f7f7f) else color(i, pal[i]) end
+    end
+end
+
+function scene()
+    long k = wide / 320         -- twice the size across in the wide screen
+    screen(wide, 256, 4)
+    colours()
+    cls(0)
+    for i = 0, 15 do fill_rect(i * 20 * k, 216, 20 * k, 40, i) end
+    rect(0, 0, wide, 256, 15)
+    line(0, 0, wide - 1, 215, 13)
+    line(wide - 1, 0, 0, 215, 13)
+    for i = 0, 4 do
+        fill_ellipse((32 + i * 64) * k, 110, 28 * k, 36, i + 2)
+        ellipse((32 + i * 64) * k, 110, 31 * k, 42, 15)
+    end
+    ink(15)
+    at(1, 1)
+    write(screen_width(), " x ", screen_height(), ", ", text_columns(), " letters in a line")
+    at(3, 1)
+    write("Space: 320 / 640   P: colours")
+end
+
+scene()
+long c
+repeat
+    c = wait_key()
+    if c == ' ' then
+        wide = 960 - wide
+        scene()
+    end
+    if c == 'p' then
+        dimmed = not dimmed
+        colours()
+    end
+until c == 27
+exit(0)

@@ -1,0 +1,49 @@
+-- math.l68kn -- sin, cos, atan2 and fixed point speeds
+--
+--  * a star turns with sin and cos; 256 is a full turn
+--  * a ball falls, its speed is a fixed number
+--  * the pointer in the middle follows it with atan2(down, right)
+const CX = 160
+const CY = 128
+long sx[5]
+long sy[5]
+
+screen(320, 256, 3)
+double_buffer()
+fixed height = 0
+fixed speed = 0
+long bx = 40
+long dx = 2
+long angle = 0
+long a
+long by
+while inkey() == 0 and mouse_clicks() == 0 do
+    cls(0)
+    for i = 0, 4 do
+        a = angle + i * 51
+        sx[i] = CX + round(cos(a) * 90)
+        sy[i] = CY + round(sin(a) * 90)
+    end
+    for i = 0, 4 do line(sx[i], sy[i], sx[(i + 2) % 5], sy[(i + 2) % 5], YELLOW) end
+    angle += 1
+
+    speed += 0.2
+    height += speed
+    if height > 180 then
+        height = 180
+        speed = -speed * 0.9
+        if speed > -2 then speed = -8 end           -- keep it bouncing
+    end
+    bx += dx
+    if bx < 10 or bx > 310 then dx = -dx end
+    by = 40 + round(height)
+    fill_circle(bx, by, 9, RED)
+
+    a = atan2(by - CY, bx - CX)
+    fill_triangle(CX + round(cos(a) * 40), CY + round(sin(a) * 40), CX + round(cos(a + 90) * 8), CY + round(sin(a + 90) * 8),
+        CX + round(cos(a - 90) * 8), CY + round(sin(a - 90) * 8), CYAN)
+    at(0, 0)
+    write("direction ", a, "  speed ", speed)
+    flip()
+end
+exit(0)

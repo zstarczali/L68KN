@@ -60,6 +60,7 @@ long sval[MAXSYM]
 byte snd[MAXSYM]    -- number of dimensions
 word sdim[MAXSYM]   -- where they are in dims
 long nsym
+long nlibsym                -- the names up to here are the library's
 word heads[512]
 long dims[600]
 long ndims
@@ -485,6 +486,7 @@ function readfile(string name, long f, long depth)
     long q
     long h
     long i
+    long k
     bool known
     string inc
     if n < 0 or from < srclen then
@@ -523,6 +525,27 @@ function readfile(string name, long f, long depth)
             src[srclen] = '-'
             srclen += 1
             fname[nfile] = srclen
+            if srclen + 260 > q then
+                err("the program is too long")
+                return
+            end
+            -- the path starts at the directory of this file
+            if f > 0 then
+                i = fname[f]
+                k = i
+                while src[i] ~= 10 do
+                    i += 1
+                    if src[i - 1] == '/' then
+                        while k < i do
+                            inc = inc .. chr(src[k])
+                            h = hashadd(h, src[k])
+                            src[srclen] = src[k]
+                            srclen += 1
+                            k += 1
+                        end
+                    end
+                end
+            end
             while src[q] ~= '"' and src[q] >= 32 do
                 inc = inc .. chr(src[q])
                 h = hashadd(h, src[q])
@@ -534,8 +557,8 @@ function readfile(string name, long f, long depth)
             srclen += 1
             while q < MAXSRC - 4 and src[q] ~= 10 do q += 1 end
             known = false
-            for k = 1, nfile - 1 do
-                if fhash[k] == h then known = true end
+            for j = 1, nfile - 1 do
+                if fhash[j] == h then known = true end
             end
             if not known then
                 fhash[nfile] = h
@@ -628,7 +651,8 @@ end
 function addsym(long h, long l, long k, long t, long v) -> long
     long s = lookup(h, l)
     long b = (h ~ (h >> 9)) & 511
-    if s >= scopebase and s ~= 0 then
+    -- a program may use the name of a library constant (RED) for itself
+    if s >= scopebase and s ~= 0 and not (s < nlibsym and skind[s] == K_CONST) then
         if skind[s] == K_KEYWORD or scopebase > 1 then
             err("this name is already used")
         else
@@ -2750,7 +2774,12 @@ function functiondef(long own)
     curretp = 8 + fnp[f] * 4
     scopebase = nsym
     s = nsym
-    if own ~= 0 then me = addsym(selfhash(), 4, K_REF, own, 4 + fnp[f] * 4) end
+    if own ~= 0 then
+        me = addsym(selfhash(), 4, K_REF, own, 4 + fnp[f] * 4)
+        me = stparent[own - TSTRUCT]
+        -- `super` is self seen as the parent class
+        if me ~= 0 then me = addsym(hashadd(hashadd(hashadd(hashadd(hashadd(0, 's'), 'u'), 'p'), 'e'), 'r'), 5, K_REF, me, 4 + fnp[f] * 4) end
+    end
     header(f, own, 1)
     beginfn()
     block()
@@ -2896,12 +2925,13 @@ function assetdecl()
     end
     next()
     expect('=', "=")
-    -- image, sprite or sample
+    -- image, sprite, sample or music
     if tok == T_NAME and tlen == 5 and src[tpos] == 'i' then kind = 1 end
     if tok == T_NAME and tlen == 6 and src[tpos + 1] == 'p' then kind = 2 end
     if tok == T_NAME and tlen == 6 and src[tpos + 1] == 'a' then kind = 3 end
+    if tok == T_NAME and tlen == 5 and src[tpos] == 'm' then kind = 4 end
     if kind == 0 then
-        err("image(...), sprite(...) or sample(...) is expected here")
+        err("image(...), sprite(...), sample(...) or music(...) is expected here")
         return
     end
     next()
@@ -3224,6 +3254,7 @@ function readlib(long n)
     ncode = 0
     nrel = 0
     nsym = 1
+    nlibsym = 0
     ndims = 0
     nfunc = 0
     nparam = 0
@@ -3289,6 +3320,7 @@ function compile(long libn, string name) -> bool
     nnode = 0
     tpos = 0
     readlib(libn)
+    nlibsym = nsym
     srclen = 0
     nseg = 0
     nfile = 1

@@ -1,0 +1,44 @@
+-- numbers.l68kn -- whole numbers (long) and fixed point numbers (fixed)
+--
+--  * long: up to +-2 147 483 647
+--  * fixed: 16 bits before the point and 16 behind it, in steps of 1/65536
+
+function factorial(long n) -> long
+    long f = 1
+    for i = 2, n do f *= i end
+    return f
+end
+
+screen(320, 256, 3)
+ink(YELLOW)
+print("long and fixed")
+print()
+ink(WHITE)
+long score = 0
+for level = 1, 20 do score += level * 25000 end
+print("score after 20 levels:", score)
+print("12! =", factorial(12))
+print("7 / 2 =", 7 / 2, "  7.0 / 2 =", 7.0 / 2)
+print("-7 % 4 =", -7 % 4, "  $ff & $3c =", $ff & $3c)
+
+fixed sum = 0
+for k = 1, 1000 do sum += 0.001 end
+print("1000 * 0.001 =", sum)
+fixed pi = 3.14159
+print("a circle of radius 50:", pi * 50 * 50)
+print("sqrt(1000) =", sqrt(1000), "  round(2.7) =", round(2.7))
+print("sin(32) =", sin(32), "  atan2(1, 1) =", atan2(1, 1))
+
+-- a cannonball: gravity adds 0.05 to its speed in every frame
+hline(0, 240, 320, GREEN)
+fixed x = 4
+fixed y = 239
+fixed dx = 1.9
+fixed dy = -4.1
+while y < 240 and x < 316 do
+    plot(round(x), round(y), YELLOW)
+    x += dx
+    y += dy
+    dy += 0.05
+end
+fill_circle(round(x), 236, 4, RED)

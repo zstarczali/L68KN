@@ -8,7 +8,7 @@ const path = require('path');
 const LIB = require('./library.json');
 
 const WORDS = ('bool byte sbyte word sword long fixed string const asset chipset if then else elseif end while do for ' +
-  'repeat until break return function class struct extends include interrupt frame asm and or not true false self').split(' ');
+  'repeat until break return function class struct extends include interrupt frame asm and or not true false self super').split(' ');
 let output, diagnostics;
 const cfg = (k) => vscode.workspace.getConfiguration('l68kn').get(k);
 

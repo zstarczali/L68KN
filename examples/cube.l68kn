@@ -1,0 +1,49 @@
+-- cube.l68kn -- a turning cube of filled triangles
+long px[] = {-1, 1, 1, -1, -1, 1, 1, -1}
+long py[] = {-1, -1, 1, 1, -1, -1, 1, 1}
+long pz[] = {-1, -1, -1, -1, 1, 1, 1, 1}
+byte face[6][4] = {{0, 1, 2, 3}, {5, 4, 7, 6}, {4, 0, 3, 7}, {1, 5, 6, 2}, {4, 5, 1, 0}, {3, 2, 6, 7}}
+long sx[8]
+long sy[8]
+
+screen(320, 256, 3)
+double_buffer()
+long a = 0
+long b = 0
+fixed x
+fixed y
+fixed z
+fixed t
+long p
+long q
+long r
+long s
+while inkey() == 0 and mouse_clicks() == 0 do
+    a += 2
+    b += 1
+    for i = 0, 7 do
+        x = px[i] * cos(a) - pz[i] * sin(a)
+        z = px[i] * sin(a) + pz[i] * cos(a)
+        y = py[i] * cos(b) - z * sin(b)
+        z = py[i] * sin(b) + z * cos(b)
+        t = 300 / (z + 5)                   -- farther is smaller
+        sx[i] = 160 + round(x * t)
+        sy[i] = 128 + round(y * t)
+    end
+    cls(0)
+    for f = 0, 5 do
+        p = face[f][0]
+        q = face[f][1]
+        r = face[f][2]
+        s = face[f][3]
+        -- faces that show their back are left out
+        if (sx[q] - sx[p]) * (sy[r] - sy[p]) - (sy[q] - sy[p]) * (sx[r] - sx[p]) > 0 then
+            fill_triangle(sx[p], sy[p], sx[q], sy[q], sx[r], sy[r], f + 2)
+            fill_triangle(sx[p], sy[p], sx[r], sy[r], sx[s], sy[s], f + 2)
+        end
+    end
+    at(0, 0)
+    write("fill_triangle")
+    flip()
+end
+exit(0)

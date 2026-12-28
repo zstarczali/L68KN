@@ -21,7 +21,7 @@ const HELP: &str = "l68knc - the L68KN compiler for the Amiga (OCS and AGA)
       write the runtime library for the compiler that runs on the Amiga
   l68knc --convert image|sprite|sample file
       do in advance what the Amiga compiler does at the first use (file.png -> file.l68i,
-      .l68s or .l68w)
+      .l68s, .l68w or .l68m)
   l68knc --functions
       list the library
   l68knc --disk out.adf [--boot command] [name-on-disk=file]...
@@ -72,6 +72,7 @@ fn run(args: &[String]) -> Result<(), String> {
                 "image" => 1,
                 "sprite" => 2,
                 "sample" => 3,
+                "music" => 4,
                 _ => return Err("image, sprite or sample is expected after --convert".into()),
             };
             let p = Path::new(file);
