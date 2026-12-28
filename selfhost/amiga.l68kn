@@ -1,6 +1,5 @@
 -- amiga.l68kn -- what compiler.l68kn needs from the machine it runs on
 
-byte chip[MAXCHIP]
 byte libfile[20000]     -- the runtime library, l68kn.lib
 long libsize
 string srcdir           -- the directory of the program, "" or ending with / or :
@@ -41,23 +40,96 @@ function plat_load(string name, long at_end) -> long
     return file_load(srcdir .. name, addr(src) + at_end - n, n)
 end
 
--- pictures and sounds are converted on the PC: l68knc --convert image ship.png
--- makes ship.l68, which is loaded for ship.png
-function plat_asset(long kind, string name, long to) -> long
-    long n = file_size(srcdir .. stem(name) .. ".l68")
-    if n < 0 then
-        err("cannot read " .. stem(name) .. ".l68")
-        return 0
-    end
-    if to + n + 8 > MAXCHIP then
-        err("too much picture and sound data")
-        return 0
-    end
-    return file_load(srcdir .. stem(name) .. ".l68", addr(chip) + to, n)
+-- Pictures and sounds. Converting takes a while, so the result is kept in a file
+-- beside the source: ship.png -> ship.l68i (image), .l68s (sprite) or .l68w (sample).
+-- It starts with "L68A", kind, size and filesum() of the source.
+const MAXASSET = 60
+const CACHEHEAD = 16
+long assetat[MAXASSET]      -- where the name is in src
+long assetlen[MAXASSET]
+byte assetkind[MAXASSET]
+long nasset
+long infile
+long convbuf
+long convsize
+long head[4]
+
+function plat_open(string name) -> bool
+    if infile ~= 0 then file_close(infile) end
+    infile = file_open(srcdir .. name, false)
+    return infile ~= 0
 end
 
-function plat_asm(long from, long to)
-    err("asm needs the compiler on the PC")
+function plat_read() -> long
+    if infile == 0 then return 0 end
+    return file_read(infile, inbuf, 1024)
+end
+
+function plat_out(long n) -> bool
+    convsize = n + CACHEHEAD
+    convbuf = alloc(convsize)
+    if convbuf == 0 then err("not enough memory to convert this file") end
+    return convbuf ~= 0
+end
+
+function plat_put(long at1, long v)
+    poke(convbuf + CACHEHEAD + at1, v)
+end
+
+function cachename(string name, long kind) -> string
+    string s = srcdir .. stem(name)
+    if kind == K_IMAGE then return s .. ".l68i" end
+    if kind == K_SPRITE then return s .. ".l68s" end
+    return s .. ".l68w"
+end
+
+function plat_asset(long kind, string name, long to) -> long
+    string cache = cachename(name, kind)
+    long n = file_size(cache)
+    long f
+    long size
+    long sum = 0
+    bool good = false
+    if nasset >= MAXASSET then
+        err("too many assets")
+        return 0
+    end
+    assetat[nasset] = tpos + 1
+    assetlen[nasset] = len(name)
+    assetkind[nasset] = kind
+    nasset += 1
+    infile = 0
+    size = file_size(srcdir .. name)
+    if size >= 0 then sum = filesum(name) end
+    if n > CACHEHEAD then
+        f = file_open(cache, false)
+        if f ~= 0 then
+            good = file_read(f, head, CACHEHEAD) == CACHEHEAD
+            file_close(f)
+        end
+        good = good and head[0] == 0x4C363841 and head[1] == kind
+        if size >= 0 and (head[2] ~= size or head[3] ~= sum) then good = false end
+    end
+    if not good then
+        convbuf = 0
+        n = convert(kind, name)
+        if n > 0 then
+            pokel(convbuf, 0x4C363841)
+            pokel(convbuf + 4, kind)
+            pokel(convbuf + 8, size)
+            pokel(convbuf + 12, sum)
+            n += CACHEHEAD
+            if not file_save(cache, convbuf, n) then
+                file_delete(cache)
+                err("cannot write " .. cache)
+                n = 0
+            end
+        end
+        if convbuf ~= 0 then free(convbuf) end
+    end
+    if infile ~= 0 then file_close(infile) end
+    infile = 0
+    return max(n - CACHEHEAD, 0)
 end
 
 function outflush()
@@ -78,16 +150,50 @@ function plat_code(long n)
     if not file_write(outfile, code, n) then outfail = true end
 end
 
-function plat_chip(long n)
+-- the converted files one after the other, each filled up to 8 bytes
+function plat_chip(long total)
+    long f
+    long n
+    long done = 0
+    string name
     outflush()
-    if not file_write(outfile, chip, n) then outfail = true end
+    for i = 0, nasset - 1 do
+        name = ""
+        for j = 0, assetlen[i] - 1 do name = name .. chr(src[assetat[i] + j]) end
+        f = file_open(cachename(name, assetkind[i]), false)
+        if f == 0 then
+            outfail = true
+        else
+            n = file_read(f, outbuf, CACHEHEAD)
+            repeat
+                n = file_read(f, outbuf, 2048)
+                outn = max(n, 0)
+                done += outn
+                outflush()
+            until n < 2048
+            file_close(f)
+        end
+        while (done & 7) ~= 0 do
+            outbuf[outn] = 0
+            outn += 1
+            done += 1
+        end
+        outflush()
+    end
+    if done > total then outfail = true end
+    while done < total do
+        outbuf[outn] = 0
+        outn += 1
+        done += 1
+        if outn >= 2048 then outflush() end
+    end
 end
 
 -- compile a file; the library must be loaded
 function build(string path) -> bool
     srcdir = dirof(path)
     mem_copy(libfile, src, libsize)
-    mem_fill(chip, MAXCHIP, 0)
+    nasset = 0
     return compile(libsize, sub(path, len(srcdir), 127))
 end
 

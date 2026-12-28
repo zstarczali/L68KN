@@ -2,12 +2,12 @@
 
 Lua-like language for the Amiga (OCS + AGA). Sister of ../LZ80N.
 
-- `selfhost/compiler.l68kn`: the only compiler core, written in L68KN. `compiler/build.rs` translates it to
-  Rust for the PC, so it may only use the subset build.rs knows. `amiga.l68kn` holds the platform hooks for
+- `selfhost/compiler.l68kn`, `asm68k.l68kn` (asm blocks), `convert.l68kn` (PNG, WAV): the only compiler core,
+  written in L68KN. `compiler/build.rs` translates it to Rust for the PC, so it may only use the subset build.rs knows. `amiga.l68kn` holds the platform hooks for
   the Amiga, `compiler/src/compiler.rs` those for the PC.
 - `selfhost/ide.l68kn`, `l68knc.l68kn`: editor and Shell compiler. Table sizes: `limits.l68kn` (editor, must fit
   an Amiga with 1 MB) and `limits-big.l68kn`.
-- `runtime/*.s`: the library, assembled by `compiler/src/asm.rs`. `export name,(signature)result`.
+- `runtime/*.s`: the library, assembled by `compiler/src/asm.rs` (asm blocks use asm68k.l68kn; a test compares the two). `export name,(signature)result`.
   a4 = small data, a5 = frame, the rest is scratch; arguments are longs, the last at 4(sp).
   `L68KN_RUNTIME=runtime` reads it from disk without a rebuild.
 - `compiler/src/emu.rs`: the test Amiga (system calls are emulated in Rust; not a real Kickstart).

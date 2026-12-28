@@ -2,6 +2,8 @@
 --   l68knc program.l68kn [output]
 include "limits-big.l68kn"
 include "compiler.l68kn"
+include "asm68k.l68kn"
+include "convert.l68kn"
 include "amiga.l68kn"
 
 console()

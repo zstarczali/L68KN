@@ -90,7 +90,11 @@ return structs.
 | `asset x = image("a.png")` | a picture; also `sprite` (16-pixel wide frames side by side, 3 colours) and `sample` (`.wav`) |
 | `chipset aga` | the program says so and ends on a machine without AGA |
 | `interrupt frame ... end` | runs 50 times a second; keep it short and do not use files or strings in it |
-| `asm ... end` | 68000 assembler, `{x}` is a variable or constant; only with the compiler on the PC. Keep a4, a5 and a7 |
+| `asm ... end` | 68000 assembler, `{x}` is a variable or constant; labels end with `:`, `.x` is a local one, `jsr name` calls a function. Keep a4, a5 and a7 |
+
+The compiler on the Amiga reads the same files. The first time it needs up to a minute for a full screen on a
+68000, then it keeps the result beside the source (`ship.l68i`, `.l68s` or `.l68w`) until the source changes.
+PNG files must not be interlaced.
 
 A PNG with a palette keeps its colour numbers. Other pictures get up to 31 colours from number 1 on.
 

@@ -30,7 +30,6 @@ const ROUTINES: [&str; 22] = [
 
 pub struct Library {
     pub bytes: Vec<u8>,
-    pub syms: HashMap<String, Sym>,
     /// name, parameters, result
     pub functions: Vec<(String, String)>,
     pub consts: Vec<(String, i64)>,
@@ -118,7 +117,7 @@ pub fn build() -> Result<Library, String> {
             b.extend_from_slice(&p);
         }
     }
-    Ok(Library { bytes: b, syms: o.syms, functions, consts: o.consts })
+    Ok(Library { bytes: b, functions, consts: o.consts })
 }
 
 #[cfg(test)]

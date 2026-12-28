@@ -1,0 +1,40 @@
+-- asm.l68kn -- 68000 assembler inside a program: a plasma-like colour wash
+-- {name} is a variable of the program. Keep a4, a5 and a7.
+const LINES = 200
+long wave[LINES]
+long sum = 0
+long table = addr(wave)
+
+function fill(long start)
+    asm
+        move.l  {table},a0
+        move.l  {start},d0
+        move.w  #LINES-1,d1
+.next:  move.l  d0,d2
+        and.l   #$ff,d2
+        btst    #7,d2           ; up and down again
+        beq.s   .up
+        eor.w   #$ff,d2
+.up:    add.w   d2,d2
+        move.l  d2,(a0)+
+        addq.l  #3,d0
+        dbra    d1,.next
+    end
+end
+
+asm
+        moveq   #0,d0           ; 1 + 2 + ... + 100
+        moveq   #100,d1
+.loop:  add.l   d1,d0
+        subq.l  #1,d1
+        bne.s   .loop
+        move.l  d0,{sum}
+end
+
+screen(320, 256, 3)
+at(27, 0)
+print("1 + 2 + ... + 100 =", sum)
+for i = 0, LINES - 1 do
+    fill(i * 2)
+    hline(0, i, 20 + wave[i], 1 + i % 7)
+end

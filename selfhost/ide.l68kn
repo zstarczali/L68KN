@@ -2,6 +2,8 @@
 --   l68ide [program.l68kn [run]]
 include "limits.l68kn"
 include "compiler.l68kn"
+include "asm68k.l68kn"
+include "convert.l68kn"
 include "amiga.l68kn"
 
 const ESIZE = 60000     -- the longest text

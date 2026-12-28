@@ -45,7 +45,7 @@ free memory, and can compile itself.
 sh tools/build.sh                                  # everything into dist/
 dist/l68knc prog.l68kn                             # an Amiga program: prog
 dist/l68knc prog.l68kn --adf prog.adf              # and a floppy that starts it
-dist/l68knc --convert image ship.png               # ship.l68, for the compiler on the Amiga
+dist/l68knc --convert image ship.png               # optional: saves the Amiga compiler the work
 python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in build/uae.png
 ```
 
@@ -55,7 +55,7 @@ errors, help, and F5 / Shift+F5 to run on an A1200 / A500 in WinUAE.
 ## More
 
 - [The language](docs/language.md), [the library](docs/library.md)
-- `examples/`: hello, classes, shapes, palette, sprites, images, sound, files
+- `examples/`: hello, classes, shapes, palette, sprites, images, sound, files, asm
 - [CLAUDE.md](CLAUDE.md): how the parts fit together
 
 ## License

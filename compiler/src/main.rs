@@ -1,7 +1,6 @@
 //! l68knc: the L68KN compiler for the Commodore Amiga.
 mod adf;
 mod asm;
-mod assets;
 mod compiler;
 #[cfg(test)]
 mod emu;
@@ -21,7 +20,8 @@ const HELP: &str = "l68knc - the L68KN compiler for the Amiga (OCS and AGA)
   l68knc --lib l68kn.lib
       write the runtime library for the compiler that runs on the Amiga
   l68knc --convert image|sprite|sample file
-      convert a picture or sound for the Amiga compiler (file.png -> file.l68)
+      do in advance what the Amiga compiler does at the first use (file.png -> file.l68i,
+      .l68s or .l68w)
   l68knc --functions
       list the library
   l68knc --disk out.adf [--boot command] [name-on-disk=file]...
@@ -69,13 +69,14 @@ fn run(args: &[String]) -> Result<(), String> {
         ["--check", file] => compile(Path::new(file)).map(|_| ()),
         ["--convert", kind, file] => {
             let k = match *kind {
-                "image" => assets::IMAGE,
-                "sprite" => assets::SPRITE,
-                "sample" => assets::SAMPLE,
+                "image" => 1,
+                "sprite" => 2,
+                "sample" => 3,
                 _ => return Err("image, sprite or sample is expected after --convert".into()),
             };
             let p = Path::new(file);
-            write(&p.with_extension("l68"), &assets::convert(k, p).map_err(|e| format!("{file}: {e}"))?)
+            let ext = format!("l68{}", &kind[..1].replace('s', if k == 2 { "s" } else { "w" }));
+            write(&p.with_extension(ext), &compiler::convert(k, p).map_err(|e| format!("{file}: {e}"))?)
         }
         ["--disk", out, rest @ ..] => {
             let mut d = adf::Disk::new("L68KN");

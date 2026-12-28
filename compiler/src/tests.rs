@@ -408,7 +408,7 @@ fn native(files: &[(&str, Vec<u8>)], args: &str) -> Amiga {
 /// compiler on the PC does.
 #[test]
 fn selfhost_same_program() {
-    let names = ["l68knc.l68kn", "limits-big.l68kn", "compiler.l68kn", "amiga.l68kn"];
+    let names = ["l68knc.l68kn", "limits-big.l68kn", "compiler.l68kn", "asm68k.l68kn", "convert.l68kn", "amiga.l68kn"];
     let files: Vec<_> = names.iter().map(|n| (*n, file(&format!("selfhost/{n}")))).collect();
     let a = native(&files, "l68knc.l68kn out");
     println!("{} instructions\n{}", a.instructions, a.output);
@@ -548,5 +548,177 @@ fn examples() {
             assert_eq!(a.run(300), Some(0), "{name} does not end");
             assert_eq!(a.allocated.len(), a.start_hunks, "{name} leaks");
         }
+    }
+}
+
+// ---------------------------------------------------------------- asm and assets, on both machines
+
+/// The assembler for `asm` blocks agrees with the one that builds the library.
+#[test]
+fn asm_blocks_match_the_runtime_assembler() {
+    let ea = ["d3", "a2", "(a1)", "(a1)+", "-(a6)", "12(a5)", "-4(a0,d1.w)", "8(a0,a3.l)", "$1234.w", "$dff180", "lab(pc)", "lab(pc,d2.w)", "#5"];
+    let mut lines: Vec<String> = vec![];
+    let alterable = |e: &&&str| !e.contains("pc") && !e.starts_with('#');
+    let memory = |e: &&&str| !matches!(**e, "d3" | "a2" | "#5");
+    for sz in ["b", "w", "l"] {
+        for a in ea.iter().filter(|e| sz != "b" || **e != "a2") {
+            ea.iter().filter(alterable).filter(|e| **e != "a2").for_each(|b| lines.push(format!("move.{sz} {a},{b}")));
+            for op in ["add", "sub", "cmp", "and", "or"] {
+                if !(matches!(op, "and" | "or") && *a == "a2") {
+                    lines.push(format!("{op}.{sz} {a},d6"));
+                }
+            }
+        }
+        for b in ea.iter().filter(alterable).filter(|e| **e != "a2") {
+            for op in ["addq", "subq", "addi", "subi", "cmpi", "andi", "ori", "eori"] {
+                lines.push(format!("{op}.{sz} #7,{b}"));
+            }
+            for op in ["clr", "neg", "negx", "not", "tst"] {
+                lines.push(format!("{op}.{sz} {b}"));
+            }
+            lines.push(format!("eor.{sz} d5,{b}"));
+            if *b != "d3" {
+                ["add", "sub", "and", "or"].iter().for_each(|op| lines.push(format!("{op}.{sz} d5,{b}")));
+            }
+        }
+        for op in ["asl", "asr", "lsl", "lsr", "rol", "ror", "roxl", "roxr"] {
+            lines.push(format!("{op}.{sz} #8,d1"));
+            lines.push(format!("{op}.{sz} d2,d1"));
+        }
+        lines.extend(["addx", "subx"].iter().flat_map(|o| [format!("{o}.{sz} d1,d2"), format!("{o}.{sz} -(a1),-(a2)")]));
+        lines.push(format!("cmp.{sz} (a1)+,(a2)+"));
+    }
+    for e in ea.iter().filter(memory) {
+        ["lsl.w", "asr", "roxr"].iter().filter(|_| !e.contains("pc")).for_each(|o| lines.push(format!("{o} {e}")));
+        if !e.contains('+') && !e.contains("-(") {
+            ["lea", "pea", "jmp", "jsr"].iter().for_each(|o| lines.push(format!("{o} {e}{}", if *o == "lea" { ",a4" } else { "" })));
+        }
+        if !e.contains('+') {
+            lines.push(format!("movem.l {},{e}", "d0-d3/a2/a5"));
+        }
+        if !e.contains("-(") {
+            lines.push(format!("movem.w {e},d7/a0-a2"));
+        }
+    }
+    for a in ea.iter().filter(|e| **e != "a2") {
+        ["mulu", "muls", "divu", "divs"].iter().for_each(|o| lines.push(format!("{o} {a},d4")));
+        lines.push(format!("move {a},sr"));
+        lines.push(format!("move {a},ccr"));
+    }
+    for b in ea.iter().filter(alterable).filter(|e| **e != "a2") {
+        for op in ["btst", "bchg", "bclr", "bset"] {
+            lines.push(format!("{op} #3,{b}"));
+            lines.push(format!("{op} d1,{b}"));
+        }
+        ["st", "sf", "shi", "sne", "sle", "tas"].iter().for_each(|o| lines.push(format!("{o} {b}")));
+        lines.push(format!("move sr,{b}"));
+    }
+    for c in ["ra", "sr", "hi", "ls", "cc", "cs", "ne", "eq", "vc", "vs", "pl", "mi", "ge", "lt", "gt", "le", "hs", "lo"] {
+        lines.push(format!("b{c}.s lab"));
+        lines.push(format!("b{c} far"));
+        lines.push(format!("b{c}.w lab"));
+    }
+    for l in "nop|rts|rte|rtr|illegal|reset|swap d3|ext.w d1|ext.l d1|unlk a5|trap #15|link a5,#-20|exg d1,d2|exg a1,a2|exg d1,a2|exg a2,d1|moveq #-128,d0|moveq #%101,d1
+dbra d0,lab|dbf d1,lab|dbne d2,lab|move.l #'ABCD',d0|move.w #$ff&~3,d0|move.w #(1<<4)+2*3-4/2,d1|move.l #lab+4,a0|dc.b \"a;b\",0,1,-1|even|dc.w 1,$ffff|dc.l lab,far-lab|ds.b 3|even|ds.w 2
+move.l usp1,d0|adda.l d1,a1|suba.w (a1),a1|cmpa.l #lab,a1|movea.l 4.w,a6|move.l a0,-(sp)|MOVE.L D0,(A0)+ ; note"
+        .split(['|', '\n'])
+    {
+        lines.push(l.to_string());
+    }
+    for l in &lines {
+        let t = format!("usp1 equ 4\n nop\nlab: {l}\n even\n.x: nop\nfar: nop\n bra.s far");
+        let want = crate::asm::assemble(&t, 0, &Default::default()).map(|o| o.code).map_err(|e| e.1);
+        let got = crate::compiler::assemble_block(&t);
+        assert!(want.is_ok(), "{l}: {want:?}");
+        assert_eq!(got, want.map_err(|_| String::new()), "{l}");
+    }
+    assert!(lines.len() > 600);
+    for l in ["move.q d0,d1", "foo d0", "bra nowhere", "moveq #200,d0", "move.l d0", "add.l (a0),(a1)", "mulu.l d0,d1", "move.b 200(a0,d0.w),d1", "rts d0", "move.l d0,d1,d2", "{zz}"] {
+        assert!(crate::compiler::assemble_block(&format!(" {l}")).is_err(), "{l}");
+    }
+}
+
+#[test]
+fn asm_uses_functions_and_constants() {
+    let src = "
+const N = 5
+long v[3]
+long r = 0
+function early(long a) -> long
+    return a * 2
+end
+long p = addr(v)
+asm
+        move.l {p},a0
+        move.l #N*2,4(a0)
+        move.l #21,-(sp)
+        jsr early
+        move.l d0,{r}
+        jsr later
+        addq.l #4,sp
+end
+print(v[1], r)
+function later(long a)
+    print(\"later\", a)
+end
+";
+    assert_eq!(out(src), "later 21\n10 42\n");
+}
+
+/// Pictures of every kind, converted by the PC and by the compiler on the Amiga.
+#[test]
+fn assets_on_both_machines() {
+    let mut files = vec![];
+    let mut src = String::from("console()\n");
+    for e in std::fs::read_dir("testdata").unwrap() {
+        let p = e.unwrap().path();
+        let n = p.file_name().unwrap().to_string_lossy().into_owned();
+        let kind = if n.ends_with("wav") { "sample" } else if n.starts_with("sprite") { "sprite" } else { "image" };
+        src += &format!("asset a{} = {kind}(\"{n}\")\nprint(peekl(a{}))\n", files.len(), files.len());
+        files.push((n, std::fs::read(&p).unwrap()));
+    }
+    std::fs::create_dir_all("target/assets").unwrap();
+    files.iter().for_each(|(n, d)| std::fs::write(format!("target/assets/{n}"), d).unwrap());
+    let want = compile(Path::new("target/assets/p.l68kn"), Some(&src)).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    let mut on_disk: Vec<(&str, Vec<u8>)> = files.iter().map(|(n, d)| (n.as_str(), d.clone())).collect();
+    on_disk.push(("p.l68kn", src.clone().into_bytes()));
+    let a = native(&on_disk, "p.l68kn out");
+    println!("{} instructions\n{}", a.instructions, a.output);
+    for (n, _) in &files {
+        let (k, x) = if n.ends_with("wav") { (3, "l68w") } else if n.starts_with("sprite") { (2, "l68s") } else { (1, "l68i") };
+        let pc = crate::compiler::convert(k, &Path::new("testdata").join(n)).unwrap();
+        let stem = n.split('.').next().unwrap();
+        let am = &a.files[&format!("{stem}.{x}")];
+        let at = pc.iter().zip(am).position(|(a, b)| a != b);
+        assert!(&pc == am, "{n}: {} and {} bytes, first difference at {at:?}", pc.len(), am.len());
+    }
+    assert!(a.files.get("out") == Some(&want), "different programs: {}", a.output);
+    // again, from the converted files
+    let kept: Vec<(&str, Vec<u8>)> = a.files.iter().filter(|f| f.0 != "out").map(|(n, d)| (n.as_str(), d.clone())).collect();
+    let b = native(&kept, "p.l68kn out");
+    println!("{} instructions with the converted files", b.instructions);
+    assert!(b.files.get("out") == Some(&want));
+    assert!(b.instructions < a.instructions / 3);
+    // a changed source is converted again
+    let mut changed = kept.clone();
+    let i = changed.iter().position(|f| f.0 == "gray.png").unwrap();
+    changed[i].1 = files.iter().find(|f| f.0 == "rgb.png").unwrap().1.clone();
+    let c = native(&changed, "p.l68kn out");
+    assert!(c.files["gray.l68i"] != a.files["gray.l68i"]);
+    // the PC writes the same file in advance
+    let pc = crate::compiler::convert(1, Path::new("testdata/rgb.png")).unwrap();
+    assert!(pc == a.files["rgb.l68i"]);
+}
+
+/// How long a full screen picture takes: `cargo test speed -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn speed_of_conversion() {
+    let names = ["examples/assets/hills.png", "examples/assets/ball.png"];
+    for n in names {
+        let s = "chipset ocs\nasset a = image(\"p.png\")\n".to_string();
+        let a = native(&[("p.png", file(n)), ("p.l68kn", s.into_bytes())], "p.l68kn out");
+        let b = native(&[("p.l68kn", b"chipset ocs\n".to_vec())], "p.l68kn out");
+        println!("{n}: {} instructions", a.instructions - b.instructions);
     }
 }

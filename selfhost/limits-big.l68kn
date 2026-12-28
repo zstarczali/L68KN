@@ -1,8 +1,8 @@
 -- the sizes of the compiler's tables for an Amiga with 2 MB or more:
 -- enough for the compiler to compile itself and the IDE
+-- at least 2048 for MAXFIX and MAXCALL, 1024 for MAXLAB: convert.l68kn uses them
 const MAXSRC = 200000
 const MAXCODE = 160000
-const MAXCHIP = 100000
 const MAXREL = 9000
 const MAXSYM = 2500
 const MAXNODE = 700

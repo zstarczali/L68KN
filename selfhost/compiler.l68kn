@@ -5,8 +5,8 @@
 -- the language: consts, long / bool / string variables, one-dimensional global
 -- arrays, functions (see build.rs).
 --
--- The platform supplies: plat_load, plat_asset, plat_asm, plat_long,
--- plat_code, plat_chip.
+-- asm68k.l68kn and convert.l68kn belong to it. The platform supplies: plat_load,
+-- plat_asset, plat_open, plat_read, plat_out, plat_put, plat_long, plat_code, plat_chip.
 --
 -- Passes over the source (the lexer runs each time, no tokens are kept):
 --   0  constants, types, function headers, assets
@@ -2500,7 +2500,7 @@ end
 function asmstatement(bool make)
     long from = pos
     long to = asmend()
-    if make then plat_asm(from, to) end
+    if make then asmblock(from, to) end
     pos = to
     next()
     if make then expect(T_END, "end") end

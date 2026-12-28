@@ -1,4 +1,4 @@
-//! Translates `selfhost/compiler.l68kn` (the compiler, written in L68KN) to Rust.
+//! Translates the compiler, written in L68KN (`selfhost/`), to Rust.
 //!
 //! The subset it understands: `const` numbers, `long` / `bool` / `string`
 //! variables, one-dimensional global arrays of numbers, functions (string
@@ -131,7 +131,7 @@ fn prec(op: &T) -> u8 {
 
 impl Tr {
     fn fail(&self, m: &str) -> ! {
-        panic!("compiler.l68kn line {}: {m} (at {:?})", self.t[self.p].1, self.t[self.p].0)
+        panic!("line {} of compiler + asm68k + convert.l68kn: {m} (at {:?})", self.t[self.p].1, self.t[self.p].0)
     }
     fn is(&self, s: &str) -> bool {
         matches!(&self.t[self.p].0, T::Name(n) | T::Op(n) if n == s)
@@ -214,7 +214,7 @@ impl Tr {
         match self.t[self.p].0.clone() {
             T::Int(v) => {
                 self.p += 1;
-                (format!("{v}i32"), Ty::Long)
+                (format!("({}i32)", v as i32), Ty::Long)
             }
             T::Str(s) => {
                 self.p += 1;
@@ -374,7 +374,7 @@ impl Tr {
                     self.exp("]");
                     self.exp("=");
                     let e = self.expr(1).0;
-                    self.out += &format!("{{ let v_ = {e}; let i_ = {i} as usize; A_{n}[i_] = v_ as {ty}; }}\n");
+                    self.out += &format!("{{ let value = {e}; let index = {i} as usize; A_{n}[index] = value as {ty}; }}\n");
                     return;
                 }
                 if self.is("(") {
@@ -502,17 +502,20 @@ impl Tr {
 }
 
 fn main() {
-    let path = "../selfhost/compiler.l68kn";
-    println!("cargo:rerun-if-changed={path}");
+    let files = ["compiler", "asm68k", "convert"].map(|f| format!("../selfhost/{f}.l68kn"));
+    files.iter().for_each(|f| println!("cargo:rerun-if-changed={f}"));
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../runtime");
-    let src = fs::read_to_string(path).unwrap();
+    let src = files.map(|f| fs::read_to_string(f).unwrap()).concat();
     let f = |a: &[Ty], r| (a.to_vec(), r);
     use Ty::*;
     let funcs = HashMap::from([
         ("plat_load".to_string(), f(&[Text, Long], Long)),
         ("plat_asset".to_string(), f(&[Long, Text, Long], Long)),
-        ("plat_asm".to_string(), f(&[Long, Long], Void)),
+        ("plat_open".to_string(), f(&[Text], Bool)),
+        ("plat_read".to_string(), f(&[], Long)),
+        ("plat_out".to_string(), f(&[Long], Bool)),
+        ("plat_put".to_string(), f(&[Long, Long], Void)),
         ("plat_long".to_string(), f(&[Long], Void)),
         ("plat_code".to_string(), f(&[Long], Void)),
         ("plat_chip".to_string(), f(&[Long], Void)),
@@ -531,7 +534,6 @@ fn main() {
     let limits = [
         ("MAXSRC", 2_000_000),
         ("MAXCODE", 2_000_000),
-        ("MAXCHIP", 1_900_000),
         ("MAXREL", 200_000),
         ("MAXSYM", 20_000),
         ("MAXNODE", 20_000),

@@ -735,6 +735,9 @@ impl Amiga {
                 data.extend(row.iter().flatten());
             }
         }
+        if let Some(d) = std::path::Path::new(path).parent() {
+            std::fs::create_dir_all(d).unwrap();
+        }
         let f = std::fs::File::create(path).unwrap();
         let mut e = png::Encoder::new(std::io::BufWriter::new(f), w as u32, (h * k) as u32);
         e.set_color(png::ColorType::Rgb);

@@ -27,7 +27,7 @@ Point p                     end
 p.x = 5                 end
 
 include "other.l68kn"             Another source file
-asset ship = sprite("ship.png")   Also image() and sample(); the editor needs
-                                  the file ship.l68 made by l68knc --convert
+asset ship = sprite("ship.png")   Also image("a.png") and sample("a.wav")
 chipset aga                       The program refuses to run without AGA
 interrupt frame ... end           Runs at each frame
+asm ... end                       68000 assembler, {x} is a variable

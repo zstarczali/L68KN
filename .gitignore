@@ -3,7 +3,7 @@ build/
 dist/
 *.pyc
 __pycache__/
-examples/assets/*.l68
+examples/assets/*.l68*
 # programs built next to their source
 examples/*
 !examples/*.l68kn

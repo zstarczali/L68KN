@@ -1,0 +1,961 @@
+-- asm68k.l68kn -- the 68000 assembler for `asm ... end`, a part of the compiler
+-- (PC and Amiga; keeps to the subset of build.rs). Two passes over the block.
+-- Known names: labels (.x is local to the label before it), constants and
+-- functions of the program; {x} is a variable as an operand.
+
+const MAXALAB = 250
+long alhash[MAXALAB]
+long alval[MAXALAB]
+byte alabs[MAXALAB]     -- 1: from equ, a plain number
+long nalab
+long ascope
+long asp                -- where we read
+long apass
+long arel               -- of the last expression: 0 a number, 1 an address in the code, 2 + f a function
+long avar               -- the base register if a variable was used in it, or 0
+string aop              -- the instruction
+long asize              -- 0 byte, 1 word, 2 long
+long amode[3]           -- the operands
+long areg[3]
+long aval[3]
+long aerel[3]
+long aidx[3]
+
+function askip()
+    while src[asp] == 32 or src[asp] == 9 do asp += 1 end
+end
+
+function aeol() -> bool
+    askip()
+    return src[asp] == 10 or src[asp] == 13 or src[asp] == 0 or src[asp] == ';'
+end
+
+-- the name at asp; its hash, 0: there is none
+long anlen
+function aname() -> long
+    long h = 0
+    anlen = 0
+    while isname(src[asp]) or (src[asp] == '.' and anlen == 0) do
+        h = hashadd(h, src[asp])
+        asp += 1
+        anlen += 1
+    end
+    return h
+end
+
+function alocal(long h, long first) -> long
+    if src[first] == '.' then return h ~ (ascope * 5) end
+    return h
+end
+
+function alabel(long h, long v, bool number)
+    for i = 0, nalab - 1 do
+        if alhash[i] == h then
+            if apass == 1 then err("this label is already defined") end
+            alval[i] = v
+            return
+        end
+    end
+    if nalab >= MAXALAB then
+        err("too many labels in this asm block")
+        return
+    end
+    alhash[nalab] = h
+    alval[nalab] = v
+    alabs[nalab] = 0
+    if number then alabs[nalab] = 1 end
+    nalab += 1
+end
+
+function aatom() -> long
+    long c
+    long v = 0
+    long r = 10
+    long h
+    long p
+    askip()
+    c = src[asp]
+    arel = 0
+    if c == '-' then
+        asp += 1
+        v = -aatom()
+        arel = 0
+        return v
+    end
+    if c == '~' then
+        asp += 1
+        v = ~aatom()
+        arel = 0
+        return v
+    end
+    if c == '(' then
+        asp += 1
+        v = asum()
+        askip()
+        if src[asp] ~= ')' then err("a ) is missing") end
+        asp += 1
+        return v
+    end
+    if c == 39 then
+        asp += 1
+        while src[asp] ~= 39 and src[asp] >= 32 do
+            v = (v << 8) | src[asp]
+            asp += 1
+        end
+        asp += 1
+        return v
+    end
+    if c == '$' or c == '%' or (c >= '0' and c <= '9') then
+        if c == '$' then r = 16 end
+        if c == '%' then r = 2 end
+        if r ~= 10 then asp += 1 end
+        if digit(src[asp]) >= r then err("a number is expected here") end
+        while digit(src[asp]) < r do
+            v = v * r + digit(src[asp])
+            asp += 1
+        end
+        return v
+    end
+    if c == '{' then
+        asp += 1
+        askip()
+        h = aname()
+        askip()
+        if src[asp] ~= '}' then
+            err("a { without }")
+            return 0
+        end
+        asp += 1
+        p = lookup(h, anlen)
+        if p == 0 then
+            err("unknown name in { }")
+            return 0
+        end
+        if skind[p] == K_SMALL then avar = 4
+        elseif skind[p] == K_LOCAL or skind[p] == K_REF then avar = 5
+        elseif skind[p] ~= K_CONST then err("this cannot be used in asm (take its addr() into a variable)") end
+        return sval[p]
+    end
+    p = asp
+    h = aname()
+    if h == 0 then
+        err("an operand is expected here")
+        return 0
+    end
+    v = alocal(h, p)
+    for i = 0, nalab - 1 do
+        if alhash[i] == v then
+            if alabs[i] == 0 then arel = 1 end
+            return alval[i]
+        end
+    end
+    p = lookup(h, anlen)
+    if p ~= 0 then
+        if skind[p] == K_CONST then return sval[p] end
+        if skind[p] == K_FUNC then
+            if faddr[sval[p]] < 0 then
+                arel = 2 + sval[p]
+                return 0
+            end
+            arel = 1
+            return faddr[sval[p]]
+        end
+    end
+    if apass == 2 then err("unknown name in asm (variables are written {name})") end
+    arel = 1
+    return ncode
+end
+
+function aprod() -> long
+    long v = aatom()
+    long b
+    long c
+    while true do
+        askip()
+        c = src[asp]
+        if c == '*' then
+            asp += 1
+            v = v * aatom()
+        elseif c == '/' then
+            asp += 1
+            b = aatom()
+            if b == 0 then b = 1 end
+            v = v / b
+        elseif c == '<' and src[asp + 1] == '<' then
+            asp += 2
+            v = v << aatom()
+        else
+            break
+        end
+        arel = 0
+    end
+    return v
+end
+
+function asum() -> long
+    long v = aprod()
+    long r = arel
+    long c
+    while true do
+        askip()
+        c = src[asp]
+        if c == '+' then
+            asp += 1
+            v += aprod()
+            if r == 0 then r = arel end
+        elseif c == '-' then
+            asp += 1
+            v -= aprod()
+            if arel ~= 0 then r = 0 end
+        elseif c == '|' then
+            asp += 1
+            v = v | aprod()
+            r = 0
+        elseif c == '&' then
+            asp += 1
+            v = v & aprod()
+            r = 0
+        else
+            break
+        end
+    end
+    arel = r
+    return v
+end
+
+-- a register at asp: 0-7 data, 8-15 address, 16 pc, or -1 and asp stays
+function aregister() -> long
+    long c
+    long d
+    askip()
+    c = src[asp] | 32
+    d = src[asp + 1] | 32
+    if isname(src[asp + 2]) or c < 'a' then return -1 end
+    if c == 's' and d == 'p' then
+        asp += 2
+        return 15
+    end
+    if c == 'p' and d == 'c' then
+        asp += 2
+        return 16
+    end
+    if d < '0' or d > '7' or (c ~= 'd' and c ~= 'a') then return -1 end
+    asp += 2
+    if c == 'a' then return d - '0' + 8 end
+    return d - '0'
+end
+
+function aset(long k, long m, long r, long v, long rel)
+    amode[k] = m
+    areg[k] = r
+    aval[k] = v
+    aerel[k] = rel
+end
+
+-- read operand k
+function aoperand(long k)
+    long r
+    long v = 0
+    long rel = 0
+    long i = 0
+    long p
+    bool disp = false
+    askip()
+    p = asp
+    avar = 0
+    if src[p] == '#' then
+        asp += 1
+        v = asum()
+        if avar ~= 0 then err("a variable is no number: write it without #") end
+        aset(k, 7, 4, v, arel)
+        return
+    end
+    r = aregister()
+    if r >= 0 and r < 16 then
+        aset(k, r >> 3, r & 7, 0, 0)
+        return
+    end
+    asp = p
+    if src[p] == '-' and src[p + 1] == '(' then
+        asp += 2
+        r = aregister()
+        askip()
+        if r > 7 and r < 16 and src[asp] == ')' then
+            asp += 1
+            aset(k, 4, r & 7, 0, 0)
+            return
+        end
+        asp = p
+    end
+    r = -1
+    if src[p] == '(' then
+        asp += 1
+        r = aregister()
+        if r < 0 then asp = p end
+    end
+    if r < 0 then
+        v = asum()
+        rel = arel
+        disp = true
+        if avar ~= 0 then
+            aset(k, 5, avar, v, 0)
+            return
+        end
+        if src[asp] ~= '(' then
+            i = 1
+            if src[asp] == '.' then
+                if (src[asp + 1] | 32) == 'w' then i = 0 end
+                asp += 2
+            end
+            aset(k, 7, i, v, rel)
+            return
+        end
+        asp += 1
+        r = aregister()
+    end
+    if r < 8 then
+        err("an address register is expected here")
+        return
+    end
+    askip()
+    i = -1
+    if src[asp] == ',' then
+        asp += 1
+        i = aregister()
+        if i < 0 or i > 15 then
+            err("an index register is expected here")
+            return
+        end
+        i = i << 12
+        if src[asp] == '.' then
+            if (src[asp + 1] | 32) == 'l' then i = i | 0x800 end
+            asp += 2
+        end
+        askip()
+    end
+    if src[asp] ~= ')' then
+        err("a ) is missing")
+        return
+    end
+    asp += 1
+    if r == 16 then
+        if i < 0 then aset(k, 7, 2, v, rel) else aset(k, 7, 3, v, rel) end
+    elseif i >= 0 then
+        aset(k, 6, r & 7, v, 0)
+    elseif disp then
+        aset(k, 5, r & 7, v, 0)
+    elseif src[asp] == '+' then
+        asp += 1
+        aset(k, 3, r & 7, 0, 0)
+    else
+        aset(k, 2, r & 7, 0, 0)
+    end
+    aidx[k] = i
+end
+
+function acheck(long v, long low, long high)
+    if apass == 2 and (v < low or v > high) then err("this value is out of range") end
+end
+
+function along(long v, long rel)
+    if rel == 0 then
+        l(v)
+    elseif rel == 1 then
+        reloc(v, 0)
+    else
+        -- a function that is not compiled yet
+        if ncall >= MAXCALL then
+            err("too many calls")
+            return
+        end
+        callpos[ncall] = ncode
+        callfn[ncall] = rel - 2
+        ncall += 1
+        reloc(0, 0)
+    end
+end
+
+function abits(long k) -> long
+    return (amode[k] << 3) | areg[k]
+end
+
+-- the extension words of operand k
+function aext(long k, long size)
+    long m = amode[k]
+    long r = areg[k]
+    long v = aval[k]
+    if m < 5 then return end
+    if aerel[k] > 1 and not (m == 7 and (r == 1 or (r == 4 and size == 2))) then
+        if apass == 2 then err("this function comes later in the program: only jsr name works") end
+    end
+    if m == 5 then
+        acheck(v, -32768, 32767)
+        w(v)
+    elseif m == 6 then
+        acheck(v, -128, 127)
+        w(aidx[k] | (v & 255))
+    elseif r == 0 then
+        w(v)
+    elseif r == 1 then
+        along(v, aerel[k])
+    elseif r == 2 then
+        v -= ncode
+        acheck(v, -32768, 32767)
+        w(v)
+    elseif r == 3 then
+        v -= ncode
+        acheck(v, -128, 127)
+        w(aidx[k] | (v & 255))
+    elseif size == 0 then
+        acheck(v, -128, 255)
+        w(v & 255)
+    elseif size == 1 then
+        acheck(v, -32768, 65535)
+        w(v)
+    else
+        along(v, aerel[k])
+    end
+end
+
+-- the condition c d (the codes of its two letters, d = 0: one letter), or -1
+function acond(long c, long d) -> long
+    if d == 0 then
+        if c == 't' then return 0 end
+        if c == 'f' then return 1 end
+        return -1
+    end
+    if c == 'h' and d == 'i' then return 2 end
+    if c == 'l' and d == 's' then return 3 end
+    if (c == 'c' and d == 'c') or (c == 'h' and d == 's') then return 4 end
+    if (c == 'c' and d == 's') or (c == 'l' and d == 'o') then return 5 end
+    if c == 'n' and d == 'e' then return 6 end
+    if c == 'e' and d == 'q' then return 7 end
+    if c == 'v' and d == 'c' then return 8 end
+    if c == 'v' and d == 's' then return 9 end
+    if c == 'p' and d == 'l' then return 10 end
+    if c == 'm' and d == 'i' then return 11 end
+    if c == 'g' and d == 'e' then return 12 end
+    if c == 'l' and d == 't' then return 13 end
+    if c == 'g' and d == 't' then return 14 end
+    if c == 'l' and d == 'e' then return 15 end
+    return -1
+end
+
+function acomma()
+    askip()
+    if src[asp] ~= ',' then
+        err("an operand is missing")
+        return
+    end
+    asp += 1
+end
+
+function areglist() -> long
+    long m = 0
+    long a
+    long b
+    while true do
+        a = aregister()
+        b = a
+        if src[asp] == '-' then
+            asp += 1
+            b = aregister()
+        end
+        if a < 0 or b < a or b > 15 then
+            err("bad register list")
+            return 0
+        end
+        for i = a, b do m = m | (1 << i) end
+        if src[asp] ~= '/' then break end
+        asp += 1
+    end
+    return m
+end
+
+function amovem()
+    long m
+    long n = 0
+    long p
+    long op = 0x4880
+    if asize == 2 then op = 0x48C0 end
+    askip()
+    p = asp
+    if aregister() >= 0 then
+        asp = p
+        m = areglist()
+        acomma()
+        aoperand(1)
+        if amode[1] == 4 then
+            for i = 0, 15 do
+                if (m & (1 << i)) ~= 0 then n = n | (0x8000 >> i) end
+            end
+            m = n
+        end
+    else
+        aoperand(1)
+        acomma()
+        m = areglist()
+        op = op | 0x400
+    end
+    w(op | abits(1))
+    w(m)
+    aext(1, asize)
+end
+
+-- the kind of `add`, `cmpi`, ...: 1 add 2 sub 3 cmp 4 and 5 or 6 eor, or 0
+function aarith() -> long
+    if aop == "add" or aop == "adda" or aop == "addi" then return 1 end
+    if aop == "sub" or aop == "suba" or aop == "subi" then return 2 end
+    if aop == "cmp" or aop == "cmpa" or aop == "cmpi" then return 3 end
+    if aop == "and" or aop == "andi" then return 4 end
+    if aop == "or" or aop == "ori" then return 5 end
+    if aop == "eor" or aop == "eori" then return 6 end
+    return 0
+end
+
+function agenarith(long k)
+    long op = 0xB000
+    long im = 0x0A00
+    long sb = asize << 6
+    if k == 1 then
+        op = 0xD000
+        im = 0x0600
+    elseif k == 2 then
+        op = 0x9000
+        im = 0x0400
+    elseif k == 3 then
+        im = 0x0C00
+    elseif k == 4 then
+        op = 0xC000
+        im = 0x0200
+    elseif k == 5 then
+        op = 0x8000
+        im = 0
+    end
+    if k == 3 and amode[0] == 3 and amode[1] == 3 then
+        w(0xB108 | (areg[1] << 9) | sb | areg[0])
+    elseif amode[1] == 1 then
+        if k > 3 then
+            err("these operands do not fit the instruction")
+            return
+        end
+        im = 0xC0
+        if asize == 2 then im = 0x1C0 end
+        w(op | (areg[1] << 9) | im | abits(0))
+        aext(0, asize)
+    elseif amode[0] == 7 and areg[0] == 4 then
+        w(im | sb | abits(1))
+        aext(0, asize)
+        aext(1, asize)
+    elseif amode[1] == 0 and k ~= 6 then
+        w(op | (areg[1] << 9) | sb | abits(0))
+        aext(0, asize)
+    elseif amode[0] == 0 and k ~= 3 then
+        w(op | (areg[0] << 9) | 0x100 | sb | abits(1))
+        aext(1, asize)
+    else
+        err("these operands do not fit the instruction")
+    end
+end
+
+-- one instruction; c1, c2: letters of its condition, s: the size letter
+function ainstr(long p, long n, long s)
+    long c
+    long v
+    long r
+    long k
+    long nop1 = 0
+    long c2 = 0
+    if aop == "dc" then
+        repeat
+            askip()
+            if src[asp] == '"' then
+                asp += 1
+                while src[asp] ~= '"' and src[asp] >= 32 do
+                    code[ncode] = src[asp]
+                    ncode += 1
+                    asp += 1
+                end
+                asp += 1
+            else
+                v = asum()
+                if asize == 0 then
+                    code[ncode] = v
+                    ncode += 1
+                elseif asize == 1 then
+                    w(v)
+                else
+                    along(v, arel)
+                end
+            end
+            askip()
+            c = src[asp]
+            if c == ',' then asp += 1 end
+        until c ~= ',' or failed
+        return
+    end
+    if aop == "ds" then
+        v = asum() << asize
+        if v < 0 or ncode + v + 200 > MAXCODE then
+            err("too much code")
+            return
+        end
+        for i = 1, v do
+            code[ncode] = 0
+            ncode += 1
+        end
+        return
+    end
+    if aop == "even" then
+        if (ncode & 1) ~= 0 then
+            code[ncode] = 0
+            ncode += 1
+        end
+        return
+    end
+    if (ncode & 1) ~= 0 then
+        err("odd address: write even before this line")
+        return
+    end
+    v = 0
+    if aop == "nop" then v = 0x4E71
+    elseif aop == "rts" then v = 0x4E75
+    elseif aop == "rte" then v = 0x4E73
+    elseif aop == "rtr" then v = 0x4E77
+    elseif aop == "illegal" then v = 0x4AFC
+    elseif aop == "reset" then v = 0x4E70 end
+    if v ~= 0 then
+        w(v)
+        return
+    end
+    c = src[p] | 32
+    -- branches
+    r = -1
+    if c == 'b' and n == 3 then r = acond(src[p + 1] | 32, src[p + 2] | 32) end
+    if aop == "bra" then r = 0 end
+    if aop == "bsr" then r = 1 end
+    if r >= 0 then
+        v = asum() - ncode - 2
+        if arel > 1 then
+            err("this function comes later in the program: use jsr")
+            return
+        end
+        if s == 's' or s == 'b' then
+            if v == 0 then v = 128 end
+            acheck(v, -128, 127)
+            w(0x6000 | (r << 8) | (v & 255))
+        else
+            acheck(v, -32768, 32767)
+            w(0x6000 | (r << 8))
+            w(v)
+        end
+        return
+    end
+    if c == 'd' and (src[p + 1] | 32) == 'b' and n > 2 then
+        if n == 4 then c2 = src[p + 3] | 32 end
+        r = acond(src[p + 2] | 32, c2)
+        if aop == "dbra" then r = 1 end
+        if r >= 0 then
+            k = aregister()
+            if k < 0 or k > 7 then
+                err("a data register is expected here")
+                return
+            end
+            acomma()
+            v = asum()
+            w(0x50C8 | (r << 8) | k)
+            v -= ncode
+            acheck(v, -32768, 32767)
+            w(v)
+            return
+        end
+    end
+    if aop == "movem" then
+        amovem()
+        return
+    end
+    if aop == "move" then
+        -- sr, ccr
+        askip()
+        if (src[asp] | 32) == 's' and (src[asp + 1] | 32) == 'r' and not isname(src[asp + 2]) then
+            asp += 2
+            acomma()
+            aoperand(0)
+            w(0x40C0 | abits(0))
+            aext(0, 1)
+            return
+        end
+        aoperand(0)
+        acomma()
+        askip()
+        v = 0
+        if (src[asp] | 32) == 's' and (src[asp + 1] | 32) == 'r' and not isname(src[asp + 2]) then
+            v = 0x46C0
+            asp += 2
+        elseif (src[asp] | 32) == 'c' and (src[asp + 1] | 32) == 'c' and (src[asp + 2] | 32) == 'r' and not isname(src[asp + 3]) then
+            v = 0x44C0
+            asp += 3
+        end
+        if v ~= 0 then
+            w(v | abits(0))
+            aext(0, 1)
+            return
+        end
+        aoperand(1)
+        nop1 = 2
+    else
+        while not aeol() and not failed do
+            if nop1 == 2 then
+                err("too many operands")
+                return
+            end
+            aoperand(nop1)
+            nop1 += 1
+            askip()
+            if src[asp] ~= ',' then break end
+            asp += 1
+        end
+    end
+    if failed then return end
+    -- one operand
+    if nop1 == 1 then
+        v = -1
+        if aop == "clr" then v = 0x4200 | (asize << 6)
+        elseif aop == "neg" then v = 0x4400 | (asize << 6)
+        elseif aop == "negx" then v = 0x4000 | (asize << 6)
+        elseif aop == "not" then v = 0x4600 | (asize << 6)
+        elseif aop == "tst" then v = 0x4A00 | (asize << 6)
+        elseif aop == "jmp" then v = 0x4EC0
+        elseif aop == "jsr" then v = 0x4E80
+        elseif aop == "pea" then v = 0x4840
+        elseif aop == "tas" then v = 0x4AC0
+        elseif c == 's' and n < 4 and n > 1 then
+            if n == 3 then c2 = src[p + 2] | 32 end
+            r = acond(src[p + 1] | 32, c2)
+            if r >= 0 then
+                v = 0x50C0 | (r << 8)
+                asize = 0
+            end
+        end
+        if v >= 0 then
+            w(v | abits(0))
+            aext(0, asize)
+            return
+        end
+        v = -1
+        if aop == "swap" then v = 0x4840
+        elseif aop == "ext" then
+            v = 0x4880
+            if asize == 2 then v = 0x48C0 end
+        elseif aop == "unlk" then v = 0x4E58 end
+        if v >= 0 then
+            w(v | areg[0])
+            return
+        end
+        if aop == "trap" then
+            w(0x4E40 | (aval[0] & 15))
+            return
+        end
+    end
+    -- shifts
+    v = -1
+    if aop == "asr" then v = 0
+    elseif aop == "lsr" then v = 1
+    elseif aop == "roxr" then v = 2
+    elseif aop == "ror" then v = 3
+    elseif aop == "asl" then v = 0x20
+    elseif aop == "lsl" then v = 0x21
+    elseif aop == "roxl" then v = 0x22
+    elseif aop == "rol" then v = 0x23 end
+    if v >= 0 and nop1 > 0 then
+        r = (v & 0x20) << 3
+        v = v & 3
+        if nop1 == 1 and amode[0] ~= 0 then
+            w(0xE0C0 | (v << 9) | r | abits(0))
+            aext(0, 1)
+            return
+        end
+        if nop1 == 1 then
+            -- one place
+            w(0xE200 | r | (asize << 6) | (v << 3) | areg[0])
+            return
+        end
+        if amode[1] ~= 0 then
+            err("a data register is expected here")
+            return
+        end
+        if amode[0] == 7 then
+            acheck(aval[0], 1, 8)
+            w(0xE000 | ((aval[0] & 7) << 9) | r | (asize << 6) | (v << 3) | areg[1])
+        else
+            w(0xE020 | (areg[0] << 9) | r | (asize << 6) | (v << 3) | areg[1])
+        end
+        return
+    end
+    k = aarith()
+    if nop1 ~= 2 then
+        if k ~= 0 or aop == "move" or aop == "lea" or aop == "moveq" then
+            err("wrong number of operands")
+        else
+            err("unknown instruction")
+        end
+        return
+    end
+    if k ~= 0 then
+        agenarith(k)
+        return
+    end
+    r = areg[1] << 9
+    if aop == "move" or aop == "movea" then
+        v = 0x3000
+        if asize == 0 then v = 0x1000 end
+        if asize == 2 then v = 0x2000 end
+        w(v | r | (amode[1] << 6) | abits(0))
+        aext(0, asize)
+        aext(1, asize)
+    elseif aop == "moveq" then
+        acheck(aval[0], -128, 127)
+        w(0x7000 | r | (aval[0] & 255))
+    elseif aop == "lea" then
+        w(0x41C0 | r | abits(0))
+        aext(0, 2)
+    elseif aop == "addq" or aop == "subq" then
+        acheck(aval[0], 1, 8)
+        v = 0x5000
+        if aop == "subq" then v = 0x5100 end
+        w(v | ((aval[0] & 7) << 9) | (asize << 6) | abits(1))
+        aext(1, asize)
+    elseif aop == "link" then
+        w(0x4E50 | areg[0])
+        w(aval[1])
+    elseif aop == "exg" then
+        if amode[0] == 1 and amode[1] == 0 then
+            w(0xC188 | r | areg[0])
+        elseif amode[0] ~= amode[1] then
+            w(0xC188 | (areg[0] << 9) | areg[1])
+        elseif amode[0] == 1 then
+            w(0xC148 | (areg[0] << 9) | areg[1])
+        else
+            w(0xC140 | (areg[0] << 9) | areg[1])
+        end
+    elseif aop == "addx" or aop == "subx" then
+        v = 0xD100
+        if aop == "subx" then v = 0x9100 end
+        if amode[0] == 4 then v = v | 8 end
+        w(v | r | (asize << 6) | areg[0])
+    elseif aop == "mulu" or aop == "muls" or aop == "divu" or aop == "divs" then
+        if asize == 2 then
+            err("32-bit multiply and divide need a 68020")
+            return
+        end
+        v = 0xC0C0
+        if aop == "muls" then v = 0xC1C0 end
+        if aop == "divu" then v = 0x80C0 end
+        if aop == "divs" then v = 0x81C0 end
+        w(v | r | abits(0))
+        aext(0, 1)
+    elseif aop == "btst" or aop == "bchg" or aop == "bclr" or aop == "bset" then
+        v = 0
+        if aop == "bchg" then v = 0x40 end
+        if aop == "bclr" then v = 0x80 end
+        if aop == "bset" then v = 0xC0 end
+        if amode[0] == 7 then
+            w(0x0800 | v | abits(1))
+            w(aval[0])
+        else
+            w(0x0100 | (areg[0] << 9) | v | abits(1))
+        end
+        aext(1, 0)
+    else
+        err("unknown instruction")
+    end
+end
+
+function aline()
+    long p = asp
+    long h
+    long n = 0
+    long s = 0
+    long q
+    if src[p] == '*' then return end
+    if aeol() then return end
+    tpos = asp
+    -- a label starts at the edge or ends with a colon
+    q = asp
+    while isname(src[q]) or src[q] == '.' do q += 1 end
+    if p == asp or src[q] == ':' then
+        q = asp
+        h = aname()
+        if h == 0 then
+            err("a label or an instruction is expected here")
+            return
+        end
+        if src[q] ~= '.' then n = h end
+        h = alocal(h, q)
+        if src[asp] == ':' then asp += 1 end
+        askip()
+        if (src[asp] | 32) == 'e' and (src[asp + 1] | 32) == 'q' and (src[asp + 2] | 32) == 'u' and not isname(src[asp + 3]) then
+            asp += 3
+            s = asum()
+            alabel(h, s, true)
+            return
+        end
+        if n ~= 0 then ascope = n end
+        alabel(h, ncode, false)
+        if aeol() then return end
+        tpos = asp
+    end
+    p = asp
+    n = 0
+    s = 0
+    aop = ""
+    while isname(src[asp]) do
+        if n < 8 then aop = aop .. chr(src[asp] | 32) end
+        asp += 1
+        n += 1
+    end
+    asize = 1
+    if src[asp] == '.' then
+        s = src[asp + 1] | 32
+        asp += 2
+        if s == 'b' then asize = 0 end
+        if s == 'l' then asize = 2 end
+        if isname(src[asp]) or (s ~= 'b' and s ~= 'w' and s ~= 'l' and s ~= 's') then
+            err("the size is .b, .w or .l")
+            return
+        end
+    end
+    if ncode > MAXCODE - 200 then
+        err("too much code")
+        return
+    end
+    ainstr(p, n, s)
+end
+
+-- assemble src[from .. to-1] at ncode
+function asmblock(long from, long to)
+    long start = ncode
+    long rel0 = nrel
+    long call0 = ncall
+    nalab = 0
+    for i = 1, 2 do
+        apass = i
+        ncode = start
+        nrel = rel0
+        ncall = call0
+        ascope = 0
+        asp = from
+        while asp < to and not failed do
+            aline()
+            if not failed and src[asp] ~= '*' then
+                if not aeol() then err("this is not understood behind the instruction") end
+            end
+            while src[asp] ~= 10 and asp < to do asp += 1 end
+            asp += 1
+        end
+    end
+    if (ncode & 1) ~= 0 then
+        code[ncode] = 0
+        ncode += 1
+    end
+end
