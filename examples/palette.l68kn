@@ -1,0 +1,39 @@
+-- palette.l68kn -- 256 colours out of 16 million on AGA, 32 out of 4096 on OCS
+long planes = 5
+if aga() then planes = 8 end
+if not screen(320, 256, planes) then exit(20) end
+
+long n = 1 << planes
+long side = 20
+long across = 16
+if planes == 5 then
+    side = 40
+    across = 8
+end
+
+-- one step round the colour circle for each colour
+function wheel(long i) -> long
+    long a = i * 256 / n
+    return rgb(128 + round(sin(a) * 127), 128 + round(sin(a + 85) * 127), 128 + round(sin(a + 170) * 127))
+end
+
+for i = 1, n - 1 do color(i, wheel(i)) end
+for i = 0, n - 1 do
+    fill_rect(i % across * side, i / across * (side * 3 / 4), side - 1, side * 3 / 4 - 1, i)
+end
+ink(n / 3)
+at(31, 1)
+write(n, " colours, a key ends")
+
+-- turn the palette
+long t = 0
+while inkey() == 0 and mouse_clicks() == 0 do
+    vsync()
+    t += 1
+    -- 32 colours in each frame
+    long first = t * 32 % n
+    for i = first, first + 31 do
+        if i > 0 then color(i, wheel(i + t)) end
+    end
+end
+exit(0)

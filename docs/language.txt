@@ -1,0 +1,33 @@
+= L68KN help =     F1 on a word shows it here. Space: next page, Esc: back
+
+long score = 0          Variables: bool byte sbyte word sword long
+string name = "Amiga"     fixed (16.16) string (up to 127 characters)
+const LIVES = 3         A constant
+byte map[20][32]        Arrays start at 0
+byte prime[] = {2, 3, 5}
+
+if x > 5 and not done then ... elseif x == 5 then ... else ... end
+while x < 10 do ... end
+for i = 1, 10 do ... end          for i = 10, 0, -2 do ... end
+repeat ... until x == 0           break leaves a loop
+
+function area(long w, long h) -> long
+    return w * h
+end
+
++ - * / %  & | ~ << >>  == ~= < <= > >=  and or not  ..   += -= *= ...
+a / b of whole numbers is a whole number. $ff and 0xff are hexadecimal.
+"Text " .. 5 joins texts, text[0] is its first character, 'a' a character code.
+
+struct Point            class Ball extends Shape
+    long x                  long radius
+    long y                  function draw()
+end                             circle(self.x, self.y, self.radius, 1)
+Point p                     end
+p.x = 5                 end
+
+include "other.l68kn"             Another source file
+asset ship = sprite("ship.png")   Also image() and sample(); the editor needs
+                                  the file ship.l68 made by l68knc --convert
+chipset aga                       The program refuses to run without AGA
+interrupt frame ... end           Runs at each frame

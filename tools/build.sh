@@ -1,0 +1,22 @@
+#!/bin/sh
+# build.sh: the compiler, the Amiga programs and the floppy images, into dist/
+set -e
+cd "$(dirname "$0")/.."
+(cd compiler && cargo build -q --release)
+python tools/docs.py
+c=compiler/target/release/l68knc
+mkdir -p dist build
+for x in $c $c.exe; do [ -f $x ] && cp $x dist/; done; rm -f dist/*.pdb
+$c selfhost/ide.l68kn -o dist/l68ide
+$c selfhost/l68knc.l68kn -o dist/l68knc-amiga
+$c --lib dist/l68kn.lib
+cp docs/l68kn.hlp dist/
+for f in ball:image hills:image ship:sprite; do $c --convert ${f#*:} examples/assets/${f%:*}.png; done
+$c --convert sample examples/assets/drum.wav
+set -- 
+for f in examples/*.l68kn; do set -- "$@" "$f=$f"; done
+for f in examples/assets/*.l68; do set -- "$@" "$f=$f"; done
+$c --disk dist/l68kn.adf --boot l68ide l68ide=dist/l68ide l68knc=dist/l68knc-amiga l68kn.lib=dist/l68kn.lib l68kn.hlp=dist/l68kn.hlp "$@"
+for f in examples/*.l68kn; do n=$(basename $f .l68kn); $c $f -o build/$n --adf build/$n.adf >/dev/null; done
+python tools/vsix.py
+ls -l dist

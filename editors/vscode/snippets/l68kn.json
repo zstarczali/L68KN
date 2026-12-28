@@ -1,0 +1,7 @@
+{
+  "Function": { "prefix": "function", "body": ["function ${1:name}(${2:long x})", "    $0", "end"] },
+  "For loop": { "prefix": "for", "body": ["for ${1:i} = ${2:0}, ${3:9} do", "    $0", "end"] },
+  "If": { "prefix": "if", "body": ["if ${1:condition} then", "    $0", "end"] },
+  "Class": { "prefix": "class", "body": ["class ${1:Name}", "    long ${2:x}", "    function ${3:draw}()", "        $0", "    end", "end"] },
+  "Game loop": { "prefix": "game", "body": ["if not screen(320, 256, ${1:5}) then exit(20) end", "double_buffer()", "while not key(KEY_ESC) do", "    cls(0)", "    $0", "    flip()", "end", "exit(0)"] }
+}

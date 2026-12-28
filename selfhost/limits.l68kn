@@ -1,0 +1,12 @@
+-- the sizes of the compiler's tables for an Amiga with 1 MB
+const MAXSRC = 90000
+const MAXCODE = 90000
+const MAXCHIP = 40000
+const MAXREL = 4500
+const MAXSYM = 1400
+const MAXNODE = 500
+const MAXLIT = 8000
+const MAXFIX = 1500
+const MAXCALL = 1500
+const MAXLAB = 1000
+const MAXFUNC = 500

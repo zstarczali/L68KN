@@ -1,0 +1,23 @@
+[package]
+name = "l68knc"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "L68KN compiler for the Commodore Amiga (OCS and AGA)"
+
+[dependencies]
+png = "0.17"
+
+[dev-dependencies]
+m68k = "0.20.0"
+
+[profile.dev]
+opt-level = 1
+overflow-checks = false
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.test]
+opt-level = 2
+overflow-checks = false

@@ -1,0 +1,3365 @@
+-- compiler.l68kn -- the L68KN compiler, written in L68KN.
+--
+-- The one source of the compiler: on the Amiga it is compiled by itself, on the
+-- PC compiler/build.rs translates it to Rust. For that it keeps to a subset of
+-- the language: consts, long / bool / string variables, one-dimensional global
+-- arrays, functions (see build.rs).
+--
+-- The platform supplies: plat_load, plat_asset, plat_asm, plat_long,
+-- plat_code, plat_chip.
+--
+-- Passes over the source (the lexer runs each time, no tokens are kept):
+--   0  constants, types, function headers, assets
+--   1  global variables
+--   2  functions, then the main program: machine code is written directly
+
+-- the sizes (MAXSRC ...) come from limits.l68kn or limits-big.l68kn
+
+byte src[MAXSRC]
+long srclen
+long pos
+long tok            -- the current token
+long tpos           -- where it starts
+long tval           -- its value
+long thash          -- a name's hash and length
+long tlen
+bool failed
+long errpos
+string errmsg
+
+-- source files: which part of src came from which line of which file
+long segat[200]
+long segfile[200]
+long segline[200]
+long nseg
+long fname[40]      -- where the include's file name is in src (0: the main file)
+long fhash[40]
+long nfile
+
+byte code[MAXCODE]
+long ncode
+long rpos[MAXREL]
+byte rhunk[MAXREL]
+long nrel
+long nchip
+long smallsize      -- bytes in the small and the big data hunk
+long bigsize
+-- Big variables are spread over several hunks, so that they find room when the
+-- free memory is in pieces: hunk 2, then 4, 5, ... (3 is for the chips)
+const MAXPART = 16
+long pstart[MAXPART]    -- where each of them starts
+long nparts
+bool aga_only
+
+long shash[MAXSYM]
+byte slen[MAXSYM]
+word snext[MAXSYM]
+byte skind[MAXSYM]
+byte stype[MAXSYM]
+long sval[MAXSYM]
+byte snd[MAXSYM]    -- number of dimensions
+word sdim[MAXSYM]   -- where they are in dims
+long nsym
+word heads[512]
+long dims[600]
+long ndims
+long scopebase
+
+long stsize[64]     -- structs, by type - 16
+byte stparent[64]
+long nstruct
+
+long faddr[MAXFUNC]
+byte fret[MAXFUNC]
+byte fnp[MAXFUNC]
+word fpar[MAXFUNC]
+long nfunc
+byte ptype[2500]    -- parameters
+byte parr[2500]
+long nparam
+long callpos[MAXCALL] -- calls of functions not compiled yet
+word callfn[MAXCALL]
+long ncall
+
+byte nop[MAXNODE]   -- the expression tree of one statement
+word na[MAXNODE]
+word nb[MAXNODE]
+long nv[MAXNODE]
+byte nt[MAXNODE]
+byte nc[MAXNODE]    -- 1: needs a call, all registers change
+byte nr[MAXNODE]    -- an array: dimensions not indexed yet
+long nm[MAXNODE]    -- and the size of the first of them
+word nx[MAXNODE]    -- the next argument
+long nnode
+
+long labpos[MAXLAB]   -- labels of the function being compiled
+long nlab
+long fixpos[MAXFIX]
+word fixlab[MAXFIX]
+long nfix
+byte lit[MAXLIT]
+long nlit
+long litpos[600]
+long litoff[600]
+long nlituse
+long framecur
+long framemax
+long curret         -- the function's return type and where its result goes
+long curretp
+long breaklab
+bool inmain
+long vbladdr
+
+long rtsym[32]      -- addresses of runtime routines
+
+long em             -- an operand: 0 d16(aN), 1 absolute, 2 d8(a0,dN.l)
+long er
+long ed
+long eh
+
+-- tokens: characters are their own code
+const T_EOF = 0
+const T_INT = 1
+const T_FIXED = 2
+const T_STR = 3
+const T_NAME = 4
+const T_EQ = 128
+const T_NE = 129
+const T_LE = 130
+const T_GE = 131
+const T_SHL = 132
+const T_SHR = 133
+const T_CAT = 134
+const T_ADDA = 135
+const T_SUBA = 136
+const T_MULA = 137
+const T_DIVA = 138
+const T_MODA = 139
+const T_ANDA = 140
+const T_ORA = 141
+const T_SHLA = 142
+const T_SHRA = 143
+const T_ARROW = 144
+-- keywords, in the order of the library file
+const T_AND = 160
+const T_OR = 161
+const T_NOT = 162
+const T_TRUE = 163
+const T_FALSE = 164
+const T_IF = 165
+const T_THEN = 166
+const T_ELSEIF = 167
+const T_ELSE = 168
+const T_END = 169
+const T_WHILE = 170
+const T_DO = 171
+const T_FOR = 172
+const T_BREAK = 173
+const T_RETURN = 174
+const T_FUNCTION = 175
+const T_STRUCT = 176
+const T_CLASS = 177
+const T_EXTENDS = 178
+const T_INTERRUPT = 179
+const T_ASM = 180
+const T_CONST = 181
+const T_VAR = 182
+const T_ASSET = 183
+const T_REPEAT = 184
+const T_UNTIL = 185
+const T_CHIPSET = 186
+
+const TVOID = 0
+const TBOOL = 1
+const TBYTE = 2
+const TSBYTE = 3
+const TWORD = 4
+const TSWORD = 5
+const TLONG = 6
+const TFIXED = 7
+const TSTRING = 8
+const TPOINTER = 9
+const TNUM = 10
+const TSTRUCT = 16
+
+-- symbols
+const K_KEYWORD = 1
+const K_CONST = 2
+const K_TEXT = 3    -- a string constant: sval = where it is in src
+const K_SMALL = 4
+const K_BIG = 5
+const K_LOCAL = 6
+const K_REF = 7     -- a parameter that holds an address
+const K_DATA = 8    -- initialised data in the code hunk
+const K_FUNC = 9
+const K_TYPE = 10
+const K_FIELD = 11
+const K_ASSET = 12
+const K_SPECIAL = 13
+
+const S_PRINT = 1
+const S_WRITE = 2
+const S_LEN = 3
+const S_STR = 4
+const S_ADDR = 5
+const S_ROUND = 6
+
+-- nodes
+const N_CONST = 1
+const N_TEXT = 2
+const N_LV = 3      -- a variable: nb = symbol, nv = offset, na = variable offset
+const N_BIN = 4     -- nv = operator
+const N_NEG = 5
+const N_BNOT = 6
+const N_NOT = 7
+const N_CMP = 8
+const N_AND = 9
+const N_OR = 10
+const N_CAT = 11
+const N_CALL = 12   -- nv = function, na = first argument
+const N_TOFIX = 13
+const N_FLOOR = 14
+const N_CAST = 15
+const N_SCALE = 16
+const N_ASSET = 17
+const N_STR = 18
+const N_ADDR = 19
+const N_ROUND = 20
+const N_LEN = 21
+
+-- runtime routines, in the order of the library file
+const R_MUL = 0
+const R_DIV = 1
+const R_MOD = 2
+const R_FMUL = 3
+const R_FDIV = 4
+const R_STRCPY = 5
+const R_CATSTR = 6
+const R_CATINT = 7
+const R_CATFIXED = 8
+const R_CATBOOL = 9
+const R_STRCMP = 10
+const R_PRSTR = 11
+const R_PRINT = 12
+const R_PRFIXED = 13
+const R_PRBOOL = 14
+const R_PRNL = 15
+const R_PRSP = 16
+const R_COPY = 17
+const R_CLEAR = 18
+const R_CALLMAIN = 19
+const R_TARGET = 20
+const R_USERVBL = 21
+const R_COUNT = 22
+
+const STRSIZE = 128
+
+function err(string m)
+    if not failed then
+        failed = true
+        errpos = tpos
+        errmsg = m
+    end
+    tok = T_EOF
+end
+
+---------------------------------------------------------------- the lexer
+
+function isname(long c) -> bool
+    return (c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z') or c == '_' or (c >= '0' and c <= '9')
+end
+
+function hashadd(long h, long c) -> long
+    return (h << 8) + (h << 3) - h + c
+end
+
+function lookup(long h, long l) -> long
+    long s = heads[(h ~ (h >> 9)) & 511]
+    while s ~= 0 do
+        if shash[s] == h and slen[s] == l then return s end
+        s = snext[s]
+    end
+    return 0
+end
+
+function digit(long c) -> long
+    if c >= '0' and c <= '9' then return c - '0' end
+    if c >= 'a' and c <= 'f' then return c - 'a' + 10 end
+    if c >= 'A' and c <= 'F' then return c - 'A' + 10 end
+    return 99
+end
+
+function radix(long r)
+    long d
+    tval = 0
+    tok = T_INT
+    while true do
+        if src[pos] ~= '_' then
+            d = digit(src[pos])
+            if d >= r then break end
+            tval = tval * r + d
+        end
+        pos += 1
+    end
+end
+
+function number()
+    long n = 0
+    long f = 0
+    long den = 1
+    long c
+    if src[pos] == '0' and (src[pos + 1] | 32) == 'x' then
+        pos += 2
+        radix(16)
+        return
+    end
+    if src[pos] == '0' and (src[pos + 1] | 32) == 'b' then
+        pos += 2
+        radix(2)
+        return
+    end
+    radix(10)
+    if src[pos] == '.' and digit(src[pos + 1]) < 10 then
+        n = tval
+        pos += 1
+        while digit(src[pos]) < 10 do
+            if den < 10000 then
+                f = f * 10 + digit(src[pos])
+                den = den * 10
+            end
+            pos += 1
+        end
+        c = f * 65536
+        tval = (n << 16) + (c + den / 2) / den
+        tok = T_FIXED
+    end
+end
+
+-- the character at p of a text in the source; escaped ones take two
+function textchar(long p) -> long
+    long c = src[p]
+    if c ~= '\\' then return c end
+    c = src[p + 1]
+    if c == 'n' then return 10 end
+    if c == 't' then return 9 end
+    if c == '0' then return 0 end
+    return c
+end
+
+function next()
+    long c
+    long d
+    long s
+    if failed then
+        tok = T_EOF
+        return
+    end
+    while true do
+        c = src[pos]
+        if c == 32 or (c >= 9 and c <= 13) then
+            pos += 1
+        elseif c == '-' and src[pos + 1] == '-' then
+            if src[pos + 2] == '[' and src[pos + 3] == '[' then
+                pos += 4
+                while pos < srclen and not (src[pos] == ']' and src[pos + 1] == ']') do pos += 1 end
+                pos += 2
+            else
+                while pos < srclen and src[pos] ~= 10 do pos += 1 end
+            end
+        else
+            break
+        end
+    end
+    if pos >= srclen then
+        tpos = srclen
+        tok = T_EOF
+        return
+    end
+    tpos = pos
+    if c >= '0' and c <= '9' then
+        number()
+        return
+    end
+    if isname(c) then
+        thash = 0
+        while isname(src[pos]) do
+            thash = hashadd(thash, src[pos])
+            pos += 1
+        end
+        tlen = pos - tpos
+        tok = T_NAME
+        s = lookup(thash, tlen)
+        if s ~= 0 then
+            if skind[s] == K_KEYWORD then tok = sval[s] end
+        end
+        return
+    end
+    d = src[pos + 1]
+    if c == '"' then
+        pos += 1
+        while src[pos] ~= '"' do
+            if src[pos] == 10 or pos >= srclen then
+                err("this text has no closing \"")
+                return
+            end
+            if src[pos] == '\\' then pos += 1 end
+            pos += 1
+        end
+        pos += 1
+        tok = T_STR
+        return
+    end
+    if c == 39 then
+        tval = textchar(pos + 1)
+        pos += 2
+        if d == '\\' then pos += 1 end
+        if src[pos] ~= 39 then
+            err("a character is one letter between ' and '")
+            return
+        end
+        pos += 1
+        tok = T_INT
+        return
+    end
+    if c == '$' then
+        pos += 1
+        radix(16)
+        return
+    end
+    pos += 1
+    tok = c
+    if d == '=' then
+        pos += 1
+        if c == '=' then tok = T_EQ
+        elseif c == '~' or c == '!' then tok = T_NE
+        elseif c == '<' then tok = T_LE
+        elseif c == '>' then tok = T_GE
+        elseif c == '+' then tok = T_ADDA
+        elseif c == '-' then tok = T_SUBA
+        elseif c == '*' then tok = T_MULA
+        elseif c == '/' then tok = T_DIVA
+        elseif c == '%' then tok = T_MODA
+        elseif c == '&' then tok = T_ANDA
+        elseif c == '|' then tok = T_ORA
+        else pos -= 1 end
+        return
+    end
+    if c == '-' and d == '>' then
+        pos += 1
+        tok = T_ARROW
+    elseif c == '.' and d == '.' then
+        pos += 1
+        tok = T_CAT
+    elseif (c == '<' or c == '>') and c == d then
+        pos += 1
+        tok = T_SHL
+        if c == '>' then tok = T_SHR end
+        if src[pos] == '=' then
+            pos += 1
+            tok = tok + 10
+        end
+    elseif c < 33 or c > 126 then
+        err("this character has no meaning here")
+    end
+end
+
+function expect(long t, string what)
+    if tok ~= t then
+        err(what .. " is expected here")
+    else
+        next()
+    end
+end
+
+function rewind()
+    pos = 0
+    next()
+end
+
+-- read a file into src at the end; its includes are read in their place
+function readfile(string name, long f, long depth)
+    long n = plat_load(name, MAXSRC - 4)
+    long from = MAXSRC - 4 - n
+    long lineno = 1
+    long p
+    long q
+    long h
+    long i
+    bool known
+    string inc
+    if n < 0 or from < srclen then
+        tpos = srclen
+        if tpos > 0 then tpos -= 1 end
+        if n == -2 or n >= 0 then
+            err("the program is too long")
+        else
+            err("cannot read " .. name)
+        end
+        return
+    end
+    -- plat_load puts the file at the end of src; copy it down line by line
+    segat[nseg] = srclen
+    segfile[nseg] = f
+    segline[nseg] = 1
+    nseg += 1
+    p = from
+    while p < MAXSRC - 4 and not failed do
+        q = p
+        while src[q] == 32 or src[q] == 9 do q += 1 end
+        if src[q] == 'i' and src[q + 1] == 'n' and src[q + 2] == 'c' and src[q + 3] == 'l' and src[q + 4] == 'u' and src[q + 5] == 'd' and src[q + 6] == 'e' and not isname(src[q + 7]) then
+            q += 7
+            while src[q] == 32 or src[q] == 9 do q += 1 end
+            tpos = srclen
+            if src[q] ~= '"' or depth > 6 or nfile > 38 or nseg > 190 then
+                err("include needs a file name in quotes")
+                return
+            end
+            inc = ""
+            h = 0
+            q += 1
+            -- keep the name in src, inside a comment
+            src[srclen] = '-'
+            srclen += 1
+            src[srclen] = '-'
+            srclen += 1
+            fname[nfile] = srclen
+            while src[q] ~= '"' and src[q] >= 32 do
+                inc = inc .. chr(src[q])
+                h = hashadd(h, src[q])
+                src[srclen] = src[q]
+                srclen += 1
+                q += 1
+            end
+            src[srclen] = 10
+            srclen += 1
+            while q < MAXSRC - 4 and src[q] ~= 10 do q += 1 end
+            known = false
+            for k = 1, nfile - 1 do
+                if fhash[k] == h then known = true end
+            end
+            if not known then
+                fhash[nfile] = h
+                nfile += 1
+                -- the rest of this file moves down to make room
+                i = srclen
+                p = q
+                while p < MAXSRC - 4 do
+                    src[i] = src[p]
+                    i += 1
+                    p += 1
+                end
+                q = i - srclen
+                readrest(inc, nfile - 1, depth, q)
+                if failed then return end
+                p = MAXSRC - 4 - q
+            else
+                p = q
+            end
+            segat[nseg] = srclen
+            segfile[nseg] = f
+            segline[nseg] = lineno
+            nseg += 1
+        else
+            while p < MAXSRC - 4 and src[p] ~= 10 do
+                src[srclen] = src[p]
+                srclen += 1
+                p += 1
+            end
+            if p < MAXSRC - 4 then
+                src[srclen] = 10
+                srclen += 1
+                p += 1
+                lineno += 1
+            end
+        end
+    end
+end
+
+-- n characters of the including file wait at srclen: put them aside in the code
+-- buffer, read the file, then place them at the end of src again
+function readrest(string name, long f, long depth, long n)
+    long base = ncode
+    if base + n > MAXCODE then
+        err("the program is too long")
+        return
+    end
+    for i = 0, n - 1 do code[base + i] = src[srclen + i] end
+    ncode += n
+    readfile(name, f, depth + 1)
+    ncode = base
+    if failed then return end
+    if src[srclen - 1] ~= 10 then
+        src[srclen] = 10
+        srclen += 1
+    end
+    if srclen + n > MAXSRC - 4 then
+        err("the program is too long")
+        return
+    end
+    for i = 0, n - 1 do src[MAXSRC - 4 - n + i] = code[base + i] end
+end
+
+-- the file and line of errpos -> errfile (a number, see fname), errline, errcol
+long errfile
+long errline
+long errcol
+function errorplace()
+    long s = 0
+    long p
+    for i = 0, nseg - 1 do
+        if segat[i] <= errpos then s = i end
+    end
+    errfile = segfile[s]
+    errline = segline[s]
+    errcol = 1
+    p = segat[s]
+    while p < errpos do
+        errcol += 1
+        if src[p] == 10 then
+            errline += 1
+            errcol = 1
+        end
+        p += 1
+    end
+end
+
+---------------------------------------------------------------- symbols
+
+function addsym(long h, long l, long k, long t, long v) -> long
+    long s = lookup(h, l)
+    long b = (h ~ (h >> 9)) & 511
+    if s >= scopebase and s ~= 0 then
+        if skind[s] == K_KEYWORD or scopebase > 1 then
+            err("this name is already used")
+        else
+            err("this name is already used (perhaps by the library)")
+        end
+        return s
+    end
+    if nsym >= MAXSYM - 1 then
+        err("too many names")
+        return 1
+    end
+    s = nsym
+    nsym += 1
+    shash[s] = h
+    slen[s] = l
+    snext[s] = heads[b]
+    heads[b] = s
+    skind[s] = k
+    stype[s] = t
+    sval[s] = v
+    snd[s] = 0
+    sdim[s] = ndims
+    return s
+end
+
+function leavescope(long n)
+    long h
+    while nsym > n do
+        nsym -= 1
+        h = shash[nsym]
+        heads[(h ~ (h >> 9)) & 511] = snext[nsym]
+        ndims = sdim[nsym]
+    end
+end
+
+-- the key of a member of struct type t
+function memberkey(long h, long t) -> long
+    return h ~ (t << 20) ~ t
+end
+
+function member(long h, long l, long t) -> long
+    long s
+    while t >= TSTRUCT do
+        s = lookup(memberkey(h, t), l)
+        if s ~= 0 then return s end
+        t = stparent[t - TSTRUCT]
+    end
+    return 0
+end
+
+function isint(long t) -> bool
+    return t >= TBYTE and t <= TLONG
+end
+
+function sizeof(long t) -> long
+    if t <= TSBYTE then return 1 end
+    if t <= TSWORD then return 2 end
+    if t <= TFIXED then return 4 end
+    if t == TSTRING then return STRSIZE end
+    if t >= TSTRUCT then return stsize[t - TSTRUCT] end
+    return 4
+end
+
+-- the elements below dimension d of symbol s
+function stride(long s, long d) -> long
+    long n = 1
+    for i = d, snd[s] - 1 do n = n * dims[sdim[s] + i] end
+    return n
+end
+
+function symsize(long s) -> long
+    long n = sizeof(stype[s]) * stride(s, 0)
+    return (n + 1) & ~1
+end
+
+---------------------------------------------------------------- machine code
+
+function w(long v)
+    if ncode >= MAXCODE - 8 then
+        err("the program's code is too long")
+        return
+    end
+    code[ncode] = v >> 8
+    code[ncode + 1] = v
+    ncode += 2
+end
+
+function l(long v)
+    w(v >> 16)
+    w(v)
+end
+
+function setl(long p, long v)
+    code[p] = v >> 24
+    code[p + 1] = v >> 16
+    code[p + 2] = v >> 8
+    code[p + 3] = v
+end
+
+-- an address in hunk h
+function reloc(long v, long h)
+    if nrel >= MAXREL then
+        err("too many addresses in the program")
+        return
+    end
+    rpos[nrel] = ncode
+    rhunk[nrel] = h
+    nrel += 1
+    l(v)
+end
+
+function rt(long r)
+    w(0x4EB9)
+    reloc(rtsym[r], 0)
+end
+
+function newlab() -> long
+    if nlab >= MAXLAB - 1 then
+        err("this function is too long")
+        return 0
+    end
+    nlab += 1
+    labpos[nlab] = -1
+    return nlab
+end
+
+function place(long n)
+    labpos[n] = ncode
+end
+
+-- branch on condition cc (0: always)
+function branch(long cc, long n)
+    w(0x6000 | (cc << 8))
+    if nfix >= MAXFIX - 1 then
+        err("this function is too long")
+        return
+    end
+    fixpos[nfix] = ncode
+    fixlab[nfix] = n
+    nfix += 1
+    w(0)
+end
+
+function eabits() -> long
+    if em == 0 then return 0x28 | er end
+    if em == 1 then return 0x39 end
+    return 0x30
+end
+
+function eaext()
+    if em == 0 then w(ed)
+    elseif em == 1 then reloc(ed, eh)
+    else w((er << 12) | 0x800 | (ed & 255)) end
+end
+
+function opea(long op)
+    w(op | eabits())
+    eaext()
+end
+
+-- the size bits of the usual instructions
+function szbits(long t) -> long
+    if t <= TSBYTE then return 0 end
+    if t <= TSWORD then return 0x40 end
+    return 0x80
+end
+
+-- MOVE from an operand (its bits) to the current one
+function movebits(long t) -> long
+    long b = eabits()
+    long s = 0x2000
+    if t <= TSBYTE then s = 0x1000
+    elseif t <= TSWORD then s = 0x3000 end
+    return s | ((b & 7) << 9) | ((b & 0x38) << 3)
+end
+
+function imm(long t, long v)
+    if t <= TSBYTE then w(v & 255)
+    elseif t <= TSWORD then w(v)
+    else l(v) end
+end
+
+---------------------------------------------------------------- the tree
+
+function mk(long op, long a, long b, long v, long t) -> long
+    long n
+    if nnode >= MAXNODE - 1 then
+        err("this expression is too long")
+        return 1
+    end
+    nnode += 1
+    n = nnode
+    nop[n] = op
+    na[n] = a
+    nb[n] = b
+    nv[n] = v
+    nt[n] = t
+    nc[n] = 0
+    nr[n] = 0
+    nm[n] = 0
+    nx[n] = 0
+    if a ~= 0 then
+        if nc[a] ~= 0 then nc[n] = 1 end
+    end
+    if op ~= N_LV and b ~= 0 then
+        if nc[b] ~= 0 then nc[n] = 1 end
+    end
+    return n
+end
+
+function mkint(long v) -> long
+    return mk(N_CONST, 0, 0, v, TLONG)
+end
+
+function isconst(long n) -> bool
+    return nop[n] == N_CONST
+end
+
+-- 1: fits an unsigned word, 2: a signed word, 3: both
+function range(long n) -> long
+    long k = nop[n]
+    long t = nt[n]
+    long v = nv[n]
+    long r = 0
+    long x
+    if k == N_CONST then
+        if v >= 0 and v <= 65535 then r = 1 end
+        if v >= -32768 and v <= 32767 then r += 2 end
+        return r
+    end
+    if k == N_LEN then return 3 end
+    if k == N_LV or k == N_CAST then
+        if k == N_CAST then t = v end
+        if t <= TBYTE then return 3 end
+        if t == TWORD then return 1 end
+        if t <= TSWORD then return 2 end
+        return 0
+    end
+    if k == N_BIN and t == TLONG then
+        r = range(na[n])
+        x = range(nb[n])
+        if v == '&' then
+            if r == 3 or x == 3 then return 3 end
+            return (r | x) & 1
+        end
+        if v == T_SHR then return r end
+        if v == '/' then
+            if isconst(nb[n]) and nv[nb[n]] > 0 then return r end
+        end
+        if v == '%' and x == 3 and isconst(nb[n]) then
+            if (r & 1) ~= 0 then return 3 end
+            return 2
+        end
+    end
+    return 0
+end
+
+-- the power of two, or -1
+function log2(long v) -> long
+    long k = 0
+    if v <= 0 or (v & (v - 1)) ~= 0 then return -1 end
+    while v > 1 do
+        v = v >> 1
+        k += 1
+    end
+    return k
+end
+
+function mathcall(long op, long a, long b) -> bool
+    long k = range(a) & range(b)
+    if op == '*' then
+        if nt[a] == TFIXED and nt[b] == TFIXED then return true end
+        if isconst(b) and log2(nv[b]) >= 0 then return false end
+        return k == 0 and not aga_only
+    end
+    if op == '/' or op == '%' then
+        if op == '/' and nt[b] == TFIXED then return true end
+        if not isconst(b) or nv[b] <= 0 then return true end
+        if (range(a) & 1) ~= 0 and log2(nv[b]) >= 0 then return false end
+        return k == 0
+    end
+    return false
+end
+
+function tofix(long n) -> long
+    if nt[n] == TFIXED then return n end
+    if isconst(n) then return mk(N_CONST, 0, 0, nv[n] << 16, TFIXED) end
+    return mk(N_TOFIX, n, 0, 0, TFIXED)
+end
+
+function isnum(long n) -> bool
+    return nr[n] == 0 and nt[n] >= TBYTE and nt[n] <= TFIXED
+end
+
+function mirror(long op) -> long
+    if op == '<' then return '>' end
+    if op == '>' then return '<' end
+    if op == T_LE then return T_GE end
+    if op == T_GE then return T_LE end
+    return op
+end
+
+function fold(long op, long a, long b) -> long
+    if op == '+' then return a + b end
+    if op == '-' then return a - b end
+    if op == '*' then return a * b end
+    if op == '&' then return a & b end
+    if op == '|' then return a | b end
+    if op == '~' then return a ~ b end
+    if op == T_SHL then return a << (b & 31) end
+    if op == T_SHR then return a >> (b & 31) end
+    if b == 0 then
+        err("division by zero")
+        return 0
+    end
+    if op == '/' then return a / b end
+    return a % b
+end
+
+function compare(long op, long a, long b) -> bool
+    if op == T_EQ then return a == b end
+    if op == T_NE then return a ~= b end
+    if op == '<' then return a < b end
+    if op == '>' then return a > b end
+    if op == T_LE then return a <= b end
+    return a >= b
+end
+
+function mkbin(long op, long a, long b) -> long
+    long t = TLONG
+    long n
+    if failed then return 1 end
+    if nr[a] ~= 0 or nr[b] ~= 0 then
+        err("an array needs an index here")
+        return 1
+    end
+    if op == T_AND or op == T_OR then
+        if nt[a] ~= TBOOL or nt[b] ~= TBOOL then
+            err("and / or need conditions on both sides (write x ~= 0)")
+            return 1
+        end
+        if op == T_AND then return mk(N_AND, a, b, 0, TBOOL) end
+        return mk(N_OR, a, b, 0, TBOOL)
+    end
+    if op == T_CAT then
+        if nt[a] == TVOID or nt[b] == TVOID or nt[a] > TSTRING or nt[b] > TSTRING then
+            err("this cannot be turned into text")
+            return 1
+        end
+        n = mk(N_CAT, a, b, 0, TSTRING)
+        nc[n] = 1
+        return n
+    end
+    if op >= T_EQ and op <= T_GE or op == '<' or op == '>' then
+        if nt[a] == TSTRING and nt[b] == TSTRING then
+            n = mk(N_CMP, a, b, op, TBOOL)
+            nc[n] = 1
+            return n
+        end
+        if nt[a] == TBOOL and nt[b] == TBOOL and (op == T_EQ or op == T_NE) then
+            return mk(N_CMP, a, b, op, TBOOL)
+        end
+        if not isnum(a) or not isnum(b) then
+            err("these two cannot be compared")
+            return 1
+        end
+        if nt[a] == TFIXED or nt[b] == TFIXED then
+            a = tofix(a)
+            b = tofix(b)
+        end
+        if isconst(a) and isconst(b) then
+            if compare(op, nv[a], nv[b]) then return mk(N_CONST, 0, 0, 1, TBOOL) end
+            return mk(N_CONST, 0, 0, 0, TBOOL)
+        end
+        if isconst(a) then return mk(N_CMP, b, a, mirror(op), TBOOL) end
+        return mk(N_CMP, a, b, op, TBOOL)
+    end
+    if not isnum(a) or not isnum(b) then
+        err("this operator needs numbers")
+        return 1
+    end
+    if nt[a] == TFIXED or nt[b] == TFIXED then
+        t = TFIXED
+        if op == '+' or op == '-' or op == '%' then
+            a = tofix(a)
+            b = tofix(b)
+        elseif op == '/' then
+            if nt[b] == TFIXED then a = tofix(a) end
+        elseif op == '&' or op == '|' or op == '~' or ((op == T_SHL or op == T_SHR) and nt[b] == TFIXED) then
+            err("this operator needs whole numbers")
+            return 1
+        end
+    end
+    if isconst(a) and isconst(b) and not ((op == '*' or op == '/') and nt[b] == TFIXED and nt[a] == TFIXED) then
+        return mk(N_CONST, 0, 0, fold(op, nv[a], nv[b]), t)
+    end
+    if isconst(b) and nv[b] == 0 and (op == '/' or op == '%') then
+        err("division by zero")
+        return 1
+    end
+    if isconst(a) and (op == '+' or op == '*' or op == '&' or op == '|' or op == '~') then
+        n = a
+        a = b
+        b = n
+    end
+    n = mk(N_BIN, a, b, op, t)
+    if mathcall(op, a, b) then nc[n] = 1 end
+    return n
+end
+
+function subtype(long t, long want) -> bool
+    while t >= TSTRUCT do
+        if t == want then return true end
+        t = stparent[t - TSTRUCT]
+    end
+    return false
+end
+
+-- n as a value of type t
+function conv(long n, long t) -> long
+    long k = nt[n]
+    if failed then return n end
+    if nr[n] ~= 0 then
+        err("an array needs an index here")
+        return n
+    end
+    if k == t then return n end
+    if t == TFIXED and isint(k) then return tofix(n) end
+    if isint(t) and isint(k) then return n end
+    if t >= TSTRUCT and subtype(k, t) then return n end
+    if k == TVOID then err("this function returns nothing")
+    elseif isint(t) and k == TFIXED then err("a fixed number does not fit here: use long(...) or round(...)")
+    elseif t == TBOOL then err("a condition (true or false) is expected")
+    elseif t == TSTRING then err("a text is expected: use str(...)")
+    else err("this value has the wrong type") end
+    return n
+end
+
+---------------------------------------------------------------- expressions
+
+function prec(long t) -> long
+    if t == T_OR then return 1 end
+    if t == T_AND then return 2 end
+    if t >= T_EQ and t <= T_GE or t == '<' or t == '>' then return 3 end
+    if t == '|' then return 4 end
+    if t == '~' then return 5 end
+    if t == '&' then return 6 end
+    if t == T_SHL or t == T_SHR then return 7 end
+    if t == T_CAT then return 8 end
+    if t == '+' or t == '-' then return 9 end
+    if t == '*' or t == '/' or t == '%' then return 10 end
+    return 0
+end
+
+function expr() -> long
+    return binexpr(1)
+end
+
+function binexpr(long least) -> long
+    long a = unary()
+    long op
+    long p
+    long b
+    while not failed do
+        op = tok
+        p = prec(op)
+        if p < least or p == 0 then break end
+        next()
+        b = binexpr(p + 1)
+        a = mkbin(op, a, b)
+    end
+    if failed then return 1 end
+    return a
+end
+
+function unary() -> long
+    long n
+    if tok == '-' then
+        next()
+        n = unary()
+        if failed then return 1 end
+        if not isnum(n) then err("- needs a number") end
+        if isconst(n) then return mk(N_CONST, 0, 0, -nv[n], nt[n]) end
+        if nt[n] == TFIXED then return mk(N_NEG, n, 0, 0, TFIXED) end
+        return mk(N_NEG, n, 0, 0, TLONG)
+    end
+    if tok == '~' then
+        next()
+        n = unary()
+        if failed then return 1 end
+        if not isnum(n) or nt[n] == TFIXED then err("~ needs a whole number") end
+        if isconst(n) then return mkint(~nv[n]) end
+        return mk(N_BNOT, n, 0, 0, TLONG)
+    end
+    if tok == T_NOT then
+        next()
+        n = unary()
+        return mk(N_NOT, conv(n, TBOOL), 0, 0, TBOOL)
+    end
+    return primary()
+end
+
+function primary() -> long
+    long n = 1
+    long t = tok
+    if t == T_INT then
+        n = mkint(tval)
+        next()
+    elseif t == T_FIXED then
+        n = mk(N_CONST, 0, 0, tval, TFIXED)
+        next()
+    elseif t == T_STR then
+        n = mk(N_TEXT, 0, 0, tpos, TSTRING)
+        next()
+    elseif t == T_TRUE or t == T_FALSE then
+        n = mk(N_CONST, 0, 0, 0, TBOOL)
+        if t == T_TRUE then nv[n] = 1 end
+        next()
+    elseif t == '(' then
+        next()
+        n = expr()
+        expect(')', ")")
+    elseif t == T_NAME then
+        n = nameexpr()
+    else
+        err("a value is expected here")
+    end
+    if failed then return 1 end
+    return n
+end
+
+function nameexpr() -> long
+    long s = lookup(thash, tlen)
+    long k
+    long n
+    if s == 0 then
+        err("this name is not known")
+        return 1
+    end
+    k = skind[s]
+    if k == K_CONST then
+        next()
+        return mk(N_CONST, 0, 0, sval[s], stype[s])
+    end
+    if k == K_TEXT then
+        next()
+        return mk(N_TEXT, 0, 0, sval[s], TSTRING)
+    end
+    if k == K_ASSET then
+        next()
+        return mk(N_ASSET, 0, 0, sval[s], TPOINTER)
+    end
+    if k == K_TYPE then
+        next()
+        return cast(stype[s])
+    end
+    if k == K_SPECIAL then
+        next()
+        return special(sval[s])
+    end
+    if k == K_FUNC then
+        next()
+        return call(sval[s], 0)
+    end
+    next()
+    n = variable(s)
+    if failed then return 1 end
+    return n
+end
+
+function cast(long t) -> long
+    long n
+    long k
+    long v
+    expect('(', "(")
+    n = expr()
+    expect(')', ")")
+    if failed then return 1 end
+    k = nt[n]
+    if nr[n] ~= 0 or k == TVOID or k > TFIXED or t == TBOOL or t >= TSTRUCT then
+        err("this value cannot be converted")
+        return 1
+    end
+    if t == TSTRING then return mkstr(n) end
+    if t == TFIXED then
+        if k == TBOOL then err("this value cannot be converted") end
+        return tofix(n)
+    end
+    if k == TFIXED then
+        if isconst(n) then n = mkint(nv[n] >> 16)
+        else n = mk(N_FLOOR, n, 0, 0, TLONG) end
+    end
+    if isconst(n) then
+        v = nv[n]
+        if t == TBYTE then v = v & 255
+        elseif t == TSBYTE then v = (v << 24) >> 24
+        elseif t == TWORD then v = v & 65535
+        elseif t == TSWORD then v = (v << 16) >> 16 end
+        return mkint(v)
+    end
+    return mk(N_CAST, n, 0, t, TLONG)
+end
+
+function mkstr(long n) -> long
+    if failed then return 1 end
+    if nr[n] ~= 0 or nt[n] == TVOID or nt[n] > TSTRING then
+        err("this cannot be turned into text")
+        return 1
+    end
+    if nt[n] == TSTRING then return n end
+    n = mk(N_STR, n, 0, 0, TSTRING)
+    nc[n] = 1
+    return n
+end
+
+function special(long id) -> long
+    long n
+    long m
+    if id <= S_WRITE then
+        err("print and write are statements")
+        return 1
+    end
+    expect('(', "(")
+    n = expr()
+    expect(')', ")")
+    if failed then return 1 end
+    if id == S_LEN then
+        if nr[n] ~= 0 then
+            if nm[n] == 0 then err("the length of an array parameter is not known") end
+            return mkint(nm[n])
+        end
+        n = conv(n, TSTRING)
+        if failed then return 1 end
+        if nop[n] == N_LV then
+            m = mk(N_LV, na[n], nb[n], nv[n], TBYTE)
+            return m
+        end
+        m = mk(N_LEN, n, 0, 0, TLONG)
+        nc[m] = 1
+        return m
+    end
+    if id == S_STR then return mkstr(n) end
+    if id == S_ROUND then
+        if nt[n] ~= TFIXED then
+            err("round needs a fixed number")
+            return 1
+        end
+        return mk(N_ROUND, n, 0, 0, TLONG)
+    end
+    if nop[n] == N_ASSET then
+        nt[n] = TLONG
+        return n
+    end
+    if nop[n] ~= N_LV then
+        err("addr needs a variable")
+        return 1
+    end
+    return mk(N_ADDR, n, 0, 0, TLONG)
+end
+
+-- a call of function f; obj: the object of a method, or 0
+function call(long f, long obj) -> long
+    long first = 0
+    long last = 0
+    long i = 0
+    long n
+    long t
+    long p
+    long k = 0
+    bool fx = false
+    expect('(', "(")
+    if obj ~= 0 then
+        first = obj
+        last = obj
+        i = 1
+    end
+    while tok ~= ')' and not failed do
+        n = expr()
+        if failed then return 1 end
+        if i >= fnp[f] then
+            err("too many arguments")
+            return 1
+        end
+        p = fpar[f] + i
+        t = ptype[p]
+        k = nt[n]
+        if parr[p] ~= 0 then
+            if nr[n] == 0 or k ~= t then err("an array of the right type is expected") end
+        elseif t == TPOINTER then
+            if nr[n] == 0 and (k == TVOID or k == TBOOL or k == TFIXED) then err("an array or an address is expected") end
+        elseif t == TNUM then
+            if not isnum(n) then err("a number is expected") end
+            if k == TFIXED then fx = true end
+        else
+            n = conv(n, t)
+        end
+        if failed then return 1 end
+        if last == 0 then first = n else nx[last] = n end
+        last = n
+        i += 1
+        if tok == ',' then next() elseif tok ~= ')' then err(") or , is expected here") end
+    end
+    expect(')', ")")
+    if failed then return 1 end
+    if i < fnp[f] then
+        err("too few arguments")
+        return 1
+    end
+    t = fret[f]
+    if t == TNUM then
+        t = TLONG
+        if fx then
+            t = TFIXED
+            n = first
+            first = 0
+            last = 0
+            while n ~= 0 do
+                i = nx[n]
+                k = tofix(n)
+                nx[k] = 0
+                if last == 0 then first = k else nx[last] = k end
+                last = k
+                n = i
+            end
+        end
+    end
+    n = mk(N_CALL, first, 0, f, t)
+    nc[n] = 1
+    return n
+end
+
+-- a variable with its indexes and fields, or a method call
+function variable(long s) -> long
+    long t = stype[s]
+    long off = 0
+    long dyn = 0
+    long left = snd[s]
+    long arr = s
+    long n
+    long i
+    long size
+    long f
+    while not failed do
+        if tok == '[' then
+            if left == 0 and t ~= TSTRING then
+                err("this is not an array")
+                return 1
+            end
+            next()
+            i = expr()
+            expect(']', "]")
+            if failed then return 1 end
+            if not isnum(i) or nt[i] == TFIXED then
+                err("an index is a whole number")
+                return 1
+            end
+            if left == 0 then
+                size = 1            -- a character of a text
+                off += 1
+                t = TBYTE
+            else
+                size = sizeof(t) * stride(arr, snd[arr] - left + 1)
+                if isconst(i) and skind[arr] ~= K_REF then
+                    if nv[i] < 0 or nv[i] >= dims[sdim[arr] + snd[arr] - left] then err("the index is outside the array") end
+                end
+                left -= 1
+            end
+            if isconst(i) then
+                off += nv[i] * size
+            else
+                if size ~= 1 then i = mk(N_SCALE, i, 0, size, TLONG) end
+                if dyn == 0 then
+                    dyn = i
+                else
+                    dyn = mk(N_BIN, dyn, i, '+', TLONG)
+                end
+            end
+        elseif tok == '.' then
+            if t < TSTRUCT or left ~= 0 then
+                err("this has no fields")
+                return 1
+            end
+            next()
+            f = 0
+            if tok == T_NAME then f = member(thash, tlen, t) end
+            if f == 0 then
+                err("there is no such field or method")
+                return 1
+            end
+            next()
+            if skind[f] == K_FUNC then
+                n = mk(N_LV, dyn, s, off, t)
+                return call(sval[f], n)
+            end
+            off += sval[f]
+            t = stype[f]
+            left = snd[f]
+            arr = f
+        else
+            break
+        end
+    end
+    if failed then return 1 end
+    n = mk(N_LV, dyn, s, off, t)
+    if left ~= 0 then
+        nr[n] = left
+        nm[n] = 0
+        if skind[arr] ~= K_REF then nm[n] = dims[sdim[arr] + snd[arr] - left] end
+    end
+    return n
+end
+
+function constexpr() -> long
+    long n = expr()
+    if failed then return 0 end
+    if not isconst(n) or nt[n] == TFIXED or nt[n] == TBOOL then
+        err("a constant whole number is expected")
+        return 0
+    end
+    return nv[n]
+end
+
+---------------------------------------------------------------- code for expressions
+
+function grow(long n) -> long
+    framecur += (n + 1) & ~1
+    if framecur > framemax then framemax = framecur end
+    if framecur > 32000 then err("the local variables are too big, make this one global") end
+    return -framecur
+end
+
+-- the operand of a variable; its variable offset is already in register r
+function base(long n, long r)
+    long s = nb[n]
+    long k = skind[s]
+    long v = nv[n]
+    bool dyn = na[n] ~= 0
+    if k == K_REF then
+        w(0x206D)                       -- movea.l d(a5),a0
+        w(sval[s])
+        if dyn then
+            if v >= -128 and v <= 127 then
+                em = 2
+                er = r
+                ed = v
+                return
+            end
+            w(0xD1C0 | r)               -- adda.l dr,a0
+        end
+        if v > 32767 or v < -32768 then
+            w(0xD1FC)
+            l(v)
+            v = 0
+        end
+        em = 0
+        er = 0
+        ed = v
+        return
+    end
+    if k == K_SMALL or k == K_LOCAL then
+        em = 0
+        er = 4
+        if k == K_LOCAL then er = 5 end
+    else
+        em = 1
+        eh = 0
+        if k == K_BIG then
+            while eh < nparts - 1 and pstart[eh + 1] <= sval[s] do eh += 1 end
+            v -= pstart[eh]
+            if eh == 0 then eh = 2 else eh += 3 end
+        end
+    end
+    ed = sval[s] + v
+    if dyn then
+        opea(0x41C0)                    -- lea ...,a0
+        em = 2
+        er = r
+        ed = 0
+    end
+end
+
+-- the operand of a variable
+function operand(long n, long r)
+    if na[n] ~= 0 then gen(na[n], r) end
+    base(n, r)
+end
+
+-- a plain variable of 32 bits can be used directly by an instruction
+function direct(long n) -> bool
+    return nop[n] == N_LV and na[n] == 0 and (nt[n] == TLONG or nt[n] == TFIXED)
+end
+
+-- the address of a variable -> a0
+function address(long n)
+    operand(n, 0)
+    if em == 0 and er == 0 and ed == 0 then return end
+    opea(0x41C0)
+end
+
+function loadreg(long t, long r)
+    long m = r << 9
+    if t == TLONG or t >= TFIXED then
+        opea(0x2000 | m)
+    elseif t <= TBYTE then
+        if em == 2 then
+            opea(0x1000 | m)
+            w(0x0280 | r)
+            l(255)
+        else
+            w(0x7000 | m)
+            opea(0x1000 | m)
+        end
+    elseif t == TSBYTE then
+        opea(0x1000 | m)
+        w(0x4880 | r)
+        w(0x48C0 | r)
+    elseif t == TWORD then
+        if em == 2 then
+            opea(0x3000 | m)
+            w(0x0280 | r)
+            l(65535)
+        else
+            w(0x7000 | m)
+            opea(0x3000 | m)
+        end
+    else
+        opea(0x3000 | m)
+        w(0x48C0 | r)
+    end
+end
+
+function genconst(long v, long r)
+    if v >= -128 and v <= 127 then
+        w(0x7000 | (r << 9) | (v & 255))
+    else
+        w(0x203C | (r << 9))
+        l(v)
+    end
+end
+
+-- a -> register r, b -> register r + 1
+function gentwo(long a, long b, long r)
+    gen(a, r)
+    if nc[b] ~= 0 or r >= 6 then
+        w(0x2F00 | r)
+        gen(b, r)
+        w(0x2000 | ((r + 1) << 9) | r)
+        w(0x201F | (r << 9))
+    else
+        gen(b, r + 1)
+    end
+end
+
+function shift(long op, long c, long r)
+    long d = 0x100
+    if op == T_SHR then d = 0 end
+    if c == 0 then return end
+    if c <= 8 then
+        w(0xE080 | d | ((c & 7) << 9) | r)
+    elseif c == 16 and d ~= 0 then
+        w(0x4840 | r)
+        w(0x4240 | r)
+    elseif c == 16 then
+        w(0x4840 | r)
+        w(0x48C0 | r)
+    elseif c < 16 then
+        w(0xE080 | d | r)
+        shift(op, c - 8, r)
+    else
+        shift(op, 16, r)
+        shift(op, c - 16, r)
+    end
+end
+
+function genbin(long n, long r)
+    long op = nv[n]
+    long a = na[n]
+    long b = nb[n]
+    long m = r << 9
+    long s = r + 1
+    long v = nv[b]
+    long k
+    long o
+    if isconst(b) then
+        if op == '+' or op == '-' then
+            gen(a, r)
+            if op == '-' and v < 0 and v >= -8 then
+                v = -v
+                op = '+'
+            elseif op == '+' and v < 0 and v >= -8 then
+                v = -v
+                op = '-'
+            end
+            if v == 0 then return end
+            o = 0
+            if v >= 1 and v <= 8 then
+                if op == '-' then o = 0x100 end
+                w(0x5080 | o | ((v & 7) << 9) | r)
+                return
+            end
+            o = 0x0680
+            if op == '-' then o = 0x0480 end
+            w(o | r)
+            l(v)
+            return
+        end
+        if op == '&' or op == '|' or op == '~' then
+            gen(a, r)
+            o = 0x0280
+            if op == '|' then o = 0x0080 elseif op == '~' then o = 0x0A80 end
+            w(o | r)
+            l(v)
+            return
+        end
+        if op == T_SHL or op == T_SHR then
+            gen(a, r)
+            shift(op, v & 31, r)
+            return
+        end
+        k = log2(v)
+        if op == '*' and k >= 0 and not (nt[a] == TFIXED and nt[b] == TFIXED) then
+            gen(a, r)
+            shift(T_SHL, k, r)
+            return
+        end
+        if (op == '/' or op == '%') and not mathcall(op, a, b) then
+            gen(a, r)
+            if k >= 0 and (range(a) & 1) ~= 0 then
+                if op == '/' then
+                    shift(T_SHR, k, r)
+                else
+                    w(0x0280 | r)
+                    l(v - 1)
+                end
+                return
+            end
+            if (range(a) & range(b) & 2) ~= 0 then
+                w(0x81FC | m)           -- divs
+                w(v)
+                if op == '%' then w(0x4840 | r) end
+                w(0x48C0 | r)
+            else
+                w(0x80FC | m)           -- divu
+                w(v)
+                if op == '/' then w(0x4840 | r) end
+                w(0x4240 | r)
+                w(0x4840 | r)
+            end
+            return
+        end
+    end
+    if mathcall(op, a, b) then
+        gentwo(a, b, 0)
+        if op == '*' then
+            k = R_MUL
+            if nt[a] == TFIXED and nt[b] == TFIXED then k = R_FMUL end
+        elseif op == '/' then
+            k = R_DIV
+            if nt[b] == TFIXED then k = R_FDIV end
+        else
+            k = R_MOD
+        end
+        rt(k)
+        return
+    end
+    if op == '*' then
+        gentwo(a, b, r)
+        k = range(a) & range(b)
+        if (k & 2) ~= 0 then w(0xC1C0 | m | s)
+        elseif k ~= 0 then w(0xC0C0 | m | s)
+        else
+            w(0x4C00 | s)               -- muls.l (68020)
+            w((r << 12) | 0x800)
+        end
+        return
+    end
+    if op == T_SHL then
+        gentwo(a, b, r)
+        w(0xE1A8 | (s << 9) | r)
+        return
+    end
+    if op == T_SHR then
+        gentwo(a, b, r)
+        w(0xE0A0 | (s << 9) | r)
+        return
+    end
+    if op == '~' then
+        gentwo(a, b, r)
+        w(0xB180 | (s << 9) | r)
+        return
+    end
+    o = 0xD080
+    if op == '-' then o = 0x9080 elseif op == '&' then o = 0xC080 elseif op == '|' then o = 0x8080 end
+    if direct(b) then
+        gen(a, r)
+        base(b, 0)
+        opea(o | m)
+    else
+        gentwo(a, b, r)
+        w(o | m | s)
+    end
+end
+
+-- the value of n -> register r
+function gen(long n, long r)
+    long k = nop[n]
+    long v = nv[n]
+    long f
+    if failed then return end
+    if k == N_CONST then
+        genconst(v, r)
+    elseif k == N_LV then
+        operand(n, r)
+        loadreg(nt[n], r)
+    elseif k == N_BIN then
+        genbin(n, r)
+    elseif k == N_NEG then
+        gen(na[n], r)
+        w(0x4480 | r)
+    elseif k == N_BNOT then
+        gen(na[n], r)
+        w(0x4680 | r)
+    elseif k == N_CALL then
+        gencall(n, 0)
+    elseif k == N_SCALE then
+        gen(na[n], r)
+        f = log2(v)
+        if f >= 0 then
+            shift(T_SHL, f, r)
+        else
+            w(0xC0FC | (r << 9))        -- mulu
+            w(v)
+        end
+    elseif k == N_TOFIX then
+        gen(na[n], r)
+        w(0x4840 | r)
+        w(0x4240 | r)
+    elseif k == N_FLOOR or k == N_ROUND then
+        gen(na[n], r)
+        if k == N_ROUND then
+            w(0x0680 | r)
+            l(0x8000)
+        end
+        w(0x4840 | r)
+        w(0x48C0 | r)
+    elseif k == N_CAST then
+        gen(na[n], r)
+        if v == TBYTE then
+            w(0x0280 | r)
+            l(255)
+        elseif v == TWORD then
+            w(0x0280 | r)
+            l(65535)
+        elseif v == TSBYTE then
+            w(0x4880 | r)
+            w(0x48C0 | r)
+        elseif v == TSWORD then
+            w(0x48C0 | r)
+        end
+    elseif k == N_ASSET then
+        w(0x203C | (r << 9))
+        reloc(v, 3)
+    elseif k == N_ADDR then
+        if na[na[n]] ~= 0 then gen(na[na[n]], r) end
+        base(na[n], r)
+        opea(0x41C0)
+        w(0x2008 | (r << 9))
+    elseif k == N_LEN then
+        genstr(na[n])
+        w(0x7000 | (r << 9))
+        w(0x1010 | (r << 9))
+    else
+        f = newlab()                    -- a condition as a value
+        gencond(n, r, f, false)
+        w(0x7001 | (r << 9))
+        w(0x6002)
+        place(f)
+        w(0x7000 | (r << 9))
+    end
+end
+
+function ccode(long op, bool uns) -> long
+    if op == T_EQ then return 7 end
+    if op == T_NE then return 6 end
+    if uns then
+        if op == '<' then return 5 end
+        if op == '>' then return 2 end
+        if op == T_LE then return 3 end
+        return 4
+    end
+    if op == '<' then return 13 end
+    if op == '>' then return 14 end
+    if op == T_LE then return 15 end
+    return 12
+end
+
+-- jump to the label if the condition n is `sense`
+function gencond(long n, long r, long lab, bool sense)
+    long k = nop[n]
+    long a = na[n]
+    long b = nb[n]
+    long t
+    long v
+    long cc
+    long skip
+    bool uns = false
+    if failed then return end
+    if k == N_CONST then
+        if (nv[n] ~= 0) == sense then branch(0, lab) end
+        return
+    end
+    if k == N_NOT then
+        gencond(a, r, lab, not sense)
+        return
+    end
+    if k == N_AND or k == N_OR then
+        if (k == N_OR) == sense then
+            gencond(a, r, lab, sense)
+            gencond(b, r, lab, sense)
+        else
+            skip = newlab()
+            gencond(a, r, skip, not sense)
+            gencond(b, r, lab, sense)
+            place(skip)
+        end
+        return
+    end
+    if k ~= N_CMP then
+        gen(n, r)
+        w(0x4A00 | r)
+        cc = 7
+        if sense then cc = 6 end
+        branch(cc, lab)
+        return
+    end
+    t = nt[a]
+    v = nv[b]
+    if t == TSTRING then
+        genstr(a)
+        w(0x2F08)
+        genstr(b)
+        w(0x2248)
+        w(0x205F)
+        rt(R_STRCMP)
+        w(0x4A80)
+    elseif isconst(b) then
+        if nop[a] == N_LV and (t == TBOOL or t >= TLONG or (t == TBYTE and v >= 0 and v <= 255) or (t == TWORD and v >= 0 and v <= 65535) or (t == TSBYTE and v >= -128 and v <= 127) or (t == TSWORD and v >= -32768 and v <= 32767)) then
+            uns = t <= TBYTE or t == TWORD
+            operand(a, r)
+            if v == 0 then
+                -- TST clears the carry: the unsigned conditions stay right
+                opea(0x4A00 | szbits(t))
+            else
+                w(0x0C00 | szbits(t) | eabits())
+                imm(t, v)
+                eaext()
+            end
+        else
+            gen(a, r)
+            if v == 0 then
+                w(0x4A80 | r)
+            else
+                w(0x0C80 | r)
+                l(v)
+            end
+        end
+    elseif direct(b) then
+        gen(a, r)
+        base(b, 0)
+        opea(0xB080 | (r << 9))
+    else
+        gentwo(a, b, r)
+        w(0xB080 | (r << 9) | (r + 1))
+    end
+    cc = ccode(nv[n], uns)
+    if not sense then cc = cc ~ 1 end
+    branch(cc, lab)
+end
+
+-- the text at p of the source -> an address in the code hunk, after the opcode
+function textref(long p)
+    long start = nlit
+    long c
+    if nlituse >= 599 then
+        err("too many texts in one function")
+        return
+    end
+    nlit += 1
+    p += 1
+    while src[p] ~= '"' and not failed do
+        if nlit >= MAXLIT - 2 then
+            err("too many texts in one function")
+            return
+        end
+        c = src[p]
+        lit[nlit] = textchar(p)
+        if c == '\\' then p += 1 end
+        nlit += 1
+        p += 1
+    end
+    if nlit - start - 1 > 255 then err("a text can have at most 255 characters") end
+    lit[start] = nlit - start - 1
+    litpos[nlituse] = ncode
+    litoff[nlituse] = start
+    nlituse += 1
+    reloc(0, 0)
+end
+
+-- the address of the text n -> a0
+function genstr(long n)
+    long k = nop[n]
+    long t
+    if failed then return end
+    if k == N_TEXT then
+        w(0x41F9)
+        textref(nv[n])
+        return
+    end
+    if k == N_LV then
+        address(n)
+        return
+    end
+    t = grow(STRSIZE)
+    if k == N_CALL then
+        gencall(n, t)
+    else
+        w(0x422D)                       -- clr.b t(a5)
+        w(t)
+        append(n, t)
+    end
+    w(0x41ED)
+    w(t)
+end
+
+function append(long n, long t)
+    long k
+    if failed then return end
+    if nop[n] == N_CAT then
+        append(na[n], t)
+        append(nb[n], t)
+        return
+    end
+    if nop[n] == N_STR then
+        append(na[n], t)
+        return
+    end
+    k = R_CATINT
+    if nt[n] == TSTRING then
+        genstr(n)
+        k = R_CATSTR
+    else
+        gen(n, 0)
+        if nt[n] == TFIXED then k = R_CATFIXED elseif nt[n] == TBOOL then k = R_CATBOOL end
+    end
+    w(0x43ED)
+    w(t)
+    rt(k)
+end
+
+-- call n; the text it returns goes to the frame at t
+function gencall(long n, long t)
+    long f = nv[n]
+    long a = na[n]
+    long size = fnp[f] * 4
+    long k
+    if fret[f] == TSTRING then
+        w(0x486D)
+        w(t)
+        size += 4
+    end
+    while a ~= 0 and not failed do
+        k = nop[a]
+        if k == N_TEXT then
+            w(0x4879)
+            textref(nv[a])
+        elseif nt[a] == TSTRING and nr[a] == 0 then
+            genstr(a)
+            w(0x2F08)
+        elseif k == N_LV and (nr[a] ~= 0 or nt[a] >= TSTRUCT) then
+            operand(a, 0)
+            opea(0x4840)
+        elseif k == N_CONST and nv[a] >= -32768 and nv[a] <= 32767 then
+            w(0x4878)
+            w(nv[a])
+        elseif direct(a) then
+            base(a, 0)
+            opea(0x2F00)
+        else
+            gen(a, 0)
+            w(0x2F00)
+        end
+        a = nx[a]
+    end
+    w(0x4EB9)
+    if faddr[f] < 0 then
+        if ncall >= MAXCALL then
+            err("too many calls")
+            return
+        end
+        callpos[ncall] = ncode
+        callfn[ncall] = f
+        ncall += 1
+        reloc(0, 0)
+    else
+        reloc(faddr[f], 0)
+    end
+    if size > 8 then
+        w(0x4FEF)
+        w(size)
+    elseif size ~= 0 then
+        w(0x508F | ((size & 7) << 9))
+    end
+end
+
+---------------------------------------------------------------- statements
+
+-- the operand of n after its new value has been computed in d0; its own offset
+-- goes to d1. Returns after `e` is in d0 and em/er/ed are set.
+function valueandplace(long n, long e)
+    long d = na[n]
+    if d ~= 0 and nc[d] ~= 0 then
+        gen(d, 0)
+        w(0x2F00)
+        gen(e, 0)
+        w(0x221F)
+    else
+        gen(e, 0)
+        if d ~= 0 then gen(d, 1) end
+    end
+    base(n, 1)
+end
+
+function assign(long n, long e)
+    long t = nt[n]
+    long d = na[n]
+    if failed then return end
+    if t == TSTRING or t >= TSTRUCT then
+        if t == TSTRING then genstr(e) else address(e) end
+        if d == 0 and skind[nb[n]] ~= K_REF then
+            base(n, 0)
+            opea(0x43C0)
+        else
+            w(0x2F08)
+            address(n)
+            w(0x2248)
+            w(0x205F)
+        end
+        if t == TSTRING then
+            rt(R_STRCPY)
+        else
+            genconst(stsize[t - TSTRUCT], 0)
+            rt(R_COPY)
+        end
+        return
+    end
+    if isconst(e) then
+        operand(n, 0)
+        if nv[e] == 0 then
+            opea(0x4200 | szbits(t))
+        else
+            w(movebits(t) | 0x3C)
+            imm(t, nv[e])
+            eaext()
+        end
+        return
+    end
+    valueandplace(n, e)
+    w(movebits(t))
+    eaext()
+end
+
+-- n op= e
+function update(long n, long op, long e)
+    long t = nt[n]
+    long o
+    if failed then return end
+    if not isnum(n) then
+        err("this operator needs a number variable")
+        return
+    end
+    if (op == '+' or op == '-' or op == '&' or op == '|') and not (t == TFIXED and (op == '&' or op == '|')) then
+        e = conv(e, t)
+        if failed then return end
+        if isconst(e) and (op == '+' or op == '-') and nv[e] >= 1 and nv[e] <= 8 then
+            operand(n, 0)
+            o = 0x5000
+            if op == '-' then o = 0x5100 end
+            opea(o | szbits(t) | ((nv[e] & 7) << 9))
+            return
+        end
+        valueandplace(n, e)
+        o = 0xD100
+        if op == '-' then o = 0x9100 elseif op == '&' then o = 0xC100 elseif op == '|' then o = 0x8100 end
+        opea(o | szbits(t))
+        return
+    end
+    e = mkbin(op, n, e)
+    if failed then return end
+    assign(n, conv(e, t))
+end
+
+function typename() -> long
+    long s
+    if tok ~= T_NAME then return -1 end
+    s = lookup(thash, tlen)
+    if s == 0 then return -1 end
+    if skind[s] ~= K_TYPE then return -1 end
+    return stype[s]
+end
+
+-- the [sizes] after a name -> dims of symbol s; first may be empty: 0
+function dimensions(long s)
+    long v
+    while tok == '[' and not failed do
+        next()
+        v = 0
+        if tok ~= ']' then
+            v = constexpr()
+            if v <= 0 and not failed then err("an array needs at least one element") end
+        elseif snd[s] ~= 0 then
+            err("only the first size can be left out")
+        end
+        expect(']', "]")
+        if ndims >= 599 or snd[s] >= 4 then
+            err("too many dimensions")
+            return
+        end
+        dims[ndims] = v
+        ndims += 1
+        snd[s] = snd[s] + 1
+    end
+end
+
+function skipbraces()
+    long d = 0
+    repeat
+        if tok == '{' then d += 1 end
+        if tok == '}' then d -= 1 end
+        next()
+    until d == 0 or tok == T_EOF
+end
+
+function clearlocal(long s)
+    if skind[s] ~= K_LOCAL then return end
+    if snd[s] == 0 and stype[s] <= TFIXED then
+        w(0x422D | szbits(stype[s]))
+        w(sval[s])
+    elseif snd[s] == 0 and stype[s] == TSTRING then
+        w(0x422D)
+        w(sval[s])
+    else
+        w(0x41ED)
+        w(sval[s])
+        genconst(symsize(s), 0)
+        rt(R_CLEAR)
+    end
+end
+
+-- a declaration; the type has been read. t = 0: var
+function declaration(long t)
+    long h = thash
+    long k = tlen
+    long s = 0
+    long e = 0
+    long size
+    long p = tpos
+    long nextpos
+    if tok ~= T_NAME then
+        err("a name is expected here")
+        return
+    end
+    if inmain and scopebase <= 1 then
+        s = lookup(h, k)                -- pass 1 has made it
+        next()
+        while tok == '[' do
+            while tok ~= ']' and tok ~= T_EOF do next() end
+            next()
+        end
+        if tok ~= '=' or failed then return end
+        next()
+        if tok == '{' then
+            skipbraces()
+            return
+        end
+        e = conv(expr(), stype[s])
+        if failed then return end
+        assign(mk(N_LV, 0, s, 0, stype[s]), e)
+        return
+    end
+    next()
+    if tok == '[' then
+        s = addsym(h, k, K_LOCAL, t, 0)
+        dimensions(s)
+        if failed then return end
+        if dims[sdim[s]] == 0 then err("this array needs a size") end
+        if tok == '=' then err("only global arrays can have a list of values") end
+        if symsize(s) > 30000 then
+            err("this array is too big for a local one, make it global")
+            return
+        end
+        sval[s] = grow(symsize(s))
+        clearlocal(s)
+        return
+    end
+    if tok == '=' then
+        next()
+        e = expr()
+        if failed then return end
+        if t == TVOID then
+            t = nt[e]
+            if isint(t) then t = TLONG end
+        end
+        e = conv(e, t)
+        if failed then return end
+    elseif t == TVOID then
+        err("var needs a value")
+    end
+    if t == TVOID or t == TPOINTER then
+        err("this value has no type for a variable")
+        return
+    end
+    size = sizeof(t)
+    nextpos = tpos
+    tpos = p
+    s = addsym(h, k, K_LOCAL, t, 0)
+    tpos = nextpos
+    if failed then return end
+    sval[s] = grow(size)
+    if e ~= 0 then
+        assign(mk(N_LV, 0, s, 0, t), e)
+    else
+        clearlocal(s)
+    end
+end
+
+-- statements up to a word that ends the block; it stays the current token
+function block()
+    long scope = nsym
+    long oldbase = scopebase
+    long frame = framecur
+    scopebase = nsym
+    while tok ~= T_EOF and tok ~= T_END and tok ~= T_ELSE and tok ~= T_ELSEIF and tok ~= T_UNTIL do statement() end
+    leavescope(scope)
+    scopebase = oldbase
+    framecur = frame
+end
+
+function condition(long lab, bool sense)
+    long frame = framecur
+    nnode = 0
+    gencond(conv(expr(), TBOOL), 0, lab, sense)
+    framecur = frame
+end
+
+function ifstatement()
+    long done = newlab()
+    long other
+    next()
+    while not failed do
+        other = newlab()
+        condition(other, false)
+        expect(T_THEN, "then")
+        block()
+        if tok == T_END then
+            place(other)
+            break
+        end
+        branch(0, done)
+        place(other)
+        if tok == T_ELSE then
+            next()
+            block()
+            break
+        end
+        if tok ~= T_ELSEIF then
+            err("end is expected here")
+            return
+        end
+        next()
+    end
+    expect(T_END, "end")
+    place(done)
+end
+
+function whilestatement()
+    long top = newlab()
+    long done = newlab()
+    long old = breaklab
+    breaklab = done
+    next()
+    place(top)
+    condition(done, false)
+    expect(T_DO, "do")
+    block()
+    expect(T_END, "end")
+    branch(0, top)
+    place(done)
+    breaklab = old
+end
+
+function repeatstatement()
+    long top = newlab()
+    long done = newlab()
+    long old = breaklab
+    breaklab = done
+    next()
+    place(top)
+    block()
+    expect(T_UNTIL, "until")
+    condition(top, false)
+    place(done)
+    breaklab = old
+end
+
+function forstatement()
+    long scope = nsym
+    long oldbase = scopebase
+    long frame = framecur
+    long top = newlab()
+    long done = newlab()
+    long old = breaklab
+    long h
+    long k
+    long i
+    long e
+    long limit = 0
+    long lval = 0
+    long step = 1
+    next()
+    h = thash
+    k = tlen
+    if tok ~= T_NAME then
+        err("a name is expected here")
+        return
+    end
+    next()
+    expect('=', "=")
+    nnode = 0
+    e = conv(expr(), TLONG)
+    if failed then return end
+    i = grow(4)
+    gen(e, 0)
+    w(0x2B40)                           -- move.l d0,i(a5)
+    w(i)
+    expect(',', ",")
+    nnode = 0
+    e = conv(expr(), TLONG)
+    if failed then return end
+    if isconst(e) then
+        lval = nv[e]
+    else
+        limit = grow(4)
+        gen(e, 0)
+        w(0x2B40)
+        w(limit)
+    end
+    if tok == ',' then
+        next()
+        step = constexpr()
+        if step == 0 and not failed then err("the step cannot be 0") end
+    end
+    expect(T_DO, "do")
+    if failed then return end
+    scopebase = nsym
+    e = addsym(h, k, K_LOCAL, TLONG, i)
+    breaklab = done
+    place(top)
+    if limit == 0 then
+        w(0x0CAD)                       -- cmpi.l #,i(a5)
+        l(lval)
+        w(i)
+    else
+        w(0x202D)
+        w(i)
+        w(0xB0AD)
+        w(limit)
+    end
+    if step > 0 then branch(14, done) else branch(13, done) end
+    block()
+    expect(T_END, "end")
+    if step >= 1 and step <= 8 then
+        w(0x50AD | ((step & 7) << 9))
+    elseif step >= -8 and step <= -1 then
+        w(0x51AD | ((-step & 7) << 9))
+    else
+        w(0x06AD)
+        l(step)
+    end
+    w(i)
+    branch(0, top)
+    place(done)
+    breaklab = old
+    leavescope(scope)
+    scopebase = oldbase
+    framecur = frame
+end
+
+function printstatement(bool spaces)
+    long e
+    long k
+    long frame
+    bool first = true
+    next()
+    expect('(', "(")
+    while tok ~= ')' and not failed do
+        nnode = 0
+        frame = framecur
+        if spaces and not first then rt(R_PRSP) end
+        first = false
+        e = expr()
+        if failed then return end
+        if nr[e] ~= 0 or nt[e] == TVOID or nt[e] > TSTRING then
+            err("this cannot be printed")
+            return
+        end
+        if nt[e] == TSTRING then
+            genstr(e)
+            k = R_PRSTR
+        else
+            gen(e, 0)
+            k = R_PRINT
+            if nt[e] == TFIXED then k = R_PRFIXED elseif nt[e] == TBOOL then k = R_PRBOOL end
+        end
+        rt(k)
+        framecur = frame
+        if tok == ',' then next() elseif tok ~= ')' then err(") or , is expected here") end
+    end
+    expect(')', ")")
+    if spaces then rt(R_PRNL) end
+end
+
+function returnstatement()
+    long e
+    long frame = framecur
+    next()
+    if curret ~= TVOID then
+        nnode = 0
+        e = conv(expr(), curret)
+        if failed then return end
+        if curret == TSTRING then
+            genstr(e)
+            w(0x226D)
+            w(curretp)
+            rt(R_STRCPY)
+        else
+            gen(e, 0)
+        end
+    end
+    w(0x4E5D)
+    w(0x4E75)
+    framecur = frame
+end
+
+-- find the line that is only `end` after an asm block starts; pos is behind `asm`
+function asmend() -> long
+    long p = pos
+    long q
+    while p < srclen do
+        q = p
+        while src[q] == 32 or src[q] == 9 do q += 1 end
+        if src[q] == 'e' and src[q + 1] == 'n' and src[q + 2] == 'd' and not isname(src[q + 3]) then return p end
+        while p < srclen and src[p] ~= 10 do p += 1 end
+        p += 1
+    end
+    err("this asm block has no end")
+    return srclen
+end
+
+function asmstatement(bool make)
+    long from = pos
+    long to = asmend()
+    if make then plat_asm(from, to) end
+    pos = to
+    next()
+    if make then expect(T_END, "end") end
+end
+
+function constdecl()
+    long h
+    long k
+    long n
+    long s
+    long p
+    long nextpos
+    next()
+    h = thash
+    k = tlen
+    p = tpos
+    if tok ~= T_NAME then
+        err("a name is expected here")
+        return
+    end
+    next()
+    expect('=', "=")
+    nnode = 0
+    n = expr()
+    if failed then return end
+    if nop[n] ~= N_CONST and nop[n] ~= N_TEXT then
+        err("the value of a const must be known at compile time")
+        return
+    end
+    nextpos = tpos
+    tpos = p
+    if nop[n] == N_TEXT then
+        s = addsym(h, k, K_TEXT, TSTRING, nv[n])
+    else
+        s = addsym(h, k, K_CONST, nt[n], nv[n])
+    end
+    tpos = nextpos
+end
+
+function statement()
+    long t = tok
+    long n
+    long e
+    long s
+    long frame
+    if t == T_IF then ifstatement()
+    elseif t == T_WHILE then whilestatement()
+    elseif t == T_FOR then forstatement()
+    elseif t == T_REPEAT then repeatstatement()
+    elseif t == T_RETURN then returnstatement()
+    elseif t == T_CONST then
+        if scopebase <= 1 then
+            next()                      -- pass 0 has made it
+            next()
+            next()
+            nnode = 0
+            n = expr()
+        else
+            constdecl()
+        end
+    elseif t == T_BREAK then
+        next()
+        if breaklab == 0 then err("break is only possible in a loop") end
+        branch(0, breaklab)
+    elseif t == T_ASM then
+        asmstatement(true)
+    elseif t == T_VAR then
+        next()
+        nnode = 0
+        declaration(TVOID)
+    elseif t == T_NAME then
+        nnode = 0
+        t = typename()
+        if t >= 0 then
+            next()
+            declaration(t)
+            return
+        end
+        s = lookup(thash, tlen)
+        if s ~= 0 then
+            if skind[s] == K_SPECIAL and sval[s] <= S_WRITE then
+                printstatement(sval[s] == S_PRINT)
+                return
+            end
+        end
+        frame = framecur
+        n = nameexpr()
+        if failed then return end
+        if nop[n] == N_CALL then
+            t = 0
+            if nt[n] == TSTRING then t = grow(STRSIZE) end
+            gencall(n, t)
+        elseif nop[n] ~= N_LV then
+            err("this does nothing")
+        elseif tok == '=' then
+            next()
+            e = expr()
+            if not failed then assign(n, conv(e, nt[n])) end
+            if nr[n] ~= 0 then err("arrays are copied with mem_copy") end
+        elseif tok >= T_ADDA and tok <= T_SHRA then
+            t = tok
+            next()
+            e = expr()
+            if failed then return end
+            if t == T_ADDA then t = '+'
+            elseif t == T_SUBA then t = '-'
+            elseif t == T_MULA then t = '*'
+            elseif t == T_DIVA then t = '/'
+            elseif t == T_MODA then t = '%'
+            elseif t == T_ANDA then t = '&'
+            elseif t == T_ORA then t = '|'
+            elseif t == T_SHLA then t = T_SHL
+            else t = T_SHR end
+            update(n, t, e)
+        else
+            err("= is expected here")
+        end
+        framecur = frame
+    else
+        err("a statement is expected here")
+    end
+end
+
+---------------------------------------------------------------- functions
+
+function beginfn()
+    framecur = 0
+    framemax = 0
+    nlab = 0
+    nfix = 0
+    nlit = 0
+    nlituse = 0
+    breaklab = 0
+    w(0x4E55)                           -- link a5,#
+    w(0)
+end
+
+function endfn(long start)
+    long d
+    long p
+    w(0x4E5D)
+    w(0x4E75)
+    if failed then return end
+    d = -framemax
+    code[start + 2] = d >> 8
+    code[start + 3] = d
+    for i = 0, nfix - 1 do
+        p = fixpos[i]
+        d = labpos[fixlab[i]] - p
+        if d > 32767 or d < -32768 then err("this function is too long") end
+        code[p] = d >> 8
+        code[p + 1] = d
+    end
+    for i = 0, nlituse - 1 do setl(litpos[i], ncode + litoff[i]) end
+    if ncode + nlit >= MAXCODE - 8 then
+        err("the program's code is too long")
+        return
+    end
+    for i = 0, nlit - 1 do code[ncode + i] = lit[i] end
+    code[ncode + nlit] = 0
+    ncode += (nlit + 1) & ~1
+end
+
+-- read the header of a function: (type name, ...) -> type.
+-- make: 0 = pass 0, fill the function's tables; 1 = make the parameters' symbols
+function header(long f, long own, long make)
+    long t
+    long n = 0
+    long s
+    long at0
+    if make == 0 then
+        fpar[f] = nparam
+        faddr[f] = -1
+        fret[f] = TVOID
+        if own ~= 0 then
+            ptype[nparam] = own
+            parr[nparam] = 0
+            nparam += 1
+        end
+    end
+    if own ~= 0 then n = 1 end
+    expect('(', "(")
+    while tok ~= ')' and not failed do
+        t = typename()
+        if t < 0 then
+            err("the type of a parameter is expected here")
+            return
+        end
+        next()
+        if tok ~= T_NAME then
+            err("a name is expected here")
+            return
+        end
+        if make == 0 then
+            if nparam >= 2490 then
+                err("too many parameters")
+                return
+            end
+            ptype[nparam] = t
+            parr[nparam] = 0
+        else
+            at0 = 8 + (fnp[f] - 1 - n) * 4
+            if parr[fpar[f] + n] ~= 0 or t >= TSTRING then
+                s = addsym(thash, tlen, K_REF, t, at0)
+                if parr[fpar[f] + n] ~= 0 then snd[s] = 1 end
+            else
+                s = addsym(thash, tlen, K_LOCAL, t, at0 + 4 - sizeof(t))
+            end
+        end
+        next()
+        if tok == '[' then
+            next()
+            expect(']', "]")
+            if make == 0 then parr[nparam] = 1 end
+        end
+        if make == 0 then nparam += 1 end
+        n += 1
+        if tok == ',' then next() elseif tok ~= ')' then err(") or , is expected here") end
+    end
+    expect(')', ")")
+    if tok == T_ARROW then
+        next()
+        t = typename()
+        if t < 0 or t >= TSTRUCT then
+            err("the type of the result is expected here (not a struct)")
+            return
+        end
+        if make == 0 then fret[f] = t end
+        next()
+    end
+    if make == 0 then fnp[f] = n end
+end
+
+-- compile a function; tok is its name. own: the struct type of a method, or 0
+function functiondef(long own)
+    long s
+    long me
+    long f
+    long start
+    if own ~= 0 then s = lookup(memberkey(thash, own), tlen) else s = lookup(thash, tlen) end
+    if failed or s == 0 then return end
+    f = sval[s]
+    next()
+    start = ncode
+    faddr[f] = start
+    curret = fret[f]
+    curretp = 8 + fnp[f] * 4
+    scopebase = nsym
+    s = nsym
+    if own ~= 0 then me = addsym(selfhash(), 4, K_REF, own, 4 + fnp[f] * 4) end
+    header(f, own, 1)
+    beginfn()
+    block()
+    if tok ~= T_END and not failed then err("end is expected here") end
+    endfn(start)
+    leavescope(s)
+    scopebase = 1
+    next()
+end
+
+function selfhash() -> long
+    return hashadd(hashadd(hashadd('s', 'e'), 'l'), 'f')
+end
+
+-- step over a block: tok is the word that starts it
+function skipblock()
+    long d = 0
+    repeat
+        if tok == T_ASM then
+            asmstatement(false)
+            d += 1
+        end
+        if tok == T_IF or tok == T_WHILE or tok == T_FOR or tok == T_FUNCTION or tok == T_INTERRUPT or tok == T_STRUCT or tok == T_CLASS then d += 1 end
+        if tok == T_END then d -= 1 end
+        next()
+    until d <= 0 or tok == T_EOF
+end
+
+function newfunc() -> long
+    if nfunc >= MAXFUNC - 1 then
+        err("too many functions")
+        return 0
+    end
+    nfunc += 1
+    return nfunc - 1
+end
+
+-- the rest of a function whose header has been read
+function skipbody()
+    long d = 1
+    while d > 0 and tok ~= T_EOF do
+        if tok == T_ASM then
+            asmstatement(false)
+            d += 1
+        end
+        if tok == T_IF or tok == T_WHILE or tok == T_FOR then d += 1 end
+        if tok == T_FUNCTION or tok == T_CLASS or tok == T_STRUCT then
+            err("end is missing before this")
+            return
+        end
+        if tok == T_END then d -= 1 end
+        next()
+    end
+    if d > 0 then err("end is missing at the end of the program") end
+end
+
+function structdecl()
+    long t = TSTRUCT + nstruct
+    long size = 0
+    long k
+    long s
+    long f
+    bool cls = tok == T_CLASS
+    next()
+    if tok ~= T_NAME then
+        err("a name is expected here")
+        return
+    end
+    if nstruct >= 63 then
+        err("too many structs")
+        return
+    end
+    s = addsym(thash, tlen, K_TYPE, t, 0)
+    stparent[nstruct] = 0
+    next()
+    if tok == T_EXTENDS then
+        next()
+        k = typename()
+        if k < TSTRUCT or k == t then
+            err("the name of a class is expected here")
+            return
+        end
+        stparent[nstruct] = k
+        size = stsize[k - TSTRUCT]
+        next()
+    end
+    stsize[nstruct] = size
+    nstruct += 1
+    while tok ~= T_END and not failed do
+        if tok == T_FUNCTION then
+            if not cls then err("only a class has methods") end
+            next()
+            f = newfunc()
+            s = addsym(memberkey(thash, t), tlen, K_FUNC, 0, f)
+            next()
+            header(f, t, 0)
+            skipbody()
+        else
+            k = typename()
+            if k < 0 then
+                err("a field, a method or end is expected here")
+                return
+            end
+            if k == t then
+                err("a struct cannot contain itself")
+                return
+            end
+            next()
+            if tok ~= T_NAME then
+                err("a name is expected here")
+                return
+            end
+            if sizeof(k) > 1 then size = (size + 1) & ~1 end
+            s = addsym(memberkey(thash, t), tlen, K_FIELD, k, size)
+            next()
+            dimensions(s)
+            if failed then return end
+            if snd[s] ~= 0 then
+                if dims[sdim[s]] == 0 then err("this array needs a size") end
+            end
+            size += sizeof(k) * stride(s, 0)
+            if tok == '=' then err("fields have no starting values, set them in a method") end
+        end
+        stsize[t - TSTRUCT] = (size + 1) & ~1
+    end
+    expect(T_END, "end")
+end
+
+function assetdecl()
+    long h
+    long k
+    long kind = 0
+    long n
+    long s
+    long p
+    string name = ""
+    next()
+    h = thash
+    k = tlen
+    if tok ~= T_NAME then
+        err("a name is expected here")
+        return
+    end
+    next()
+    expect('=', "=")
+    -- image, sprite or sample
+    if tok == T_NAME and tlen == 5 and src[tpos] == 'i' then kind = 1 end
+    if tok == T_NAME and tlen == 6 and src[tpos + 1] == 'p' then kind = 2 end
+    if tok == T_NAME and tlen == 6 and src[tpos + 1] == 'a' then kind = 3 end
+    if kind == 0 then
+        err("image(...), sprite(...) or sample(...) is expected here")
+        return
+    end
+    next()
+    expect('(', "(")
+    if tok ~= T_STR then
+        err("a file name in quotes is expected here")
+        return
+    end
+    p = tpos + 1
+    while src[p] ~= '"' do
+        name = name .. chr(src[p])
+        p += 1
+    end
+    n = plat_asset(kind, name, nchip)
+    if failed then return end
+    s = addsym(h, k, K_ASSET, TLONG, nchip)
+    nchip += (n + 7) & ~7
+    next()
+    expect(')', ")")
+end
+
+-- pass 0: everything but the variables and the code
+function pass0()
+    long s
+    long f
+    rewind()
+    while tok ~= T_EOF do
+        if tok == T_CONST then
+            constdecl()
+        elseif tok == T_STRUCT or tok == T_CLASS then
+            structdecl()
+        elseif tok == T_ASSET then
+            assetdecl()
+        elseif tok == T_CHIPSET then
+            next()
+            if tok == T_NAME and tlen == 3 and src[tpos] == 'a' then aga_only = true
+            elseif not (tok == T_NAME and tlen == 3 and src[tpos] == 'o') then err("chipset aga or chipset ocs") end
+            next()
+        elseif tok == T_FUNCTION then
+            next()
+            if tok ~= T_NAME then
+                err("a name is expected here")
+                return
+            end
+            f = newfunc()
+            s = addsym(thash, tlen, K_FUNC, 0, f)
+            next()
+            header(f, 0, 0)
+            skipbody()
+        elseif tok == T_INTERRUPT or tok == T_IF or tok == T_WHILE or tok == T_FOR or tok == T_ASM then
+            skipblock()
+        elseif tok == T_REPEAT then
+            while tok ~= T_UNTIL and tok ~= T_EOF do skiptoken() end
+        else
+            next()
+        end
+    end
+end
+
+function skiptoken()
+    if tok == T_IF or tok == T_WHILE or tok == T_FOR or tok == T_ASM then skipblock() else next() end
+end
+
+-- the values of an initialised array of symbol s, from dimension d down
+function listvalues(long s, long d) -> long
+    long t = stype[s]
+    long size = sizeof(t)
+    long n = 0
+    long start
+    long e
+    long row = stride(s, d + 1)
+    long k
+    expect('{', "{")
+    while tok ~= '}' and not failed do
+        if tok == '{' then
+            if d + 1 >= snd[s] then
+                err("too many { for this array")
+                return 0
+            end
+            start = ncode
+            k = listvalues(s, d + 1)
+            while ncode < start + row * size and not failed do datavalue(t, 0) end
+            n += row
+        else
+            nnode = 0
+            e = conv(expr(), t)
+            if failed then return 0 end
+            if nop[e] == N_TEXT and t == TSTRING then
+                datatext(nv[e])
+            elseif isconst(e) and t < TSTRING then
+                datavalue(t, nv[e])
+            else
+                err("a constant is expected here")
+                return 0
+            end
+            n += 1
+        end
+        if tok == ',' then next() elseif tok ~= '}' then err("} or , is expected here") end
+    end
+    expect('}', "}")
+    if dims[sdim[s] + d] ~= 0 and n > dims[sdim[s] + d] * row then err("too many values for this array") end
+    return n
+end
+
+function databyte(long v)
+    if ncode >= MAXCODE - 8 then
+        err("the program's data is too long")
+        return
+    end
+    code[ncode] = v
+    ncode += 1
+end
+
+function datavalue(long t, long v)
+    if t >= TLONG then
+        databyte(v >> 24)
+        databyte(v >> 16)
+    end
+    if t >= TWORD then databyte(v >> 8) end
+    databyte(v)
+end
+
+function datatext(long p)
+    long start = ncode
+    databyte(0)
+    p += 1
+    while src[p] ~= '"' and ncode < start + STRSIZE and not failed do
+        databyte(textchar(p))
+        if src[p] == '\\' then p += 1 end
+        p += 1
+    end
+    code[start] = ncode - start - 1
+    while ncode < start + STRSIZE and not failed do databyte(0) end
+end
+
+function globaldecl(long t)
+    long s
+    long size
+    long start
+    long n
+    long row
+    if tok ~= T_NAME then
+        if t == TVOID then err("a name is expected here") end
+        return                          -- a conversion such as byte(x)
+    end
+    s = addsym(thash, tlen, K_SMALL, t, 0)
+    next()
+    if tok == '[' then
+        dimensions(s)
+        if failed then return end
+        if tok == '=' then
+            next()
+            if t >= TSTRING and t ~= TSTRING then
+                err("a list of values is only possible for numbers and texts")
+                return
+            end
+            start = ncode
+            n = listvalues(s, 0)
+            row = stride(s, 1)
+            if dims[sdim[s]] == 0 then dims[sdim[s]] = (n + row - 1) / row end
+            while ncode < start + sizeof(t) * stride(s, 0) and not failed do datavalue(TBYTE, 0) end
+            if (ncode & 1) ~= 0 then databyte(0) end
+            skind[s] = K_DATA
+            sval[s] = start
+            return
+        end
+        if dims[sdim[s]] == 0 then
+            err("this array needs a size")
+            return
+        end
+    elseif t == TVOID then
+        if tok ~= '=' then
+            err("var needs a value")
+            return
+        end
+        next()
+        nnode = 0
+        n = expr()
+        if failed then return end
+        t = nt[n]
+        if isint(t) then t = TLONG end
+        if t == TVOID or t == TPOINTER then
+            err("this value has no type for a variable")
+            return
+        end
+        stype[s] = t
+    end
+    size = symsize(s)
+    if size <= 256 and smallsize + size < 32000 then
+        sval[s] = smallsize
+        smallsize += size
+    else
+        skind[s] = K_BIG
+        if bigsize - pstart[nparts - 1] + size > 50000 and bigsize > pstart[nparts - 1] and nparts < MAXPART then
+            bigsize = (bigsize + 3) & -4
+            pstart[nparts] = bigsize
+            nparts += 1
+        end
+        sval[s] = bigsize
+        bigsize += size
+    end
+end
+
+function pass1()
+    long t
+    rewind()
+    while tok ~= T_EOF do
+        t = typename()
+        if t >= 0 then
+            next()
+            globaldecl(t)
+        elseif tok == T_VAR then
+            next()
+            globaldecl(TVOID)
+        elseif tok == T_FUNCTION or tok == T_STRUCT or tok == T_CLASS or tok == T_INTERRUPT or tok == T_IF or tok == T_WHILE or tok == T_FOR or tok == T_ASM then
+            skipblock()
+        elseif tok == T_REPEAT then
+            while tok ~= T_UNTIL and tok ~= T_EOF do skiptoken() end
+        else
+            next()
+        end
+    end
+end
+
+function interruptdef()
+    long start = ncode
+    next()
+    if not (tok == T_NAME and tlen == 5 and src[tpos] == 'f') then
+        err("interrupt frame is expected here")
+        return
+    end
+    if vbladdr ~= 0 then err("there can be one interrupt frame") end
+    next()
+    curret = TVOID
+    beginfn()
+    block()
+    if tok ~= T_END and not failed then err("end is expected here") end
+    endfn(start)
+    next()
+    vbladdr = start
+end
+
+function pass2()
+    long t
+    long start
+    inmain = false
+    rewind()
+    while tok ~= T_EOF do
+        if tok == T_FUNCTION then
+            next()
+            functiondef(0)
+        elseif tok == T_CLASS then
+            next()
+            t = typename()
+            while tok ~= T_END and tok ~= T_EOF do
+                next()
+                if tok == T_FUNCTION then
+                    while tok == T_FUNCTION do
+                        next()
+                        functiondef(t)
+                    end
+                end
+            end
+            next()
+        elseif tok == T_INTERRUPT then
+            interruptdef()
+        elseif tok == T_ASM then
+            skipblock()
+        else
+            next()
+        end
+    end
+    if failed then return end
+    inmain = true
+    curret = TVOID
+    start = ncode
+    beginfn()
+    if vbladdr ~= 0 then
+        w(0x297C)                       -- move.l #handler,rt_uservbl(a4)
+        reloc(vbladdr, 0)
+        w(rtsym[R_USERVBL])
+    end
+    rewind()
+    while tok ~= T_EOF do
+        if tok == T_FUNCTION or tok == T_STRUCT or tok == T_CLASS or tok == T_INTERRUPT then
+            skipblock()
+        elseif tok == T_ASSET then
+            while tok ~= ')' and tok ~= T_EOF do next() end
+            next()
+        elseif tok == T_CHIPSET then
+            next()
+            next()
+        else
+            statement()
+        end
+    end
+    endfn(start)
+    if failed then return end
+    setl(rtsym[R_CALLMAIN] + 2, start)
+    if aga_only then code[rtsym[R_TARGET] + 1] = 1 end
+    for i = 0, ncall - 1 do setl(callpos[i], faddr[callfn[i]]) end
+end
+
+---------------------------------------------------------------- the library file and the program file
+
+function srcl() -> long
+    long v = (src[pos] << 24) | (src[pos + 1] << 16) | (src[pos + 2] << 8) | src[pos + 3]
+    pos += 4
+    return v
+end
+
+-- the library file is in src, n bytes long: see compiler/src/lib.rs
+function readlib(long n)
+    long k
+    long h
+    long s
+    long v
+    long len0
+    long t
+    ncode = 0
+    nrel = 0
+    nsym = 1
+    ndims = 0
+    nfunc = 0
+    nparam = 0
+    scopebase = 1
+    for i = 0, 511 do heads[i] = 0 end
+    pos = 4
+    k = srcl()
+    for i = 0, k - 1 do code[i] = src[pos + i] end
+    ncode = k
+    pos += k
+    k = srcl()
+    for i = 1, k do
+        rpos[nrel] = srcl()
+        rhunk[nrel] = srcl()
+        nrel += 1
+    end
+    smallsize = srcl()
+    for i = 0, R_COUNT - 1 do rtsym[i] = srcl() end
+    -- names: kind, type, length, hash, value, for functions the parameters
+    k = srcl()
+    for i = 1, k do
+        v = src[pos]
+        t = src[pos + 1]
+        len0 = src[pos + 2]
+        n = src[pos + 3]
+        pos += 4
+        h = srcl()
+        if v == K_FUNC then
+            s = addsym(h, len0, v, 0, nfunc)
+            faddr[nfunc] = srcl()
+            fret[nfunc] = t
+            fnp[nfunc] = n
+            fpar[nfunc] = nparam
+            for j = 0, 7 do
+                if j < n then
+                    ptype[nparam] = src[pos + j]
+                    parr[nparam] = 0
+                    nparam += 1
+                end
+            end
+            pos += 8
+            nfunc += 1
+        else
+            s = addsym(h, len0, v, t, srcl())
+        end
+    end
+end
+
+-- libn bytes of the library are in src; compile the named file. True: no error
+function compile(long libn, string name) -> bool
+    failed = false
+    errpos = 0
+    errmsg = ""
+    ncode = 0
+    ncall = 0
+    nchip = 0
+    bigsize = 0
+    nparts = 1
+    pstart[0] = 0
+    nstruct = 0
+    vbladdr = 0
+    aga_only = false
+    nnode = 0
+    tpos = 0
+    readlib(libn)
+    srclen = 0
+    nseg = 0
+    nfile = 1
+    readfile(name, 0, 0)
+    if not failed then
+        for i = 0, 3 do src[srclen + i] = 0 end
+        pass0()
+        if not failed then pass1() end
+        if not failed then pass2() end
+    end
+    return not failed
+end
+
+-- write the program as an Amiga executable
+-- the size of a big data hunk in longs
+function partsize(long i) -> long
+    if i == nparts - 1 then return (bigsize - pstart[i] + 7) / 4 end
+    return (pstart[i + 1] - pstart[i]) / 4
+end
+
+function writeprogram()
+    long n
+    long cl = (ncode + 3) / 4
+    long sl = (smallsize + 3) / 4
+    long hl = (nchip + 7) / 4
+    while ncode < cl * 4 do
+        code[ncode] = 0
+        ncode += 1
+    end
+    plat_long(0x3F3)
+    plat_long(0)
+    plat_long(nparts + 3)
+    plat_long(0)
+    plat_long(nparts + 2)
+    plat_long(cl)
+    plat_long(sl)
+    plat_long(partsize(0))
+    plat_long(hl | 0x40000000)
+    for i = 1, nparts - 1 do plat_long(partsize(i)) end
+    plat_long(0x3E9)
+    plat_long(cl)
+    plat_code(ncode)
+    plat_long(0x3EC)
+    for h = 0, nparts + 2 do
+        n = 0
+        for i = 0, nrel - 1 do
+            if rhunk[i] == h then n += 1 end
+        end
+        if n ~= 0 then
+            plat_long(n)
+            plat_long(h)
+            for i = 0, nrel - 1 do
+                if rhunk[i] == h then plat_long(rpos[i]) end
+            end
+        end
+    end
+    plat_long(0)
+    plat_long(0x3F2)
+    plat_long(0x3EB)
+    plat_long(sl)
+    plat_long(0x3F2)
+    plat_long(0x3EB)
+    plat_long(partsize(0))
+    plat_long(0x3F2)
+    plat_long(0x3EA)
+    plat_long(hl)
+    plat_chip(hl * 4)
+    plat_long(0x3F2)
+    for i = 1, nparts - 1 do
+        plat_long(0x3EB)
+        plat_long(partsize(i))
+        plat_long(0x3F2)
+    end
+end

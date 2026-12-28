@@ -1,0 +1,55 @@
+-- images.l68kn -- pictures drawn by the blitter on two screens in turn
+asset hills = image("assets/hills.png")
+asset ball = image("assets/ball.png")
+
+const BALLS = 4
+struct Ball
+    fixed x
+    fixed y
+    fixed dx
+    fixed dy
+    long oldx[2]        -- where it was drawn on each of the two screens
+    long oldy[2]
+end
+Ball b[BALLS]
+
+if not screen(320, 256, 5) then exit(20) end
+image_palette(hills)
+if not double_buffer() then exit(20) end
+draw_image(hills, 0, 0)
+flip()
+draw_image(hills, 0, 0)
+for i = 0, BALLS - 1 do
+    b[i].x = 30 + i * 60
+    b[i].y = 20 + i * 15
+    b[i].dx = 1.5 - i * 0.75
+    b[i].oldx[0] = 0
+    b[i].oldx[1] = 0
+end
+
+long page = 0
+while inkey() == 0 and mouse_clicks() == 0 do
+    for i = 0, BALLS - 1 do
+        -- the background again, where the ball was two frames ago
+        draw_image_part(hills, b[i].oldx[page], b[i].oldy[page], b[i].oldx[page], b[i].oldy[page], 32, 32)
+    end
+    for i = 0, BALLS - 1 do
+        b[i].dy += 0.15
+        b[i].x += b[i].dx
+        b[i].y += b[i].dy
+        if b[i].x < 0 or b[i].x > 288 then
+            b[i].dx = -b[i].dx
+            b[i].x += b[i].dx
+        end
+        if b[i].y > 220 then
+            b[i].y = 220
+            b[i].dy = -b[i].dy
+        end
+        b[i].oldx[page] = round(b[i].x)
+        b[i].oldy[page] = round(b[i].y)
+        draw_image(ball, b[i].oldx[page], b[i].oldy[page])
+    end
+    flip()
+    page = 1 - page
+end
+exit(0)

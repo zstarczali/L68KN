@@ -1,0 +1,10 @@
+-- hello.l68kn -- the first program
+string name = "Amiga"
+
+print("Hello,", name .. "!")
+if aga() then print("This machine has the AGA chips.") else print("This machine has the OCS chips.") end
+for i = 1, 5 do
+    print(i, i * i, sqrt(i * 1000))
+end
+fixed half = 0.5
+print("fixed point:", half * 3, sin(32), "free memory:", free_memory())

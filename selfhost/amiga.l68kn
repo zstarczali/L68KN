@@ -1,0 +1,115 @@
+-- amiga.l68kn -- what compiler.l68kn needs from the machine it runs on
+
+byte chip[MAXCHIP]
+byte libfile[20000]     -- the runtime library, l68kn.lib
+long libsize
+string srcdir           -- the directory of the program, "" or ending with / or :
+
+byte outbuf[2048]
+long outn
+long outfile
+bool outfail
+
+function loadlib() -> bool
+    libsize = file_load("l68kn.lib", libfile, 20000)
+    if libsize < 100 then libsize = file_load("s:l68kn.lib", libfile, 20000) end
+    if libsize < 100 or libsize == 20000 then return false end
+    return libfile[0] == 'L' and libfile[3] == 'K'
+end
+
+-- the directory part of a path
+function dirof(string path) -> string
+    for i = len(path) - 1, 0, -1 do
+        if path[i] == '/' or path[i] == ':' then return sub(path, 0, i + 1) end
+    end
+    return ""
+end
+
+-- a name without its extension
+function stem(string path) -> string
+    for i = len(path) - 1, 1, -1 do
+        if path[i] == '.' then return sub(path, 0, i) end
+        if path[i] == '/' or path[i] == ':' then break end
+    end
+    return path
+end
+
+function plat_load(string name, long at_end) -> long
+    long n = file_size(srcdir .. name)
+    if n < 0 then return -1 end
+    if n > at_end then return -2 end
+    return file_load(srcdir .. name, addr(src) + at_end - n, n)
+end
+
+-- pictures and sounds are converted on the PC: l68knc --convert image ship.png
+-- makes ship.l68, which is loaded for ship.png
+function plat_asset(long kind, string name, long to) -> long
+    long n = file_size(srcdir .. stem(name) .. ".l68")
+    if n < 0 then
+        err("cannot read " .. stem(name) .. ".l68")
+        return 0
+    end
+    if to + n + 8 > MAXCHIP then
+        err("too much picture and sound data")
+        return 0
+    end
+    return file_load(srcdir .. stem(name) .. ".l68", addr(chip) + to, n)
+end
+
+function plat_asm(long from, long to)
+    err("asm needs the compiler on the PC")
+end
+
+function outflush()
+    if outn > 0 then
+        if not file_write(outfile, outbuf, outn) then outfail = true end
+    end
+    outn = 0
+end
+
+function plat_long(long v)
+    pokel(addr(outbuf) + outn, v)
+    outn += 4
+    if outn >= 2048 then outflush() end
+end
+
+function plat_code(long n)
+    outflush()
+    if not file_write(outfile, code, n) then outfail = true end
+end
+
+function plat_chip(long n)
+    outflush()
+    if not file_write(outfile, chip, n) then outfail = true end
+end
+
+-- compile a file; the library must be loaded
+function build(string path) -> bool
+    srcdir = dirof(path)
+    mem_copy(libfile, src, libsize)
+    mem_fill(chip, MAXCHIP, 0)
+    return compile(libsize, sub(path, len(srcdir), 127))
+end
+
+function saveprogram(string path) -> bool
+    outfail = false
+    outn = 0
+    outfile = file_open(path, true)
+    if outfile == 0 then return false end
+    writeprogram()
+    outflush()
+    file_close(outfile)
+    return not outfail
+end
+
+-- the name of file number n of the last compilation, 0 is the program itself
+function sourcename(long n) -> string
+    string s = ""
+    long p = fname[n]
+    if n == 0 then return s end
+    while src[p] ~= 10 and len(s) < 100 do
+        s = s .. chr(src[p])
+        p += 1
+    end
+    return s
+end

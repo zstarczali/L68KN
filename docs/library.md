@@ -1,0 +1,177 @@
+# The L68KN library
+
+Made by tools/docs.py from library.txt.
+
+## Program
+
+| Function | |
+|---|---|
+| `exit(code)` | End the program now. 0 means all is well. |
+| `args() -> string` | The command line behind the program's name. |
+| `aga() -> bool` | Is this an Amiga with the AGA chips (A1200, A4000)? |
+| `console()` | print and write go to the Shell window; no screen is opened. |
+| `run_program(name) -> long` | Run another L68KN program and come back: its exit code, -1 if it could not be loaded. |
+
+## Time
+
+| Function | |
+|---|---|
+| `frames() -> long` | Frames since the program started, 50 a second. |
+| `vsync()` | Wait for the next frame. |
+| `pause(n)` | Wait for n frames. |
+
+## Numbers
+
+| Function | |
+|---|---|
+| `abs(x)` | The value without its sign. Also for fixed. |
+| `min(a, b)` | The smaller one. Also for fixed. |
+| `max(a, b)` | The bigger one. Also for fixed. |
+| `clamp(x, low, high)` | x, but not under low and not over high. |
+| `sqrt(x) -> long` | The whole part of the square root. |
+| `sin(angle) -> fixed` | Sine; 256 is a full turn. |
+| `cos(angle) -> fixed` | Cosine; 256 is a full turn. |
+| `round(x) -> long` | A fixed number rounded to a whole one. |
+| `random(n) -> long` | A random number from 0 to n - 1. |
+| `seed(n)` | Start the random numbers at a known place. |
+
+## Texts
+
+| Function | |
+|---|---|
+| `len(x) -> long` | The length of a string, or the elements of an array. |
+| `str(x) -> string` | A value as text; .. does it by itself. |
+| `sub(text, first, count) -> string` | Part of a text. The first character is number 0. |
+| `find(text, what) -> long` | Where what begins in text, or NOT_FOUND. |
+| `val(text) -> long` | The number at the start of a text. |
+| `chr(code) -> string` | A text of one character. |
+| `asc(text, position) -> long` | The code of a character, 0 outside the text. |
+| `hex(n, digits) -> string` | n as hexadecimal digits. |
+| `upper(text) -> string` | In capital letters. |
+| `lower(text) -> string` | In small letters. |
+| `print(...)` | Values with a space between them, then a new line. |
+| `write(...)` | Values with nothing between or behind them. |
+| `write_mem(address, length)` | Print characters from memory. |
+| `at(row, column)` | Where the next text goes; both start at 0. |
+| `ink(colour)` | The colour of letters. |
+| `paper(colour)` | The colour behind letters; TRANSPARENT draws only the letters. |
+| `text_columns() -> long` | Characters in a line of the screen. |
+| `text_rows() -> long` | Text lines on the screen. |
+
+## Screen
+
+| Function | |
+|---|---|
+| `screen(width, height, planes) -> bool` | Open a screen: 320 or 640 wide, 100-256 high. OCS: up to 5 planes (6 is half-brite), 4 at 640. AGA: up to 8. false: this Amiga cannot do it. |
+| `screen_width() -> long` | The width in pixels. |
+| `screen_height() -> long` | The height in pixels. |
+| `color(number, $RRGGBB)` | Set a colour. OCS uses the upper 4 bits of each part. |
+| `get_color(number) -> long` | A colour set before. |
+| `rgb(red, green, blue) -> long` | A colour value from three parts, 0-255. |
+| `copper_color(line, number, $RRGGBB)` | From this screen line down the colour is another one. Call with rising lines. |
+| `copper_clear()` | Forget all copper_color calls. |
+| `double_buffer() -> bool` | From now on draw on a hidden second screen. |
+| `flip()` | Show what was drawn at the next frame and draw on the other screen. |
+| `scroll_lines(y, lines, n)` | Move part of the screen up by n lines, down if n is negative. |
+
+## Drawing
+
+| Function | |
+|---|---|
+| `cls(colour)` | Fill the screen; text starts at the top again. |
+| `plot(x, y, colour)` | A pixel. |
+| `point(x, y) -> long` | The colour of a pixel, 0 outside the screen. |
+| `line(x0, y0, x1, y1, colour)` | A line. |
+| `hline(x, y, length, colour)` | A horizontal line. |
+| `vline(x, y, length, colour)` | A vertical line. |
+| `rect(x, y, width, height, colour)` | The outline of a rectangle. |
+| `fill_rect(x, y, width, height, colour)` | A filled rectangle. |
+| `circle(x, y, radius, colour)` | The outline of a circle. |
+| `fill_circle(x, y, radius, colour)` | A filled circle. |
+
+## Pictures and sprites
+
+| Function | |
+|---|---|
+| `draw_image(picture, x, y)` | Draw an image asset; its transparent pixels stay free. |
+| `draw_image_part(picture, x, y, from_x, from_y, width, height)` | Draw a part of a picture. |
+| `image_width(picture) -> long` | The width in pixels. |
+| `image_height(picture) -> long` | The height in pixels. |
+| `image_palette(picture)` | Take over the colours of a picture. |
+| `sprite_set(n, asset, frame)` | Give hardware sprite 0-7 a picture. 0+1, 2+3, 4+5 and 6+7 share colours; 0 is the mouse pointer. |
+| `sprite_move(n, x, y)` | Place a sprite, in pixels of a 320 wide screen. |
+| `sprite_hide(n)` | Take a sprite away. |
+
+## Input
+
+| Function | |
+|---|---|
+| `inkey() -> long` | The next key typed or 0: a character code, or 256 + raw code for special keys. |
+| `wait_key() -> long` | Wait for a key. |
+| `key(raw) -> bool` | Is this key held down? Use the KEY_ names. |
+| `key_shift() -> bool` | Was Shift down with the last key from inkey? |
+| `key_ctrl() -> bool` | Was Ctrl down with it? |
+| `key_amiga() -> bool` | Was an Amiga key down with it? |
+| `joy(port) -> long` | The joystick, usually port 1: JOY_UP + JOY_DOWN + JOY_LEFT + JOY_RIGHT + JOY_FIRE. |
+| `mouse_show(on)` | Show or hide the pointer. |
+| `mouse_x() -> long` | The pointer's place. |
+| `mouse_y() -> long` | The pointer's place. |
+| `mouse_button(n) -> bool` | Is the button held: 0 left, 1 right? |
+| `mouse_clicks() -> long` | Left clicks since the last call. |
+
+## Sound
+
+| Function | |
+|---|---|
+| `play(channel, tune)` | Play notes in the background. c d e f g a b, + sharp, - flat, r rest, a number is the length in frames; o4 octave, > < up and down, l10 usual length, v64 volume. |
+| `play_loop(channel, tune)` | The same over and over. |
+| `playing(channel) -> bool` | Is a tune or beep going on? |
+| `beep(channel, note, length)` | A note for some frames; 57 is 440 Hz. |
+| `tone(channel, hertz, volume)` | A steady tone. |
+| `noise(channel, period, volume)` | Noise; period 124 is the brightest. |
+| `sample_play(channel, asset, volume)` | Play a sample once. |
+| `sample_loop(channel, asset, volume)` | Repeat a sample. |
+| `volume(channel, volume)` | Volume 0-64. |
+| `sound_off(channel)` | Silence a channel, 0-3. |
+| `sound_reset()` | Silence everything. |
+
+## Files
+
+| Function | |
+|---|---|
+| `file_load(name, where, most) -> long` | Load a file to an array or address: the bytes read, or -1. |
+| `file_save(name, from, length) -> bool` | Write a file. |
+| `file_size(name) -> long` | Its length, or -1 if there is none. |
+| `file_open(name, new) -> long` | Open to read (false) or to write a new file (true); 0: it failed. |
+| `file_read(file, where, most) -> long` | Read on: the bytes read. |
+| `file_write(file, from, length) -> bool` | Write on. |
+| `file_close(file)` | Close it. |
+| `file_delete(name) -> bool` | Delete a file. |
+| `file_rename(from, to) -> bool` | Rename a file. |
+| `make_dir(name) -> bool` | Make a directory. |
+| `dir_open(name) -> bool` | Start listing a directory, "" is the current one. |
+| `dir_next() -> string` | The next name, "" at the end. |
+| `dir_is_dir() -> bool` | Is the last name a directory? |
+| `dir_close()` | End the list. |
+
+## Memory
+
+| Function | |
+|---|---|
+| `alloc(bytes) -> long` | Memory full of zeros, or 0. It is given back at the end. |
+| `alloc_chip(bytes) -> long` | Memory the chips can reach. |
+| `free(address)` | Give it back earlier. |
+| `free_memory() -> long` | Free bytes. |
+| `addr(variable) -> long` | The address of a variable or array. |
+| `peek(address) -> long` | Read a byte. |
+| `peekw(address) -> long` | Read a word. |
+| `peekl(address) -> long` | Read a long. |
+| `poke(address, value)` | Write a byte. |
+| `pokew(address, value)` | Write a word. |
+| `pokel(address, value)` | Write a long. |
+| `mem_copy(from, to, length)` | Copy memory; the areas may overlap. |
+| `mem_fill(address, length, value)` | Fill memory with a byte. |
+
+## Constants
+
+`KEY_SPACE`, `KEY_RETURN`, `KEY_ESC`, `KEY_TAB`, `KEY_BACKSPACE`, `KEY_DEL`, `KEY_UP`, `KEY_DOWN`, `KEY_RIGHT`, `KEY_LEFT`, `KEY_F1`, `KEY_HELP`, `KEY_LSHIFT`, `KEY_RSHIFT`, `KEY_CTRL`, `KEY_LALT`, `KEY_RALT`, `KEY_LAMIGA`, `KEY_RAMIGA`, `KEY_1`, `KEY_2`, `KEY_3`, `KEY_4`, `KEY_Q`, `KEY_W`, `KEY_E`, `KEY_R`, `KEY_P`, `KEY_A`, `KEY_S`, `KEY_D`, `KEY_F`, `KEY_Z`, `KEY_X`, `KEY_C`, `KEY_M`, `JOY_UP`, `JOY_DOWN`, `JOY_LEFT`, `JOY_RIGHT`, `JOY_FIRE`, `TRANSPARENT`, `NOT_FOUND`

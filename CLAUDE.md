@@ -1,0 +1,21 @@
+# L68KN
+
+Lua-like language for the Amiga (OCS + AGA). Sister of ../LZ80N.
+
+- `selfhost/compiler.l68kn`: the only compiler core, written in L68KN. `compiler/build.rs` translates it to
+  Rust for the PC, so it may only use the subset build.rs knows. `amiga.l68kn` holds the platform hooks for
+  the Amiga, `compiler/src/compiler.rs` those for the PC.
+- `selfhost/ide.l68kn`, `l68knc.l68kn`: editor and Shell compiler. Table sizes: `limits.l68kn` (editor, must fit
+  an Amiga with 1 MB) and `limits-big.l68kn`.
+- `runtime/*.s`: the library, assembled by `compiler/src/asm.rs`. `export name,(signature)result`.
+  a4 = small data, a5 = frame, the rest is scratch; arguments are longs, the last at 4(sp).
+  `L68KN_RUNTIME=runtime` reads it from disk without a rebuild.
+- `compiler/src/emu.rs`: the test Amiga (system calls are emulated in Rust; not a real Kickstart).
+- `docs/library.txt` describes every library function: `tools/docs.py` makes the help, `library.md` and the
+  VS Code data from it, and fails if one is missing.
+
+Tests: `cd compiler && cargo test` (seconds). They include self-compilation with identical output and the editor.
+For real Kickstarts: `sh tools/build.sh`, then `sh tools/both.sh name seconds` boots `build/name.adf` as A500 and
+A1200 in WinUAE; the picture is `build/name.png`. WinUAE needs `gfx_api=directdraw` for window pictures.
+
+Every new feature gets an example in `examples/` (the test `examples` runs them all).

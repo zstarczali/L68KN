@@ -1,0 +1,15 @@
+-- sound.l68kn -- a tune on two channels and a sampled drum
+asset drum = sample("assets/drum.wav")
+
+print("Playing. A key ends the program.")
+play_loop(0, "o4 l10 c e g e  a >c< a g  f a >c< a  g b >d< b")
+play_loop(1, "o2 l40 c a f g")
+long next1 = frames()
+while inkey() == 0 and mouse_clicks() == 0 do
+    if frames() >= next1 then
+        sample_play(2, drum, 64)
+        next1 += 40
+    end
+end
+sound_reset()
+exit(0)

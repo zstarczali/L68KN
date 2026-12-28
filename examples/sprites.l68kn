@@ -1,0 +1,29 @@
+-- sprites.l68kn -- hardware sprites: the joystick or the cursor keys move the ship
+asset ship = sprite("assets/ship.png")
+
+screen(320, 256, 3)
+for i = 1, 120 do plot(random(320), random(256), 1 + random(7)) end
+at(0, 0)
+write("Joystick or cursor keys, Esc ends")
+
+long x = 152
+long y = 200
+long t = 0
+long j
+while not key(KEY_ESC) do
+    j = joy(1)
+    if ((j & JOY_LEFT) ~= 0 or key(KEY_LEFT)) and x > 0 then x -= 2 end
+    if ((j & JOY_RIGHT) ~= 0 or key(KEY_RIGHT)) and x < 304 then x += 2 end
+    if ((j & JOY_UP) ~= 0 or key(KEY_UP)) and y > 8 then y -= 2 end
+    if ((j & JOY_DOWN) ~= 0 or key(KEY_DOWN)) and y < 240 then y += 2 end
+    t += 1
+    vsync()
+    -- sprites 2, 4 and 6 have colours of their own
+    sprite_set(2, ship, t / 4 & 3)
+    sprite_move(2, x, y)
+    sprite_set(4, ship, t / 6 & 3)
+    sprite_move(4, 152 + round(cos(t) * 100), 100 + round(sin(t * 2) * 50))
+    sprite_set(6, ship, t / 6 & 3)
+    sprite_move(6, 152 + round(sin(t) * 100), 100 + round(cos(t * 2) * 50))
+end
+exit(0)

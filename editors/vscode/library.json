@@ -1,0 +1,509 @@
+{
+ "functions": {
+  "exit": [
+   "exit(code)",
+   "End the program now. 0 means all is well."
+  ],
+  "args": [
+   "args() -> string",
+   "The command line behind the program's name."
+  ],
+  "aga": [
+   "aga() -> bool",
+   "Is this an Amiga with the AGA chips (A1200, A4000)?"
+  ],
+  "console": [
+   "console()",
+   "print and write go to the Shell window; no screen is opened."
+  ],
+  "run_program": [
+   "run_program(name) -> long",
+   "Run another L68KN program and come back: its exit code, -1 if it could not be loaded."
+  ],
+  "frames": [
+   "frames() -> long",
+   "Frames since the program started, 50 a second."
+  ],
+  "vsync": [
+   "vsync()",
+   "Wait for the next frame."
+  ],
+  "pause": [
+   "pause(n)",
+   "Wait for n frames."
+  ],
+  "abs": [
+   "abs(x)",
+   "The value without its sign. Also for fixed."
+  ],
+  "min": [
+   "min(a, b)",
+   "The smaller one. Also for fixed."
+  ],
+  "max": [
+   "max(a, b)",
+   "The bigger one. Also for fixed."
+  ],
+  "clamp": [
+   "clamp(x, low, high)",
+   "x, but not under low and not over high."
+  ],
+  "sqrt": [
+   "sqrt(x) -> long",
+   "The whole part of the square root."
+  ],
+  "sin": [
+   "sin(angle) -> fixed",
+   "Sine; 256 is a full turn."
+  ],
+  "cos": [
+   "cos(angle) -> fixed",
+   "Cosine; 256 is a full turn."
+  ],
+  "round": [
+   "round(x) -> long",
+   "A fixed number rounded to a whole one."
+  ],
+  "random": [
+   "random(n) -> long",
+   "A random number from 0 to n - 1."
+  ],
+  "seed": [
+   "seed(n)",
+   "Start the random numbers at a known place."
+  ],
+  "len": [
+   "len(x) -> long",
+   "The length of a string, or the elements of an array."
+  ],
+  "str": [
+   "str(x) -> string",
+   "A value as text; .. does it by itself."
+  ],
+  "sub": [
+   "sub(text, first, count) -> string",
+   "Part of a text. The first character is number 0."
+  ],
+  "find": [
+   "find(text, what) -> long",
+   "Where what begins in text, or NOT_FOUND."
+  ],
+  "val": [
+   "val(text) -> long",
+   "The number at the start of a text."
+  ],
+  "chr": [
+   "chr(code) -> string",
+   "A text of one character."
+  ],
+  "asc": [
+   "asc(text, position) -> long",
+   "The code of a character, 0 outside the text."
+  ],
+  "hex": [
+   "hex(n, digits) -> string",
+   "n as hexadecimal digits."
+  ],
+  "upper": [
+   "upper(text) -> string",
+   "In capital letters."
+  ],
+  "lower": [
+   "lower(text) -> string",
+   "In small letters."
+  ],
+  "print": [
+   "print(...)",
+   "Values with a space between them, then a new line."
+  ],
+  "write": [
+   "write(...)",
+   "Values with nothing between or behind them."
+  ],
+  "write_mem": [
+   "write_mem(address, length)",
+   "Print characters from memory."
+  ],
+  "at": [
+   "at(row, column)",
+   "Where the next text goes; both start at 0."
+  ],
+  "ink": [
+   "ink(colour)",
+   "The colour of letters."
+  ],
+  "paper": [
+   "paper(colour)",
+   "The colour behind letters; TRANSPARENT draws only the letters."
+  ],
+  "text_columns": [
+   "text_columns() -> long",
+   "Characters in a line of the screen."
+  ],
+  "text_rows": [
+   "text_rows() -> long",
+   "Text lines on the screen."
+  ],
+  "screen": [
+   "screen(width, height, planes) -> bool",
+   "Open a screen: 320 or 640 wide, 100-256 high. OCS: up to 5 planes (6 is half-brite), 4 at 640. AGA: up to 8. false: this Amiga cannot do it."
+  ],
+  "screen_width": [
+   "screen_width() -> long",
+   "The width in pixels."
+  ],
+  "screen_height": [
+   "screen_height() -> long",
+   "The height in pixels."
+  ],
+  "color": [
+   "color(number, $RRGGBB)",
+   "Set a colour. OCS uses the upper 4 bits of each part."
+  ],
+  "get_color": [
+   "get_color(number) -> long",
+   "A colour set before."
+  ],
+  "rgb": [
+   "rgb(red, green, blue) -> long",
+   "A colour value from three parts, 0-255."
+  ],
+  "copper_color": [
+   "copper_color(line, number, $RRGGBB)",
+   "From this screen line down the colour is another one. Call with rising lines."
+  ],
+  "copper_clear": [
+   "copper_clear()",
+   "Forget all copper_color calls."
+  ],
+  "double_buffer": [
+   "double_buffer() -> bool",
+   "From now on draw on a hidden second screen."
+  ],
+  "flip": [
+   "flip()",
+   "Show what was drawn at the next frame and draw on the other screen."
+  ],
+  "scroll_lines": [
+   "scroll_lines(y, lines, n)",
+   "Move part of the screen up by n lines, down if n is negative."
+  ],
+  "cls": [
+   "cls(colour)",
+   "Fill the screen; text starts at the top again."
+  ],
+  "plot": [
+   "plot(x, y, colour)",
+   "A pixel."
+  ],
+  "point": [
+   "point(x, y) -> long",
+   "The colour of a pixel, 0 outside the screen."
+  ],
+  "line": [
+   "line(x0, y0, x1, y1, colour)",
+   "A line."
+  ],
+  "hline": [
+   "hline(x, y, length, colour)",
+   "A horizontal line."
+  ],
+  "vline": [
+   "vline(x, y, length, colour)",
+   "A vertical line."
+  ],
+  "rect": [
+   "rect(x, y, width, height, colour)",
+   "The outline of a rectangle."
+  ],
+  "fill_rect": [
+   "fill_rect(x, y, width, height, colour)",
+   "A filled rectangle."
+  ],
+  "circle": [
+   "circle(x, y, radius, colour)",
+   "The outline of a circle."
+  ],
+  "fill_circle": [
+   "fill_circle(x, y, radius, colour)",
+   "A filled circle."
+  ],
+  "draw_image": [
+   "draw_image(picture, x, y)",
+   "Draw an image asset; its transparent pixels stay free."
+  ],
+  "draw_image_part": [
+   "draw_image_part(picture, x, y, from_x, from_y, width, height)",
+   "Draw a part of a picture."
+  ],
+  "image_width": [
+   "image_width(picture) -> long",
+   "The width in pixels."
+  ],
+  "image_height": [
+   "image_height(picture) -> long",
+   "The height in pixels."
+  ],
+  "image_palette": [
+   "image_palette(picture)",
+   "Take over the colours of a picture."
+  ],
+  "sprite_set": [
+   "sprite_set(n, asset, frame)",
+   "Give hardware sprite 0-7 a picture. 0+1, 2+3, 4+5 and 6+7 share colours; 0 is the mouse pointer."
+  ],
+  "sprite_move": [
+   "sprite_move(n, x, y)",
+   "Place a sprite, in pixels of a 320 wide screen."
+  ],
+  "sprite_hide": [
+   "sprite_hide(n)",
+   "Take a sprite away."
+  ],
+  "inkey": [
+   "inkey() -> long",
+   "The next key typed or 0: a character code, or 256 + raw code for special keys."
+  ],
+  "wait_key": [
+   "wait_key() -> long",
+   "Wait for a key."
+  ],
+  "key": [
+   "key(raw) -> bool",
+   "Is this key held down? Use the KEY_ names."
+  ],
+  "key_shift": [
+   "key_shift() -> bool",
+   "Was Shift down with the last key from inkey?"
+  ],
+  "key_ctrl": [
+   "key_ctrl() -> bool",
+   "Was Ctrl down with it?"
+  ],
+  "key_amiga": [
+   "key_amiga() -> bool",
+   "Was an Amiga key down with it?"
+  ],
+  "joy": [
+   "joy(port) -> long",
+   "The joystick, usually port 1: JOY_UP + JOY_DOWN + JOY_LEFT + JOY_RIGHT + JOY_FIRE."
+  ],
+  "mouse_show": [
+   "mouse_show(on)",
+   "Show or hide the pointer."
+  ],
+  "mouse_x": [
+   "mouse_x() -> long",
+   "The pointer's place."
+  ],
+  "mouse_y": [
+   "mouse_y() -> long",
+   "The pointer's place."
+  ],
+  "mouse_button": [
+   "mouse_button(n) -> bool",
+   "Is the button held: 0 left, 1 right?"
+  ],
+  "mouse_clicks": [
+   "mouse_clicks() -> long",
+   "Left clicks since the last call."
+  ],
+  "play": [
+   "play(channel, tune)",
+   "Play notes in the background. c d e f g a b, + sharp, - flat, r rest, a number is the length in frames; o4 octave, > < up and down, l10 usual length, v64 volume."
+  ],
+  "play_loop": [
+   "play_loop(channel, tune)",
+   "The same over and over."
+  ],
+  "playing": [
+   "playing(channel) -> bool",
+   "Is a tune or beep going on?"
+  ],
+  "beep": [
+   "beep(channel, note, length)",
+   "A note for some frames; 57 is 440 Hz."
+  ],
+  "tone": [
+   "tone(channel, hertz, volume)",
+   "A steady tone."
+  ],
+  "noise": [
+   "noise(channel, period, volume)",
+   "Noise; period 124 is the brightest."
+  ],
+  "sample_play": [
+   "sample_play(channel, asset, volume)",
+   "Play a sample once."
+  ],
+  "sample_loop": [
+   "sample_loop(channel, asset, volume)",
+   "Repeat a sample."
+  ],
+  "volume": [
+   "volume(channel, volume)",
+   "Volume 0-64."
+  ],
+  "sound_off": [
+   "sound_off(channel)",
+   "Silence a channel, 0-3."
+  ],
+  "sound_reset": [
+   "sound_reset()",
+   "Silence everything."
+  ],
+  "file_load": [
+   "file_load(name, where, most) -> long",
+   "Load a file to an array or address: the bytes read, or -1."
+  ],
+  "file_save": [
+   "file_save(name, from, length) -> bool",
+   "Write a file."
+  ],
+  "file_size": [
+   "file_size(name) -> long",
+   "Its length, or -1 if there is none."
+  ],
+  "file_open": [
+   "file_open(name, new) -> long",
+   "Open to read (false) or to write a new file (true); 0: it failed."
+  ],
+  "file_read": [
+   "file_read(file, where, most) -> long",
+   "Read on: the bytes read."
+  ],
+  "file_write": [
+   "file_write(file, from, length) -> bool",
+   "Write on."
+  ],
+  "file_close": [
+   "file_close(file)",
+   "Close it."
+  ],
+  "file_delete": [
+   "file_delete(name) -> bool",
+   "Delete a file."
+  ],
+  "file_rename": [
+   "file_rename(from, to) -> bool",
+   "Rename a file."
+  ],
+  "make_dir": [
+   "make_dir(name) -> bool",
+   "Make a directory."
+  ],
+  "dir_open": [
+   "dir_open(name) -> bool",
+   "Start listing a directory, \"\" is the current one."
+  ],
+  "dir_next": [
+   "dir_next() -> string",
+   "The next name, \"\" at the end."
+  ],
+  "dir_is_dir": [
+   "dir_is_dir() -> bool",
+   "Is the last name a directory?"
+  ],
+  "dir_close": [
+   "dir_close()",
+   "End the list."
+  ],
+  "alloc": [
+   "alloc(bytes) -> long",
+   "Memory full of zeros, or 0. It is given back at the end."
+  ],
+  "alloc_chip": [
+   "alloc_chip(bytes) -> long",
+   "Memory the chips can reach."
+  ],
+  "free": [
+   "free(address)",
+   "Give it back earlier."
+  ],
+  "free_memory": [
+   "free_memory() -> long",
+   "Free bytes."
+  ],
+  "addr": [
+   "addr(variable) -> long",
+   "The address of a variable or array."
+  ],
+  "peek": [
+   "peek(address) -> long",
+   "Read a byte."
+  ],
+  "peekw": [
+   "peekw(address) -> long",
+   "Read a word."
+  ],
+  "peekl": [
+   "peekl(address) -> long",
+   "Read a long."
+  ],
+  "poke": [
+   "poke(address, value)",
+   "Write a byte."
+  ],
+  "pokew": [
+   "pokew(address, value)",
+   "Write a word."
+  ],
+  "pokel": [
+   "pokel(address, value)",
+   "Write a long."
+  ],
+  "mem_copy": [
+   "mem_copy(from, to, length)",
+   "Copy memory; the areas may overlap."
+  ],
+  "mem_fill": [
+   "mem_fill(address, length, value)",
+   "Fill memory with a byte."
+  ]
+ },
+ "constants": {
+  "KEY_SPACE": "$40",
+  "KEY_RETURN": "$44",
+  "KEY_ESC": "$45",
+  "KEY_TAB": "$42",
+  "KEY_BACKSPACE": "$41",
+  "KEY_DEL": "$46",
+  "KEY_UP": "$4c",
+  "KEY_DOWN": "$4d",
+  "KEY_RIGHT": "$4e",
+  "KEY_LEFT": "$4f",
+  "KEY_F1": "$50",
+  "KEY_HELP": "$5f",
+  "KEY_LSHIFT": "$60",
+  "KEY_RSHIFT": "$61",
+  "KEY_CTRL": "$63",
+  "KEY_LALT": "$64",
+  "KEY_RALT": "$65",
+  "KEY_LAMIGA": "$66",
+  "KEY_RAMIGA": "$67",
+  "KEY_1": "$01",
+  "KEY_2": "$02",
+  "KEY_3": "$03",
+  "KEY_4": "$04",
+  "KEY_Q": "$10",
+  "KEY_W": "$11",
+  "KEY_E": "$12",
+  "KEY_R": "$13",
+  "KEY_P": "$19",
+  "KEY_A": "$20",
+  "KEY_S": "$21",
+  "KEY_D": "$22",
+  "KEY_F": "$23",
+  "KEY_Z": "$31",
+  "KEY_X": "$32",
+  "KEY_C": "$33",
+  "KEY_M": "$37",
+  "JOY_UP": "1",
+  "JOY_DOWN": "2",
+  "JOY_LEFT": "4",
+  "JOY_RIGHT": "8",
+  "JOY_FIRE": "16",
+  "TRANSPARENT": "-1",
+  "NOT_FOUND": "-1"
+ }
+}

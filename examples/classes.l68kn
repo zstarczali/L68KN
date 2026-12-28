@@ -1,0 +1,51 @@
+-- classes.l68kn -- structs, classes, inheritance
+struct Point
+    long x
+    long y
+end
+
+class Shape
+    Point pos
+    long col
+
+    function place(long x, long y, long c)
+        self.pos.x = x
+        self.pos.y = y
+        self.col = c
+    end
+    function move(long dx, long dy)
+        self.pos.x += dx
+        self.pos.y += dy
+    end
+end
+
+class Box extends Shape
+    long size
+    function draw()
+        rect(self.pos.x, self.pos.y, self.size, self.size, self.col)
+    end
+end
+
+class Disc extends Shape
+    long radius
+    function draw()
+        fill_circle(self.pos.x, self.pos.y, self.radius, self.col)
+    end
+end
+
+Box boxes[8]
+Disc sun
+
+screen(320, 256, 4)
+sun.place(240, 60, 9)
+sun.radius = 25
+sun.draw()
+for i = 0, 7 do
+    boxes[i].place(20 + i * 20, 80 + i * 12, i + 2)
+    boxes[i].size = 60
+    boxes[i].draw()
+end
+sun.move(-40, 120)
+sun.draw()
+at(30, 2)
+write("The sun is at ", sun.pos.x, ",", sun.pos.y)

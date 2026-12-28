@@ -1,0 +1,43 @@
+-- files.l68kn -- a high score table that is kept on the disk
+const PLACES = 5
+struct Score
+    string name
+    long points
+end
+Score table[PLACES]
+const BYTES = 660           -- 5 * (128 + 4)
+
+function insert(string who, long points)
+    long i = PLACES - 1
+    if points <= table[i].points then return end
+    while i > 0 do
+        if table[i - 1].points >= points then break end
+        table[i].name = table[i - 1].name
+        table[i].points = table[i - 1].points
+        i -= 1
+    end
+    table[i].name = who
+    table[i].points = points
+end
+
+if file_load("scores.dat", table, BYTES) ~= BYTES then
+    print("No table yet, a new one is made.")
+    for i = 0, PLACES - 1 do
+        table[i].name = "nobody"
+        table[i].points = 0
+    end
+end
+insert("player " .. chr('A' + random(26)), 100 + random(900))
+for i = 0, PLACES - 1 do print(i + 1 .. ".", table[i].name, table[i].points) end
+if not file_save("scores.dat", table, BYTES) then print("The disk is write protected.") end
+
+print("Files here:")
+if dir_open("") then
+    string s = dir_next()
+    while s ~= "" do
+        if dir_is_dir() then write("[", s, "] ") else write(s, " ") end
+        s = dir_next()
+    end
+    dir_close()
+    print()
+end

@@ -1,0 +1,1599 @@
+; L68KN runtime: the display (OCS and AGA), the copper, the blitter, sprites.
+;
+; The operating system keeps running: the display is taken with LoadView(NULL)
+; and a copper list of our own, the blitter with OwnBlitter.
+
+	var rt_w,4			; screen size in pixels
+	var rt_h,4
+	var rt_depth,4			; bitplanes
+	var rt_rowb,4			; bytes in a row of a bitplane
+	var rt_psize,4			; bytes in a bitplane
+	var rt_cols,4
+	var rt_rows,4
+	var rt_planes,4			; the memory of the visible and the second buffer
+	var rt_planes2,4
+	var rt_draw,4			; the buffer drawn into
+	var rt_show,4			; the buffer shown
+	var rt_cop,4			; the copper list
+	var rt_copbpl,4			; its bitplane pointers
+	var rt_copspr,4			; its sprite pointers
+	var rt_copcol,4			; its colours
+	var rt_copuser,4		; where the program's part starts
+	var rt_copend,4			; and where it ends
+	var rt_copline,4
+	var rt_oldview,4
+	var rt_sprmem,4			; 9 * 1040 bytes: 8 sprites and an empty one
+	var rt_sprh,16			; the height of each sprite
+	var rt_pal,1024			; the palette, $00RRGGBB
+	var rt_im,48			; draw_image's rectangle
+	var rt_on,1			; the display is ours
+	var rt_palset,1
+
+SPRSIZE	equ 1040
+COPSIZE	equ 16384
+
+rt_need_screen:
+	tst.l rt_planes(a4)
+	bne.s .ok
+	movem.l d0/d6/d7/a0,-(sp)
+	move.l #320,-(sp)
+	move.l #256,-(sp)
+	pea 5.w
+	bsr screen
+	lea 12(sp),sp
+	movem.l (sp)+,d0/d6/d7/a0
+.ok:	rts
+
+	export screen,(lll)b		; width, height, bitplanes: false if this Amiga cannot show it
+screen:
+	move.l 12(sp),d0
+	move.l 8(sp),d1
+	move.l 4(sp),d2
+	cmp.l #320,d0
+	beq.s .lores
+	cmp.l #640,d0
+	bne .bad
+	moveq #4,d3
+	bra.s .dep
+.lores:	moveq #6,d3
+.dep:	tst.b rt_aga(a4)
+	beq.s .ocs
+	moveq #8,d3
+.ocs:	tst.l d2
+	ble .bad
+	cmp.l d3,d2
+	bgt .bad
+	cmp.l #100,d1
+	blt .bad
+	cmp.l #256,d1
+	bgt .bad
+	movem.l d0-d2,-(sp)
+	; new memory first, the old one is freed when it is no longer shown
+	lsr.l #3,d0
+	mulu d1,d0
+	move.l d0,d7
+	mulu d2,d0
+	add.l #16,d0
+	moveq #2,d1			; MEMF_CHIP
+	bsr rt_alloc
+	movem.l (sp)+,d3-d5
+	tst.l d0
+	beq .bad
+	move.l rt_planes(a4),-(sp)
+	move.l rt_planes2(a4),-(sp)
+	move.l rt_cop(a4),-(sp)
+	move.l d0,rt_planes(a4)
+	clr.l rt_planes2(a4)
+	addq.l #8,d0
+	move.l d0,rt_draw(a4)
+	move.l d0,rt_show(a4)
+	move.l d3,rt_w(a4)
+	move.l d4,rt_h(a4)
+	move.l d5,rt_depth(a4)
+	move.l d7,rt_psize(a4)
+	lsr.l #3,d3
+	move.l d3,rt_rowb(a4)
+	move.l d3,rt_cols(a4)
+	lsr.l #3,d4
+	move.l d4,rt_rows(a4)
+	clr.l rt_col(a4)
+	clr.l rt_row(a4)
+	tst.l rt_sprmem(a4)
+	bne.s .spr
+	move.l #9*SPRSIZE,d0
+	moveq #2,d1
+	bsr rt_alloc
+	move.l d0,rt_sprmem(a4)
+.spr:	tst.b rt_palset(a4)
+	bne.s .pal
+	bsr rt_defpal
+.pal:	move.l #COPSIZE,d0
+	moveq #2,d1
+	bsr rt_alloc
+	move.l d0,rt_cop(a4)
+	bsr rt_buildcop
+	tst.b rt_on(a4)
+	bne.s .on
+	bsr rt_display_on
+	bra.s .shown
+.on:	move.l rt_cop(a4),$dff080
+	bsr vsync
+	bsr vsync
+.shown:
+	move.l (sp)+,d0
+	bsr rt_free
+	move.l (sp)+,d0
+	bsr rt_free
+	move.l (sp)+,d0
+	bsr rt_free
+	moveq #1,d0
+	rts
+.bad:	moveq #0,d0
+	rts
+
+	export screen_width,()l
+screen_width:
+	move.l rt_w(a4),d0
+	rts
+	export screen_height,()l
+screen_height:
+	move.l rt_h(a4),d0
+	rts
+
+rt_defpal:
+	st rt_palset(a4)
+	lea rt_pal(a4),a0
+	lea rt_pal32(pc),a1
+	moveq #31,d0
+.a:	moveq #0,d1			; 12-bit -> 24-bit
+	move.w (a1)+,d1
+	bsr.s rt_rgb24
+	move.l d1,(a0)+
+	dbra d0,.a
+	moveq #32,d0
+.b:	move.w d0,d1			; the rest: RRRGGGBB
+	lsr.w #5,d1
+	mulu #36,d1
+	swap d1
+	move.w d0,d2
+	lsr.w #2,d2
+	and.w #7,d2
+	mulu #36,d2
+	lsl.w #8,d2
+	move.w d2,d1
+	move.w d0,d2
+	and.w #3,d2
+	mulu #85,d2
+	or.w d2,d1
+	move.l d1,(a0)+
+	addq.w #1,d0
+	cmp.w #256,d0
+	bne.s .b
+	rts
+; d1 = $0RGB -> $00RRGGBB
+rt_rgb24:
+	move.l d1,d2
+	and.w #15,d2
+	mulu #17,d2
+	move.w d1,d3
+	lsr.w #4,d3
+	and.w #15,d3
+	mulu #17,d3
+	lsl.w #8,d3
+	or.w d3,d2
+	lsr.w #8,d1
+	mulu #17,d1
+	swap d1
+	move.w d2,d1
+	rts
+rt_pal32:
+	dc.w $000,$fff,$e22,$2c2,$24e,$fe2,$2dd,$d2d,$888,$811,$171,$117,$f80,$fa9,$840,$bbb
+	dc.w $111,$222,$333,$444,$555,$666,$777,$999,$aaa,$ccc,$ddd,$8cf,$48c,$7f7,$fc8,$f4a
+
+; $00RRGGBB in d0 -> d1 = the high nibbles, d2 = the low nibbles ($0RGB); keeps the rest
+rt_split:
+	move.l d0,d1
+	lsr.l #8,d1
+	lsr.l #4,d1
+	and.w #$0f00,d1			; R high
+	move.w d0,d2
+	lsr.w #8,d2
+	and.w #$00f0,d2
+	or.w d2,d1
+	move.w d0,d2
+	lsr.w #4,d2
+	and.w #$000f,d2
+	or.w d2,d1
+	movem.l d1/d3,-(sp)
+	move.l d0,d2
+	lsr.l #8,d2
+	move.l d0,d3
+	swap d3
+	lsl.w #8,d3
+	and.w #$0f00,d3
+	and.w #$000f,d2
+	lsl.w #4,d2
+	or.w d3,d2
+	move.w d0,d3
+	and.w #$000f,d3
+	or.w d3,d2
+	movem.l (sp)+,d1/d3
+	rts
+
+; build the copper list in rt_cop for the current screen
+rt_buildcop:
+	move.l rt_cop(a4),a0
+	move.w #$01fc,(a0)+		; FMODE: 64-bit bitplane fetches on AGA
+	moveq #0,d0
+	tst.b rt_aga(a4)
+	beq.s .f
+	moveq #3,d0
+.f:	move.w d0,(a0)+
+	move.l #$008e2c81,(a0)+		; DIWSTRT
+	move.w #$0090,(a0)+		; DIWSTOP
+	move.l rt_h(a4),d0
+	add.w #$2c,d0
+	lsl.w #8,d0
+	move.b #$c1,d0
+	move.w d0,(a0)+
+	move.l #$00920038,d0
+	tst.b rt_aga(a4)
+	beq.s .ddfocs
+	; 64-bit fetches: the last one starts at DDFSTOP
+	move.l #$009400b8,d1
+	cmp.l #640,rt_w(a4)
+	bne.s .ddf
+	move.w #$00c8,d1
+	bra.s .ddf
+.ddfocs:
+	move.l #$009400d0,d1
+	cmp.l #640,rt_w(a4)
+	bne.s .ddf
+	move.w #$003c,d0
+	move.w #$00d4,d1
+.ddf:	move.l d0,(a0)+
+	move.l d1,(a0)+
+	move.w #$0100,(a0)+		; BPLCON0
+	move.l rt_depth(a4),d0
+	move.w #$0210,d1
+	cmp.w #8,d0
+	beq.s .d8
+	lsl.w #8,d0
+	lsl.w #4,d0
+	or.w #$0200,d0
+	move.w d0,d1
+.d8:	cmp.l #640,rt_w(a4)
+	bne.s .lo
+	or.w #$8000,d1
+.lo:	move.w d1,(a0)+
+	move.l #$01020000,(a0)+
+	move.l #$01040024,(a0)+		; sprites in front
+	move.l #$01060c00,(a0)+
+	move.l #$010c0011,(a0)+		; the sprites use colours 16-31
+	move.l #$01080000,(a0)+
+	move.l #$010a0000,(a0)+
+	move.l a0,rt_copspr(a4)
+	move.w #$0120,d0
+	moveq #15,d1
+.sp:	move.w d0,(a0)+
+	clr.w (a0)+
+	addq.w #2,d0
+	dbra d1,.sp
+	move.l a0,rt_copbpl(a4)
+	move.w #$00e0,d0
+	move.l rt_depth(a4),d1
+	add.w d1,d1
+	subq.w #1,d1
+.bp:	move.w d0,(a0)+
+	clr.w (a0)+
+	addq.w #2,d0
+	dbra d1,.bp
+	move.l a0,rt_copcol(a4)
+	tst.b rt_aga(a4)
+	bne.s .agac
+	bsr.s .bank
+	bra.s .cdone
+.agac:	move.w #$0c00,d3
+.ab:	move.w #$0106,(a0)+
+	move.w d3,(a0)+
+	bsr.s .bank
+	or.w #$0200,d3
+	move.w #$0106,(a0)+
+	move.w d3,(a0)+
+	bsr.s .bank
+	and.w #$fdff,d3
+	add.w #$2000,d3
+	cmp.w #$0c00,d3
+	bne.s .ab
+	move.l #$01060c00,(a0)+
+.cdone:	move.l a0,rt_copuser(a4)
+	move.l a0,rt_copend(a4)
+	clr.l rt_copline(a4)
+	moveq #-2,d0
+	move.l d0,(a0)			; $fffffffe
+	; the pointers
+	bsr rt_setbpl
+	moveq #7,d7
+.spp:	move.w d7,d0
+	bsr rt_sprptr
+	dbra d7,.spp
+	moveq #0,d7
+.col:	move.l d7,d0
+	bsr rt_colcop
+	addq.w #1,d7
+	cmp.w #256,d7
+	bne.s .col
+	rts
+.bank:	move.w #$0180,d0
+	moveq #31,d1
+.bl:	move.w d0,(a0)+
+	clr.w (a0)+
+	addq.w #2,d0
+	dbra d1,.bl
+	rts
+
+; write the shown buffer's address into the copper list
+rt_setbpl:
+	move.l rt_copbpl(a4),a0
+	move.l rt_show(a4),d0
+	move.l rt_depth(a4),d1
+	subq.w #1,d1
+.l:	swap d0
+	move.w d0,2(a0)
+	swap d0
+	move.w d0,6(a0)
+	addq.l #8,a0
+	add.l rt_psize(a4),d0
+	dbra d1,.l
+	rts
+
+; point the hardware at sprite d0 (the empty one if its height is 0)
+rt_sprptr:
+	move.l rt_copspr(a4),a0
+	move.w d0,d1
+	lsl.w #3,d1
+	add.w d1,a0
+	lea rt_sprh(a4),a1
+	add.w d0,a1
+	add.w d0,a1
+	tst.w (a1)
+	bne.s .on
+	moveq #8,d0
+.on:	mulu #SPRSIZE,d0
+	add.l rt_sprmem(a4),d0
+	move.w d0,6(a0)
+	swap d0
+	move.w d0,2(a0)
+	rts
+
+; copy colour d0 of the palette into the copper list
+rt_colcop:
+	move.l d0,d4
+	lea rt_pal(a4),a0
+	add.w d0,d0
+	add.w d0,d0
+	move.l 0(a0,d0.w),d0
+	bsr rt_split
+	move.l rt_copcol(a4),a0
+	tst.b rt_aga(a4)
+	bne.s .aga
+	cmp.w #32,d4
+	bcc.s .no
+	add.w d4,d4
+	add.w d4,d4
+	move.w d1,2(a0,d4.w)
+.no:	rts
+.aga:	move.w d4,d3
+	lsr.w #5,d3
+	mulu #264,d3			; a bank: 2 * (1 + 32) instructions
+	add.w d3,a0
+	and.w #31,d4
+	add.w d4,d4
+	add.w d4,d4
+	move.w d1,6(a0,d4.w)
+	add.w #132,a0
+	move.w d2,6(a0,d4.w)
+	rts
+
+	export color,(ll)v		; number, $RRGGBB
+color:	move.l 8(sp),d0
+	move.l 4(sp),d1
+	cmp.l #256,d0
+	bcc.s .no
+	movem.l d0/d1,-(sp)
+	tst.b rt_palset(a4)
+	bne.s .p
+	bsr rt_defpal
+.p:	movem.l (sp)+,d0/d1
+	lea rt_pal(a4),a0
+	move.w d0,d2
+	add.w d2,d2
+	add.w d2,d2
+	move.l d1,0(a0,d2.w)
+	tst.l rt_cop(a4)
+	bne rt_colcop
+.no:	rts
+
+	export get_color,(l)l
+get_color:
+	moveq #0,d0
+	move.b 7(sp),d0
+	add.w d0,d0
+	add.w d0,d0
+	lea rt_pal(a4),a0
+	move.l 0(a0,d0.w),d0
+	rts
+
+	export rgb,(lll)l		; red, green, blue: 0-255
+rgb:	moveq #0,d0
+	move.b 15(sp),d0
+	swap d0
+	move.b 11(sp),d0
+	lsl.w #8,d0
+	move.b 7(sp),d0
+	rts
+
+; ---- the program's part of the copper list ----
+
+	export copper_clear,()v
+copper_clear:
+	bsr rt_need_screen
+	move.l rt_copuser(a4),a0
+	moveq #-2,d0
+	move.l d0,(a0)
+	move.l a0,rt_copend(a4)
+	clr.l rt_copline(a4)
+	rts
+
+	export copper_color,(lll)v	; from this line down colour n is $RRGGBB; lines in rising order
+copper_color:
+	bsr rt_need_screen
+	move.l 12(sp),d5
+	move.l 8(sp),d6
+	move.l 4(sp),d0
+	bsr rt_split
+	move.l rt_copend(a4),a0
+	move.l rt_cop(a4),d3
+	add.l #COPSIZE-64,d3
+	cmp.l d3,a0
+	bcc .no
+	lea (a0),a1
+	add.w #$2c,d5
+	moveq #-2,d7
+	cmp.w #256,d5
+	bcs.s .top
+	cmp.l #256,rt_copline(a4)
+	bcc.s .top
+	move.l #$ffdffffe,(a1)+		; the end of line 255
+.top:	ext.l d5
+	move.l d5,rt_copline(a4)
+	lsl.w #8,d5
+	move.b #$07,d5
+	move.w d5,(a1)+
+	move.w #$fffe,(a1)+
+	move.w d6,d3
+	and.w #31,d3
+	add.w d3,d3
+	add.w #$180,d3
+	tst.b rt_aga(a4)
+	bne.s .aga
+	move.w d3,(a1)+
+	move.w d1,(a1)+
+	bra.s .end
+.aga:	move.w d6,d4
+	and.w #$e0,d4
+	lsl.w #8,d4
+	or.w #$0c00,d4
+	move.w #$0106,(a1)+
+	move.w d4,(a1)+
+	move.w d3,(a1)+
+	move.w d1,(a1)+
+	or.w #$0200,d4
+	move.w #$0106,(a1)+
+	move.w d4,(a1)+
+	move.w d3,(a1)+
+	move.w d2,(a1)+
+	move.l #$01060c00,(a1)+
+.end:	move.l d7,(a1)
+	move.l a1,rt_copend(a4)
+.no:	rts
+
+; ---- taking and giving back the display ----
+
+rt_display_on:
+	tst.b rt_on(a4)
+	bne.s .no
+	bsr rt_input_on
+	move.l rt_gfx(a4),a6
+	move.l 34(a6),rt_oldview(a4)	; gb_ActiView
+	sub.l a1,a1
+	jsr -222(a6)			; LoadView
+	jsr -270(a6)			; WaitTOF
+	jsr -270(a6)
+	jsr -456(a6)			; OwnBlitter
+	jsr -228(a6)			; WaitBlit
+	lea $dff000,a0
+	move.l rt_cop(a4),$80(a0)
+	move.w d0,$88(a0)
+	move.w #$83e0,$96(a0)		; bitplanes, copper, blitter, sprites
+	st rt_on(a4)
+.no:	rts
+
+rt_display_off:
+	tst.b rt_on(a4)
+	beq.s .no
+	clr.b rt_on(a4)
+	bsr rt_input_off
+	move.l rt_gfx(a4),a6
+	jsr -228(a6)
+	jsr -462(a6)			; DisownBlitter
+	move.w #0,$dff1fc
+	move.w #$0c00,$dff106
+	move.w #$0011,$dff10c
+	move.l rt_oldview(a4),a1
+	jsr -222(a6)
+	move.l 38(a6),$dff080		; gb_copinit
+	move.w d0,$dff088
+	jsr -270(a6)
+	jsr -270(a6)
+	move.l 4.w,a6
+	lea rt_intname(pc),a1
+	moveq #0,d0
+	jsr -552(a6)
+	tst.l d0
+	beq.s .no
+	move.l d0,-(sp)
+	move.l d0,a6
+	jsr -390(a6)			; RethinkDisplay
+	move.l (sp)+,a1
+	move.l 4.w,a6
+	jsr -414(a6)
+.no:	rts
+rt_intname:	dc.b "intuition.library",0
+	even
+
+rt_closescreen:
+	bra rt_display_off		; exit frees the memory
+
+	export double_buffer,()b	; draw into a hidden buffer from now on
+double_buffer:
+	bsr rt_need_screen
+	tst.l rt_planes2(a4)
+	bne.s .ok
+	move.l rt_psize(a4),d0		; at most 20480
+	mulu rt_depth+2(a4),d0
+	add.l #16,d0
+	moveq #2,d1
+	bsr rt_alloc
+	move.l d0,rt_planes2(a4)
+	beq.s .bad
+	addq.l #8,d0
+	move.l d0,rt_draw(a4)
+.ok:	moveq #1,d0
+	rts
+.bad:	moveq #0,d0
+	rts
+
+	export flip,()v			; show what was drawn, at the next frame
+flip:	bsr rt_need_screen
+	bsr rt_waitblit
+	move.l rt_draw(a4),d0
+	move.l rt_show(a4),rt_draw(a4)
+	move.l d0,rt_show(a4)
+	bsr rt_setbpl
+	bra vsync
+
+; ---- drawing ----
+
+rt_waitblit:
+	btst #6,$dff002
+.l:	btst #6,$dff002
+	bne.s .l
+	rts
+
+	export cls,(l)v			; fill the screen, the text starts at the top
+cls:	bsr rt_need_screen
+	move.l 4(sp),d4
+	clr.l rt_col(a4)
+	clr.l rt_row(a4)
+	moveq #0,d0
+	moveq #0,d1
+	move.l rt_w(a4),d2
+	move.l rt_h(a4),d3
+	bra.s rt_fill
+
+	export hline,(llll)v		; x, y, length, colour
+hline:	bsr rt_need_screen
+	move.l 16(sp),d0
+	move.l 12(sp),d1
+	move.l 8(sp),d2
+	moveq #1,d3
+	move.l 4(sp),d4
+	bra.s rt_fillc
+	export vline,(llll)v
+vline:	bsr rt_need_screen
+	move.l 16(sp),d0
+	move.l 12(sp),d1
+	moveq #1,d2
+	move.l 8(sp),d3
+	move.l 4(sp),d4
+	bra.s rt_fillc
+	export fill_rect,(lllll)v	; x, y, width, height, colour
+fill_rect:
+	bsr rt_need_screen
+	move.l 20(sp),d0
+	move.l 16(sp),d1
+	move.l 12(sp),d2
+	move.l 8(sp),d3
+	move.l 4(sp),d4
+; clip the rectangle d0, d1, d2 x d3 to the screen and fill it with colour d4
+rt_fillc:
+	tst.l d0
+	bpl.s .a
+	add.l d0,d2
+	moveq #0,d0
+.a:	tst.l d1
+	bpl.s .b
+	add.l d1,d3
+	moveq #0,d1
+.b:	move.l rt_w(a4),d5
+	sub.l d0,d5
+	cmp.l d5,d2
+	ble.s .c
+	move.l d5,d2
+.c:	move.l rt_h(a4),d5
+	sub.l d1,d5
+	cmp.l d5,d3
+	ble.s .d
+	move.l d5,d3
+.d:	tst.l d2
+	ble rt_fillx
+	tst.l d3
+	ble rt_fillx
+rt_fill:
+	move.l d0,d5
+	add.l d2,d5
+	subq.l #1,d5			; the last pixel
+	move.w d0,d6
+	and.w #15,d6
+	moveq #-1,d7
+	lsr.w d6,d7			; first word mask
+	swap d7
+	move.w d5,d6
+	and.w #15,d6
+	eor.w #15,d6
+	moveq #-1,d2
+	lsl.w d6,d2
+	move.w d2,d7			; d7 = both masks
+	lsr.w #4,d0
+	lsr.w #4,d5
+	sub.w d0,d5
+	addq.w #1,d5			; words
+	move.l rt_rowb(a4),d6
+	mulu d6,d1
+	add.w d0,d0
+	ext.l d0
+	add.l d0,d1
+	add.l rt_draw(a4),d1
+	sub.w d5,d6
+	sub.w d5,d6			; modulo
+	lsl.w #6,d3
+	or.w d5,d3			; BLTSIZE: a height of 1024 is 0 and never needed
+	lea $dff000,a6
+	move.l rt_depth(a4),d5
+	subq.w #1,d5
+	bsr rt_waitblit
+	move.w d6,$64(a6)		; BLTAMOD
+	move.w d6,$66(a6)		; BLTDMOD
+	move.w d6,$60(a6)		; BLTCMOD
+	move.w #0,$42(a6)
+	move.l d7,$44(a6)		; the masks
+.pl:	bsr rt_waitblit
+	move.w #$ffff,$74(a6)		; BLTADAT
+	move.w #$030a,d2		; C and not A
+	lsr.w #1,d4
+	bcc.s .z
+	move.w #$03fa,d2		; C or A
+.z:	move.w d2,$40(a6)
+	move.l d1,$48(a6)		; BLTCPT
+	move.l d1,$54(a6)		; BLTDPT
+	move.w d3,$58(a6)
+	add.l rt_psize(a4),d1
+	dbra d5,.pl
+rt_fillx:
+	rts
+
+	export rect,(lllll)v		; x, y, width, height, colour
+rect:	bsr rt_need_screen
+	move.l 20(sp),a0
+	move.l 16(sp),a1
+	move.l 12(sp),a2
+	move.l 8(sp),a3
+	move.l 4(sp),a6
+	move.l a1,d1
+	bsr.s .hor			; top
+	move.l a1,d1
+	add.l a3,d1
+	subq.l #1,d1
+	bsr.s .hor			; bottom
+	move.l a0,d0
+	bsr.s .ver			; left
+	move.l a0,d0
+	add.l a2,d0
+	subq.l #1,d0
+.ver:	move.l a1,d1
+	moveq #1,d2
+	move.l a3,d3
+	bra.s .go
+.hor:	move.l a0,d0
+	move.l a2,d2
+	moveq #1,d3
+.go:	move.l a6,d4
+	move.l a6,-(sp)
+	bsr rt_fillc
+	move.l (sp)+,a6
+	rts
+
+	export plot,(lll)v		; x, y, colour
+plot:	bsr rt_need_screen
+	move.l 12(sp),d0
+	move.l 8(sp),d1
+	move.l 4(sp),d2
+; changes d0-d2, d6, d7, a0, a1
+rt_plot:
+	cmp.l rt_w(a4),d0
+	bcc.s .no
+	cmp.l rt_h(a4),d1
+	bcc.s .no
+	mulu rt_rowb+2(a4),d1
+	move.l rt_draw(a4),a0
+	add.l d1,a0
+	move.w d0,d1
+	lsr.w #3,d1
+	add.w d1,a0
+	not.w d0			; the bit number, modulo 8
+	move.l rt_psize(a4),d7
+	move.w rt_depth+2(a4),d6
+	subq.w #1,d6
+	bsr rt_waitblit
+.l:	lsr.w #1,d2
+	bcs.s .set
+	bclr d0,(a0)
+	add.l d7,a0
+	dbra d6,.l
+	rts
+.set:	bset d0,(a0)
+	add.l d7,a0
+	dbra d6,.l
+.no:	rts
+
+	export point,(ll)l		; the colour of a pixel, 0 outside the screen
+point:	bsr rt_need_screen
+	move.l 8(sp),d0
+	move.l 4(sp),d1
+	moveq #0,d3
+	cmp.l rt_w(a4),d0
+	bcc.s .no
+	cmp.l rt_h(a4),d1
+	bcc.s .no
+	bsr rt_waitblit
+	mulu rt_rowb+2(a4),d1
+	move.l rt_draw(a4),a0
+	add.l d1,a0
+	move.w d0,d1
+	lsr.w #3,d1
+	add.w d1,a0
+	not.w d0
+	moveq #0,d2
+.l:	btst d0,(a0)
+	beq.s .z
+	bset d2,d3
+.z:	add.l rt_psize(a4),a0
+	addq.w #1,d2
+	cmp.w rt_depth+2(a4),d2
+	bne.s .l
+.no:	move.l d3,d0
+	rts
+
+	export line,(lllll)v		; x0, y0, x1, y1, colour
+line:	bsr rt_need_screen
+	move.l 20(sp),d0
+	move.l 16(sp),d1
+	move.l 12(sp),d2
+	move.l 8(sp),d3
+	move.l 4(sp),d4
+	move.l rt_w(a4),d5
+	move.l rt_h(a4),d6
+	cmp.l d5,d0
+	bcc rt_linesoft
+	cmp.l d5,d2
+	bcc rt_linesoft
+	cmp.l d6,d1
+	bcc rt_linesoft
+	cmp.l d6,d3
+	bcc rt_linesoft
+	; the blitter's line mode
+	move.l rt_rowb(a4),d7
+	move.w d1,d6
+	mulu d7,d6
+	move.w d0,d5
+	lsr.w #3,d5
+	and.w #$fffe,d5
+	ext.l d5
+	add.l d5,d6
+	add.l rt_draw(a4),d6
+	move.l d6,a1			; the first word
+	moveq #0,d5			; the octant and direction bits
+	sub.w d0,d2			; dx
+	bpl.s .xp
+	neg.w d2
+	moveq #1,d5
+.xp:	sub.w d1,d3			; dy
+	bpl.s .yp
+	neg.w d3
+	or.w #2,d5
+.yp:	cmp.w d3,d2
+	bcc.s .xmaj
+	exg d2,d3
+	or.w #4,d5
+.xmaj:	; d2 = the longer, d3 = the shorter side
+	lea rt_octant,a0
+	move.b 0(a0,d5.w),d5
+	and.w #15,d0
+	ror.w #4,d0
+	or.w #$0bca,d0
+	add.w d3,d3			; 2 * short
+	move.w d3,d1
+	sub.w d2,d1			; 2 * short - long
+	bpl.s .ns
+	or.w #$40,d5
+.ns:	add.w d1,d1			; 4 * short - 2 * long
+	add.w d3,d3			; 4 * short
+	move.w d3,d6
+	move.w d2,a0
+	add.w d2,d2
+	add.w d2,d2
+	sub.w d2,d6			; 4 * (short - long)
+	move.w a0,d2
+	addq.w #1,d2
+	lsl.w #6,d2
+	addq.w #2,d2			; BLTSIZE
+	lea $dff000,a6
+	bsr rt_waitblit
+	move.w d5,$42(a6)
+	move.w d0,$40(a6)
+	move.w d3,$62(a6)		; BLTBMOD
+	move.w d6,$64(a6)		; BLTAMOD
+	move.w d7,$60(a6)
+	move.w d7,$66(a6)
+	moveq #-1,d6
+	move.l d6,$44(a6)
+	move.l rt_depth(a4),d6
+	subq.w #1,d6
+.pl:	bsr rt_waitblit
+	move.w #$8000,$74(a6)
+	moveq #0,d3
+	lsr.w #1,d4
+	bcc.s .z
+	moveq #-1,d3
+.z:	move.w d3,$72(a6)		; BLTBDAT: all ones or all zeros
+	move.w d5,$42(a6)
+	move.w d1,$52(a6)		; BLTAPT, low word
+	move.l a1,$48(a6)
+	move.l a1,$54(a6)
+	move.w d2,$58(a6)
+	add.l rt_psize(a4),a1
+	dbra d6,.pl
+	rts
+; bit 0: left, bit 1: up, bit 2: steep -> BLTCON1
+rt_octant:
+	dc.b $11,$15,$19,$1d,$01,$09,$05,$0d
+	even
+; Bresenham with clipped pixels, for lines that leave the screen
+rt_linesoft:
+	move.l d4,a3			; colour
+	move.l d2,d4
+	sub.l d0,d4
+	move.l d3,d5
+	sub.l d1,d5
+	move.l d2,a1
+	move.l d3,a2
+	moveq #1,d2
+	tst.l d4
+	bpl.s .sx
+	neg.l d4
+	moveq #-1,d2
+.sx:	moveq #1,d3
+	tst.l d5
+	bpl.s .sy
+	neg.l d5
+	moveq #-1,d3
+.sy:	neg.l d5			; d4 = |dx|, d5 = -|dy|
+	move.l d4,d6
+	add.l d5,d6			; error
+.sl:	movem.l d0-d2/d6/d7/a0/a1,-(sp)
+	move.l a3,d2
+	bsr rt_plot
+	movem.l (sp)+,d0-d2/d6/d7/a0/a1
+	cmp.l a1,d0
+	bne.s .go
+	cmp.l a2,d1
+	beq.s .sdone
+.go:	move.l d6,d7
+	add.l d7,d7
+	cmp.l d5,d7
+	blt.s .nx
+	add.l d5,d6
+	add.l d2,d0
+.nx:	cmp.l d4,d7
+	bgt.s .sl
+	add.l d4,d6
+	add.l d3,d1
+	bra.s .sl
+.sdone:	rts
+
+	export circle,(llll)v		; x, y, radius, colour
+circle:	bsr rt_need_screen
+	move.l 16(sp),a2
+	move.l 12(sp),a3
+	move.l 8(sp),d3			; x
+	bmi.s .done
+	move.l 4(sp),a6
+	moveq #0,d4			; y
+	moveq #1,d5
+	sub.l d3,d5			; error
+.l:	bsr.s .pts
+	exg d3,d4
+	bsr.s .pts
+	exg d3,d4
+	addq.l #1,d4
+	tst.l d5
+	bpl.s .in
+	add.l d4,d5
+	add.l d4,d5
+	addq.l #1,d5
+	bra.s .nx
+.in:	subq.l #1,d3
+	move.l d4,d0
+	sub.l d3,d0
+	add.l d0,d0
+	addq.l #1,d0
+	add.l d0,d5
+.nx:	cmp.l d4,d3
+	bge.s .l
+.done:	rts
+.pts:	bsr.s .two
+	neg.l d4
+	bsr.s .two
+	neg.l d4
+	rts
+.two:	move.l a2,d0
+	add.l d3,d0
+	bsr.s .one
+	move.l a2,d0
+	sub.l d3,d0
+.one:	move.l a3,d1
+	add.l d4,d1
+	move.l a6,d2
+	bra rt_plot
+
+	export fill_circle,(llll)v
+fill_circle:
+	bsr rt_need_screen
+	move.l 16(sp),a2
+	move.l 12(sp),a3
+	move.l 8(sp),d5			; the half width at this distance
+	bmi.s .done
+	move.l d5,d6
+	mulu d6,d6			; r * r
+	add.l d5,d6			; a rounder circle: r * (r + 1)
+	moveq #0,d7			; the distance from the centre
+.l:	move.w d5,d0
+	mulu d0,d0
+	move.w d7,d1
+	mulu d1,d1
+	add.l d1,d0
+	cmp.l d6,d0
+	ble.s .ok
+	subq.l #1,d5
+	bpl.s .l
+	rts
+.ok:	move.l a3,d1
+	add.l d7,d1
+	bsr.s .row
+	tst.l d7
+	beq.s .mid
+	move.l a3,d1
+	sub.l d7,d1
+	bsr.s .row
+.mid:	addq.l #1,d7
+	cmp.l 8(sp),d7
+	ble.s .l
+.done:	rts
+.row:	move.l a2,d0
+	sub.l d5,d0
+	move.l d5,d2
+	add.l d2,d2
+	addq.l #1,d2
+	moveq #1,d3
+	move.l 8(sp),d4
+	movem.l d5-d7,-(sp)
+	bsr rt_fillc
+	movem.l (sp)+,d5-d7
+	rts
+
+; ---- text ----
+
+	export at,(ll)v			; row, column
+at:	move.l 8(sp),rt_row(a4)
+	move.l 4(sp),rt_col(a4)
+	rts
+	export ink,(l)v
+ink:	move.l 4(sp),rt_ink(a4)
+	rts
+	export paper,(l)v		; TRANSPARENT: only the letters are drawn
+	const TRANSPARENT,-1
+paper:	move.l 4(sp),rt_paper(a4)
+	rts
+	export text_columns,()l
+text_columns:
+	move.l rt_cols(a4),d0
+	rts
+	export text_rows,()l
+text_rows:
+	move.l rt_rows(a4),d0
+	rts
+
+; print the character d0 at the text position; keeps d7
+rt_putc:
+	cmp.b #10,d0
+	beq .nl
+	move.l rt_row(a4),d2
+	cmp.l rt_rows(a4),d2
+	bcs.s .rok
+	tst.l d2
+	bmi .out
+	move.l d0,-(sp)
+	bsr rt_scroll
+	move.l (sp)+,d0
+	move.l rt_row(a4),d2
+.rok:	move.l rt_col(a4),d1
+	cmp.l rt_cols(a4),d1
+	bcs.s .cok
+	tst.l d1
+	bmi .out
+	move.l d0,-(sp)
+	bsr .nl				; the line is full
+	move.l (sp)+,d0
+	bra.s rt_putc
+.cok:	addq.l #1,rt_col(a4)
+	sub.w #32,d0
+	cmp.w #95,d0
+	bls.s .gok
+	moveq #95,d0
+.gok:	lsl.w #3,d0
+	lea rt_font,a1
+	add.w d0,a1
+	lsl.w #3,d2
+	move.l rt_rowb(a4),d6
+	mulu d6,d2
+	move.l rt_draw(a4),a0
+	add.l d2,a0
+	add.l d1,a0
+	bsr rt_waitblit
+	move.l rt_ink(a4),d3
+	move.l rt_paper(a4),d4
+	bmi.s .transp
+	move.w rt_depth+2(a4),d5
+	subq.w #1,d5
+.pl:	lsr.w #1,d3
+	scs d0
+	lsr.w #1,d4
+	scs d1
+	move.l a0,a2
+	cmp.b d0,d1
+	beq.s .solid
+	tst.b d0
+	beq.s .inv
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	subq.l #8,a1
+.plnx:	add.l rt_psize(a4),a0
+	dbra d5,.pl
+.out:	rts
+.solid:
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	bra.s .plnx
+.inv:	moveq #7,d2
+.inl:	move.b (a1)+,d0
+	not.b d0
+	move.b d0,(a2)
+	add.w d6,a2
+	dbra d2,.inl
+	subq.l #8,a1
+	bra.s .plnx
+.transp:
+	move.w rt_depth+2(a4),d5
+	subq.w #1,d5
+.tpl:	move.l a0,a2
+	moveq #7,d2
+	lsr.w #1,d3
+	bcs.s .tset
+.tr:	move.b (a1)+,d0
+	not.b d0
+	and.b d0,(a2)
+	add.w d6,a2
+	dbra d2,.tr
+	bra.s .tnx
+.tset:	move.b (a1)+,d0
+	or.b d0,(a2)
+	add.w d6,a2
+	dbra d2,.tset
+.tnx:	subq.l #8,a1
+	add.l rt_psize(a4),a0
+	dbra d5,.tpl
+	rts
+.nl:	clr.l rt_col(a4)
+	move.l rt_row(a4),d1
+	addq.l #1,d1
+	move.l d1,rt_row(a4)
+	rts
+
+; move the screen up by a text line
+rt_scroll:
+	movem.l d6/d7,-(sp)
+	move.l rt_rows(a4),d0
+	subq.l #1,d0
+	move.l d0,rt_row(a4)
+	lea $dff000,a6
+	bsr rt_waitblit
+	move.l #$09f00000,$40(a6)	; D = A
+	moveq #-1,d0
+	move.l d0,$44(a6)
+	move.l #0,$64(a6)
+	move.l rt_h(a4),d0
+	subq.w #8,d0
+	lsl.w #6,d0
+	move.l rt_rowb(a4),d1
+	lsr.w #1,d1
+	or.w d1,d0
+	move.l rt_draw(a4),d1
+	move.l rt_rowb(a4),d2
+	lsl.l #3,d2
+	move.w rt_depth+2(a4),d3
+	subq.w #1,d3
+.l:	bsr rt_waitblit
+	move.l d1,$54(a6)
+	move.l d1,d4
+	add.l d2,d4
+	move.l d4,$50(a6)
+	move.w d0,$58(a6)
+	add.l rt_psize(a4),d1
+	dbra d3,.l
+	moveq #0,d0
+	move.l rt_h(a4),d1
+	subq.l #8,d1
+	move.l rt_w(a4),d2
+	moveq #8,d3
+	move.l rt_paper(a4),d4
+	bpl.s .p
+	moveq #0,d4
+.p:	bsr rt_fill
+	movem.l (sp)+,d6/d7
+	rts
+
+	export scroll_lines,(lll)v	; from line y, this many lines: move up by n (down if n < 0)
+scroll_lines:
+	bsr rt_need_screen
+	move.l 12(sp),d0
+	move.l 8(sp),d1
+	move.l 4(sp),d2
+	move.l rt_rowb(a4),d3
+	move.w #0,d4			; BLTCON1
+	mulu d3,d0
+	add.l rt_draw(a4),d0		; to
+	move.l d0,d5			; from
+	tst.l d2
+	beq .no
+	bmi .down
+	sub.l d2,d1
+	mulu d3,d2
+	add.l d2,d5
+	bra .go
+.down:	add.l d2,d1
+	neg.l d2
+	mulu d3,d2
+	move.w d1,d6
+	mulu d3,d6
+	subq.l #2,d6			; the last word
+	add.l d6,d5
+	add.l d6,d0
+	add.l d2,d0
+	moveq #2,d4
+.go:	tst.l d1
+	ble .no
+	lsl.w #6,d1
+	lsr.w #1,d3
+	or.w d3,d1
+	lea $dff000,a6
+	bsr rt_waitblit
+	move.w #$09f0,$40(a6)
+	move.w d4,$42(a6)
+	moveq #-1,d2
+	move.l d2,$44(a6)
+	move.l #0,$64(a6)
+	move.w rt_depth+2(a4),d2
+	subq.w #1,d2
+.l:	bsr rt_waitblit
+	move.l d5,$50(a6)
+	move.l d0,$54(a6)
+	move.w d1,$58(a6)
+	add.l rt_psize(a4),d5
+	add.l rt_psize(a4),d0
+	dbra d2,.l
+.no:	rts
+
+; ---- pictures ----
+; An image asset: width.w height.w planes.w rowbytes.w colours.w pad.w,
+; the palette as longs, the bitplanes, the mask.
+
+	export image_width,(p)l
+image_width:
+	move.l 4(sp),a0
+	moveq #0,d0
+	move.w (a0),d0
+	rts
+	export image_height,(p)l
+image_height:
+	move.l 4(sp),a0
+	moveq #0,d0
+	move.w 2(a0),d0
+	rts
+	export image_palette,(p)v	; take over the colours of a picture
+image_palette:
+	move.l 4(sp),a2
+	lea 12(a2),a3
+	moveq #0,d7
+.l:	cmp.w 8(a2),d7
+	bcc.s .no
+	move.l d7,-(sp)
+	move.l (a3)+,-(sp)
+	bsr color
+	addq.l #8,sp
+	addq.w #1,d7
+	bra.s .l
+.no:	rts
+
+IMX	equ 0
+IMY	equ 4
+IMSX	equ 8
+IMSY	equ 12
+IMW	equ 16
+IMH	equ 20
+
+	export draw_image,(pll)v	; picture, x, y
+draw_image:
+	bsr rt_need_screen
+	move.l 12(sp),a2
+	lea rt_im(a4),a3
+	move.l 8(sp),IMX(a3)
+	move.l 4(sp),IMY(a3)
+	clr.l IMSX(a3)
+	clr.l IMSY(a3)
+	moveq #0,d0
+	move.w (a2),d0
+	move.l d0,IMW(a3)
+	move.w 2(a2),d0
+	move.l d0,IMH(a3)
+	bra.s rt_image
+
+	export draw_image_part,(pllllll)v	; picture, x, y, from x, from y, width, height
+draw_image_part:
+	bsr rt_need_screen
+	lea rt_im(a4),a3
+	move.l 28(sp),a2
+	move.l 24(sp),IMX(a3)
+	move.l 20(sp),IMY(a3)
+	move.l 16(sp),IMSX(a3)
+	move.l 12(sp),IMSY(a3)
+	move.l 8(sp),IMW(a3)
+	move.l 4(sp),IMH(a3)
+; a2 = picture, a3 = the rectangle: clip to the picture, then to the screen
+rt_image:
+	moveq #0,d3
+	move.w (a2),d3			; the picture's width
+	move.l rt_w(a4),d4
+	bsr.s .clip
+	moveq #0,d3
+	move.w 2(a2),d3
+	move.l rt_h(a4),d4
+	addq.l #4,a3
+	bsr.s .clip
+	subq.l #4,a3
+	tst.l IMW(a3)
+	ble.s .no
+	tst.l IMH(a3)
+	ble.s .no
+	; does the last source word spill into one more screen word with unwanted pixels?
+	move.l IMSX(a3),d0
+	add.l IMW(a3),d0
+	cmp.w (a2),d0
+	beq.s .one			; the mask is clear behind the picture
+	move.w d0,d1
+	and.w #15,d1
+	beq.s .one			; ends on a word: no unwanted pixels
+	and.w #$fff0,d0			; where the last source word starts
+	move.l d0,d2
+	sub.l IMSX(a3),d2		; the width of the part before it
+	ble.s .one
+	move.l IMW(a3),d3
+	move.l d2,IMW(a3)
+	movem.l d2/d3,-(sp)
+	bsr.s .one
+	movem.l (sp)+,d2/d3
+	lea rt_im(a4),a3
+	add.l d2,IMX(a3)
+	add.l d2,IMSX(a3)
+	sub.l d2,d3
+	move.l d3,IMW(a3)
+	bra.s .one
+.no:	rts
+; clip one axis: 0(a3) = position, 8(a3) = source, 16(a3) = size,
+; d3 = the picture's size, d4 = the screen's
+.clip:	move.l (a3),d0
+	move.l 8(a3),d1
+	move.l 16(a3),d2
+	tst.l d1
+	bpl.s .c1
+	sub.l d1,d0
+	add.l d1,d2
+	moveq #0,d1
+.c1:	sub.l d1,d3
+	cmp.l d3,d2
+	ble.s .c2
+	move.l d3,d2
+.c2:	tst.l d0
+	bpl.s .c3
+	sub.l d0,d1
+	add.l d0,d2
+	moveq #0,d0
+.c3:	sub.l d0,d4
+	cmp.l d4,d2
+	ble.s .c4
+	move.l d4,d2
+.c4:	move.l d0,(a3)
+	move.l d1,8(a3)
+	move.l d2,16(a3)
+	rts
+; blit the rectangle: either it ends on a source word, or it is within one
+.one:	lea $dff000,a6
+	move.l IMSX(a3),d0
+	move.l d0,d1
+	add.l IMW(a3),d1
+	subq.l #1,d1
+	move.w d0,d2
+	and.w #15,d2
+	moveq #-1,d6
+	lsr.w d2,d6			; first word mask
+	move.w d1,d2
+	and.w #15,d2
+	eor.w #15,d2
+	moveq #-1,d5
+	lsl.w d2,d5			; last word mask
+	lsr.w #4,d0
+	lsr.w #4,d1
+	sub.w d0,d1
+	addq.w #1,d1			; source words
+	move.l IMX(a3),d3
+	move.l IMSX(a3),d2
+	and.l #15,d2
+	sub.l d2,d3			; where the first source word lands
+	move.w d3,d2
+	and.w #15,d2			; the shift
+	beq.s .nosh
+	cmp.w #1,d1
+	bne.s .wide
+	and.w d5,d6
+.wide:	moveq #0,d5
+	addq.w #1,d1
+.nosh:	asr.l #4,d3
+	add.l d3,d3			; byte offset in the row
+	swap d6
+	move.w d5,d6
+	ror.w #4,d2			; the shift for BLTCON0 / BLTCON1
+	; the source address
+	move.w 6(a2),d5
+	move.l IMSY(a3),d4
+	mulu d5,d4
+	add.w d0,d0
+	ext.l d0
+	add.l d0,d4
+	moveq #0,d0
+	move.w 8(a2),d0
+	lsl.l #2,d0
+	add.l d0,d4
+	add.l #12,d4
+	add.l a2,d4
+	move.l d4,a0			; the first bitplane
+	move.w 2(a2),d0
+	mulu d5,d0
+	move.l d0,a1			; bytes in a plane of the picture
+	move.w 4(a2),d7
+	move.l a0,a3
+	subq.w #1,d7
+.mk:	add.l d0,a3			; the mask is behind the bitplanes
+	dbra d7,.mk
+	add.w d1,d1
+	sub.w d1,d5			; source modulo
+	move.l rt_rowb(a4),d0
+	move.l rt_im+IMY(a4),d4
+	mulu d0,d4
+	add.l d3,d4
+	add.l rt_draw(a4),d4
+	sub.w d1,d0			; screen modulo
+	lsr.w #1,d1
+	move.l rt_im+IMH(a4),d3
+	lsl.w #6,d3
+	or.w d1,d3			; BLTSIZE
+	bsr rt_waitblit
+	move.l d6,$44(a6)
+	move.w d5,$64(a6)
+	move.w d5,$62(a6)
+	move.w d0,$60(a6)
+	move.w d0,$66(a6)
+	move.w rt_depth+2(a4),d5
+	subq.w #1,d5
+	moveq #0,d7
+.pl:	bsr rt_waitblit
+	move.w d2,d0
+	move.w d2,$42(a6)
+	cmp.w 4(a2),d7
+	bcc.s .none
+	or.w #$0fca,d0			; mask ? picture : screen
+	move.w d0,$40(a6)
+	move.l a0,$4c(a6)
+	add.l a1,a0
+	bra.s .go
+.none:	or.w #$0b0a,d0			; the picture has fewer planes: clear
+	move.w d0,$40(a6)
+.go:	move.l a3,$50(a6)
+	move.l d4,$48(a6)
+	move.l d4,$54(a6)
+	move.w d3,$58(a6)
+	add.l rt_psize(a4),d4
+	addq.w #1,d7
+	dbra d5,.pl
+	rts
+
+; ---- hardware sprites ----
+; A sprite asset: height.w frames.w, 3 colours as longs, then for every frame
+; height * 2 words.
+
+	export sprite_set,(lpl)v	; sprite 0-7, asset, frame
+sprite_set:
+	bsr rt_need_screen
+	move.l 12(sp),d5
+	and.l #7,d5
+	move.l 8(sp),a2
+	move.w d5,d0
+	mulu #SPRSIZE,d0
+	add.l rt_sprmem(a4),d0
+	move.l d0,a1
+	addq.l #4,a1
+	move.w (a2),d1
+	move.l 4(sp),d2
+	cmp.w 2(a2),d2
+	bcs.s .fok
+	moveq #0,d2
+.fok:	mulu d1,d2
+	lsl.l #2,d2
+	lea 16(a2),a0
+	add.l d2,a0
+	move.w d1,d2
+	bra.s .in
+.l:	move.l (a0)+,(a1)+
+.in:	dbra d2,.l
+	clr.l (a1)
+	lea rt_sprh(a4),a0
+	add.w d5,a0
+	add.w d5,a0
+	move.w (a0),d3
+	move.w d1,(a0)
+	tst.w d3
+	bne.s .same
+	; the first time: colours and pointer
+	move.w d5,d4
+	lsr.w #1,d4
+	lsl.w #2,d4
+	add.w #17,d4
+	lea 4(a2),a3
+	moveq #2,d6
+.c:	move.l d4,-(sp)
+	move.l (a3)+,-(sp)
+	bsr color
+	move.l (sp)+,d0
+	move.l (sp)+,d4
+	addq.l #1,d4
+	dbra d6,.c
+	move.w d5,d0
+	bra rt_sprptr
+.same:	rts
+
+	export sprite_move,(lll)v	; sprite, x, y in low resolution pixels
+sprite_move:
+	bsr rt_need_screen
+	move.l 12(sp),d0
+	and.w #7,d0
+	move.l 8(sp),d1
+	move.l 4(sp),d2
+; d0 = sprite, d1 = x, d2 = y
+rt_sprmove:
+	lea rt_sprh(a4),a0
+	add.w d0,a0
+	add.w d0,a0
+	move.w (a0),d3			; height
+	mulu #SPRSIZE,d0
+	add.l rt_sprmem(a4),d0
+	move.l d0,a0
+	add.w #$80,d1
+	add.w #$2c,d2
+	bpl.s .yok
+	moveq #0,d2
+.yok:	add.w d2,d3			; the last line + 1
+	moveq #0,d0
+	move.b d3,d0
+	lsl.w #8,d0			; SPRxCTL
+	btst #8,d2
+	beq.s .a
+	addq.w #4,d0
+.a:	btst #8,d3
+	beq.s .b
+	addq.w #2,d0
+.b:	btst #0,d1
+	beq.s .c
+	addq.w #1,d0
+.c:	lsl.w #8,d2
+	lsr.w #1,d1
+	move.b d1,d2			; SPRxPOS
+	swap d2
+	move.w d0,d2
+	move.l d2,(a0)
+	rts
+
+	export sprite_hide,(l)v
+sprite_hide:
+	bsr rt_need_screen
+	move.l 4(sp),d0
+	and.w #7,d0
+	lea rt_sprh(a4),a0
+	add.w d0,a0
+	add.w d0,a0
+	clr.w (a0)
+	bra rt_sprptr

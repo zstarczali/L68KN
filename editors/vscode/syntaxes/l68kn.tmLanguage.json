@@ -1,0 +1,17 @@
+{
+  "scopeName": "source.l68kn",
+  "patterns": [
+    { "name": "comment.line.double-dash.l68kn", "match": "--.*$" },
+    { "name": "string.quoted.double.l68kn", "begin": "\"", "end": "\"|$", "patterns": [{ "name": "constant.character.escape.l68kn", "match": "\\\\." }] },
+    { "name": "constant.character.l68kn", "match": "'(\\\\.|[^'\\\\])'" },
+    { "name": "constant.numeric.l68kn", "match": "(\\$[0-9a-fA-F]+|\\b0x[0-9a-fA-F]+|\\b\\d+(\\.\\d+)?)\\b" },
+    { "name": "constant.language.l68kn", "match": "\\b(true|false|NOT_FOUND|TRANSPARENT|(KEY|JOY)_\\w+)\\b" },
+    { "name": "storage.type.l68kn", "match": "\\b(bool|byte|sbyte|word|sword|long|fixed|string|const|asset|chipset)\\b" },
+    { "match": "\\b(function)\\s+(\\w+)", "captures": { "1": { "name": "keyword.control.l68kn" }, "2": { "name": "entity.name.function.l68kn" } } },
+    { "match": "\\b(class|struct|extends)\\s+(\\w+)", "captures": { "1": { "name": "keyword.control.l68kn" }, "2": { "name": "entity.name.type.l68kn" } } },
+    { "name": "keyword.control.l68kn", "match": "\\b(if|then|else|elseif|end|while|do|for|repeat|until|break|return|function|class|struct|extends|include|interrupt|frame|asm)\\b" },
+    { "name": "keyword.operator.word.l68kn", "match": "\\b(and|or|not)\\b" },
+    { "name": "variable.language.l68kn", "match": "\\bself\\b" },
+    { "name": "entity.name.function.l68kn", "match": "\\b\\w+(?=\\s*\\()" }
+  ]
+}

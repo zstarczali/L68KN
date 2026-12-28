@@ -1,0 +1,39 @@
+-- l68knc.l68kn -- the compiler as a Shell command on the Amiga:
+--   l68knc program.l68kn [output]
+include "limits-big.l68kn"
+include "compiler.l68kn"
+include "amiga.l68kn"
+
+console()
+string line1 = args()
+string source = line1
+string target = ""
+long gap = find(line1, " ")
+if gap ~= NOT_FOUND then
+    source = sub(line1, 0, gap)
+    target = sub(line1, gap + 1, 127)
+end
+if source == "" then
+    print("l68knc program.l68kn [output]")
+    exit(5)
+end
+if target == "" then target = stem(source) end
+if target == source then
+    print("the output would overwrite the source")
+    exit(10)
+end
+if not loadlib() then
+    print("l68kn.lib is missing (here or in s:)")
+    exit(20)
+end
+if not build(source) then
+    errorplace()
+    if errfile == 0 then write(source) else write(srcdir, sourcename(errfile)) end
+    print(":" .. errline .. ":" .. errcol .. ": error: " .. errmsg)
+    exit(10)
+end
+if not saveprogram(target) then
+    print("cannot write " .. target)
+    exit(20)
+end
+print(target .. ": " .. ncode .. " bytes of code")

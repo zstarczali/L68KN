@@ -1,0 +1,18 @@
+-- shapes.l68kn -- lines, circles and copper bars; a key ends it
+screen(320, 256, 4)
+for i = 0, 63 do
+    -- a colour for every second line, set by the copper
+    copper_color(i * 4, 0, rgb(0, i * 2, 40 + i * 2))
+end
+for i = 0, 31 do
+    line(160, 128, 160 + round(cos(i * 8) * 110), 128 + round(sin(i * 8) * 110), 1 + i % 15)
+end
+for r = 1, 6 do circle(160, 128, r * 18, 16 - r) end
+seed(7)
+for i = 1, 20 do
+    fill_circle(random(320), random(256), 4 + random(8), 1 + random(15))
+end
+at(0, 0)
+ink(1)
+paper(TRANSPARENT)
+print("Shapes")

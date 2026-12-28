@@ -1,0 +1,46 @@
+{
+  "name": "l68kn",
+  "displayName": "L68KN",
+  "description": "L68KN for the Commodore Amiga (OCS and AGA): highlighting, errors, help, build and run in WinUAE.",
+  "version": "0.1.0",
+  "publisher": "zsolt-tarczali",
+  "license": "MIT",
+  "engines": { "vscode": "^1.80.0" },
+  "categories": ["Programming Languages", "Snippets"],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [{ "id": "l68kn", "aliases": ["L68KN"], "extensions": [".l68kn"], "configuration": "./language-configuration.json" }],
+    "grammars": [{ "language": "l68kn", "scopeName": "source.l68kn", "path": "./syntaxes/l68kn.tmLanguage.json" }],
+    "snippets": [{ "language": "l68kn", "path": "./snippets/l68kn.json" }],
+    "commands": [
+      { "command": "l68kn.build", "title": "Build", "category": "L68KN", "icon": "$(tools)" },
+      { "command": "l68kn.runAGA", "title": "Run on an A1200 (AGA)", "category": "L68KN", "icon": "$(play)" },
+      { "command": "l68kn.runOCS", "title": "Run on an A500 (OCS)", "category": "L68KN", "icon": "$(play)" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "l68kn.runAGA", "when": "editorLangId == l68kn", "group": "navigation@1" },
+        { "command": "l68kn.build", "when": "editorLangId == l68kn", "group": "navigation@2" }
+      ],
+      "editor/context": [
+        { "command": "l68kn.build", "when": "editorLangId == l68kn", "group": "l68kn@1" },
+        { "command": "l68kn.runAGA", "when": "editorLangId == l68kn", "group": "l68kn@2" },
+        { "command": "l68kn.runOCS", "when": "editorLangId == l68kn", "group": "l68kn@3" }
+      ]
+    },
+    "keybindings": [
+      { "command": "l68kn.runAGA", "key": "f5", "when": "editorLangId == l68kn && !inDebugMode" },
+      { "command": "l68kn.runOCS", "key": "shift+f5", "when": "editorLangId == l68kn && !inDebugMode" }
+    ],
+    "configuration": {
+      "title": "L68KN",
+      "properties": {
+        "l68kn.compilerPath": { "type": "string", "default": "", "description": "Path of l68knc. Empty: compiler/target/release/l68knc or dist/l68knc in the workspace, then PATH." },
+        "l68kn.emulatorPath": { "type": "string", "default": "C:\\Program Files\\WinUAE\\winuae64.exe", "description": "Path of WinUAE." },
+        "l68kn.kickstartOCS": { "type": "string", "default": "", "description": "Kickstart 1.3 (or 1.2, 2.0) ROM file for the A500." },
+        "l68kn.kickstartAGA": { "type": "string", "default": "", "description": "Kickstart 3.x ROM file for the A1200." },
+        "l68kn.checkOnSave": { "type": "boolean", "default": true, "description": "Look for errors when a file is opened or saved." }
+      }
+    }
+  }
+}
