@@ -1,0 +1,64 @@
+-- drives.l68kn -- the drives of this Amiga and what is on them
+-- cursor up and down: another drive, Return: look into it, Esc: end
+const MOST = 12
+string drive[MOST]
+long n = 0
+long sel = 0
+long k
+
+dir_drives()                    -- dir_next returns drives now, not files
+while n < MOST do
+    string s = dir_next()
+    if s == "" then break end
+    drive[n] = s
+    n += 1
+end
+dir_close()
+
+function look(string name)
+    string s
+    long row = 5
+    fill_rect(96, 40, 224, 208, 0)
+    ink(2)
+    at(3, 12)
+    write("                            ")
+    at(3, 12)
+    if not dir_open(name) then
+        write("There is no disk in ", name)
+        return
+    end
+    write(name)
+    while row < 30 do
+        s = dir_next()
+        if s == "" then break end
+        if dir_is_dir() then ink(3) else ink(1) end
+        at(row, 12)
+        write(sub(s, 0, 27))
+        row += 1
+    end
+    dir_close()
+end
+
+if not screen(320, 256, 2) then exit(20) end
+color(0, 0x102040)
+color(1, 0xffffff)
+color(2, 0xffcc40)
+color(3, 0x60e080)
+paper(0)
+ink(2)
+at(1, 1)
+write("Here: ", sub(dir_path(""), 0, 32))
+while true do
+    for i = 0, n - 1 do
+        if i == sel then ink(2) else ink(1) end
+        at(5 + i, 1)
+        if i == sel then write("> ") else write("  ") end
+        write(sub(drive[i], 0, 8))
+    end
+    k = wait_key()
+    if k == 27 then break end
+    if k == 0x14c and sel > 0 then sel -= 1 end
+    if k == 0x14d and sel < n - 1 then sel += 1 end
+    if k == 13 and n > 0 then look(drive[sel]) end
+end
+exit(0)

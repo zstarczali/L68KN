@@ -14,7 +14,7 @@ WHAT IS IN THE PACKAGES
                         l68ide (editor), l68knc (compiler for the Shell),
                         l68kn.lib and l68kn.hlp. Keep them in one drawer,
                         or let install copy them to where you want them.
-  examples/             39 programs with their pictures and sounds
+  examples/             40 programs with their pictures and sounds
   docs/                 the manual (manual.pdf, language.md) and all library
                         functions (library.md)
   l68kn-@VERSION@.vsix      the VS Code extension: Extensions -> ... ->

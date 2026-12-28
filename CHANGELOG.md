@@ -8,7 +8,7 @@
 - Editor: the file window goes to the directories above the current one and to other drives; names are sorted, any
   number of them up to 400, a letter jumps to a name, and it remembers the directory
 - Editor: compiling shows its steps and their times in a window in the middle of the screen, errors too
-- `dir_drives`, `dir_path`
+- `dir_drives`, `dir_path`, with the example `drives.l68kn`
 
 ## 1.2.0
 

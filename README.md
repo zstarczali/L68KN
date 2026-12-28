@@ -29,7 +29,7 @@
 <p align="center">
   <a href="docs/language.md"><img alt="manual: English" src="https://img.shields.io/badge/manual-English-0a7bbb"></a>
   <a href="docs/library.md"><img alt="library: all functions" src="https://img.shields.io/badge/library-all%20functions-0a7bbb"></a>
-  <a href="examples/"><img alt="examples: 39 programs" src="https://img.shields.io/badge/examples-39%20programs-2ea44f"></a>
+  <a href="examples/"><img alt="examples: 40 programs" src="https://img.shields.io/badge/examples-40%20programs-2ea44f"></a>
 </p>
 
 A statically typed, Lua-like language that compiles to native 68000 machine code for the Commodore Amiga.
@@ -150,6 +150,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `life.l68kn` | Conway's Game of Life |
 | `files.l68kn` | a high score table that is kept on the disk |
 | `logfile.l68kn` | files read and written piece by piece |
+| `drives.l68kn` | the drives of the Amiga and what is on them: `dir_drives`, `dir_path` |
 | `asm.l68kn` | 68000 assembler blocks inside a program: a plasma-like colour wash |
 
 `NAME=shooter FRAMES=600 cargo test pictures -- --ignored` in `compiler/` renders an example's display to
