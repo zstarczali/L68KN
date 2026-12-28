@@ -971,9 +971,13 @@ copy_screen:
 
 rt_waitblit:
 	btst #6,$dff002
+	btst #6,$dff002
+	beq.s .no
+	move.w #$8400,$dff096		; we only wait: all of the memory's time for the blitter
 .l:	btst #6,$dff002
 	bne.s .l
-	rts
+	move.w #$0400,$dff096
+.no:	rts
 
 	export cls,(l)v			; fill the screen, the text starts at the top
 cls:	bsr rt_need_screen
@@ -988,7 +992,7 @@ cls:	bsr rt_need_screen
 	moveq #0,d1
 	move.l rt_w(a4),d2
 	move.l rt_h(a4),d3
-	bra.s rt_fill
+	bra rt_fill
 
 	export hline,(llll)v		; x, y, length, colour
 hline:	bsr rt_need_screen
@@ -1038,6 +1042,8 @@ rt_fillc:
 	ble rt_fillx
 	tst.l d3
 	ble rt_fillx
+	cmp.w #1,d3
+	beq rt_hrow
 rt_fill:
 	move.l d0,d5
 	add.l d2,d5
@@ -1076,12 +1082,16 @@ rt_fill:
 	move.w d6,$60(a6)		; BLTCMOD
 	move.w #0,$42(a6)
 	move.l d7,$44(a6)		; the masks
+	move.w #$030a,d6		; C and not A; C or A
+	addq.l #1,d7
+	bne.s .pl
+	move.w #$0100,d6		; whole words: the screen need not be read
 .pl:	bsr rt_waitblit
 	move.w #$ffff,$74(a6)		; BLTADAT
-	move.w #$030a,d2		; C and not A
+	move.w d6,d2
 	lsr.w #1,d4
 	bcc.s .z
-	move.w #$03fa,d2		; C or A
+	or.w #$00f0,d2
 .z:	move.w d2,$40(a6)
 	move.l d1,$48(a6)		; BLTCPT
 	move.l d1,$54(a6)		; BLTDPT
@@ -1089,6 +1099,100 @@ rt_fill:
 	add.l rt_psize(a4),d1
 	dbra d5,.pl
 rt_fillx:
+	rts
+; one row, d2 pixels from d0, d1 on: the processor is much faster than a blit for each
+; bitplane; keeps a0-a3
+rt_hrow:
+	movem.l a0/a1,-(sp)
+	bsr rt_waitblit
+	mulu rt_rowb+2(a4),d1
+	move.l rt_draw(a4),a0
+	add.l d1,a0
+	move.w d0,d1
+	add.w d2,d1
+	subq.w #1,d1			; the last pixel
+	move.w d0,d2
+	and.w #15,d2
+	moveq #-1,d6
+	lsr.w d2,d6			; first word mask
+	move.w d1,d2
+	and.w #15,d2
+	eor.w #15,d2
+	moveq #-1,d7
+	lsl.w d2,d7			; last word mask
+	lsr.w #4,d0
+	lsr.w #4,d1
+	sub.w d0,d1			; words - 1
+	add.w d0,d0
+	add.w d0,a0
+	move.l rt_psize(a4),a6
+	move.w rt_depth+2(a4),d3
+	subq.w #1,d3
+	tst.w d1
+	bne.s .more
+	and.w d7,d6
+	move.w d6,d7
+	not.w d7
+.pl1:	lsr.w #1,d4
+	bcc.s .c1
+	or.w d6,(a0)
+	add.l a6,a0
+	dbra d3,.pl1
+	bra.s .done
+.c1:	and.w d7,(a0)
+	add.l a6,a0
+	dbra d3,.pl1
+	bra.s .done
+.more:	subq.w #1,d1
+	bne.s .wide
+	swap d6				; two words: both masks at once
+	move.w d7,d6
+	move.l d6,d7
+	not.l d7
+.pl2:	lsr.w #1,d4
+	bcc.s .c2
+	or.l d6,(a0)
+	add.l a6,a0
+	dbra d3,.pl2
+	bra.s .done
+.c2:	and.l d7,(a0)
+	add.l a6,a0
+	dbra d3,.pl2
+	bra.s .done
+.wide:	move.w d1,d5			; whole words between them
+	lsr.w #1,d5
+.pl:	move.l a0,a1
+	add.l a6,a0
+	lsr.w #1,d4
+	bcc.s .clr
+	or.w d6,(a1)+
+	moveq #-1,d0
+	btst #0,d1
+	beq.s .e
+	move.w d0,(a1)+
+.e:	move.w d5,d2
+	bra.s .in
+.l:	move.l d0,(a1)+
+.in:	dbra d2,.l
+	or.w d7,(a1)
+	dbra d3,.pl
+	bra.s .done
+.clr:	not.w d6
+	and.w d6,(a1)+
+	not.w d6
+	moveq #0,d0
+	btst #0,d1
+	beq.s .e2
+	move.w d0,(a1)+
+.e2:	move.w d5,d2
+	bra.s .in2
+.l2:	move.l d0,(a1)+
+.in2:	dbra d2,.l2
+	move.w d7,d0
+	not.w d0
+	and.w d0,(a1)
+	dbra d3,.pl
+.done:	movem.l (sp)+,a0/a1
 	rts
 
 	export rect,(lllll)v		; x, y, width, height, colour
@@ -1642,6 +1746,285 @@ text_columns:
 text_rows:
 	move.l rt_rows(a4),d0
 	rts
+
+; print d7 characters from a0 at the text position. Those that fit into the line are
+; drawn together, one bitplane after the other.
+rt_text:
+	tst.l d7
+	ble .out
+	move.l rt_row(a4),d2
+	cmp.l rt_rows(a4),d2
+	bcc.s .one
+	move.l rt_col(a4),d1
+	bmi.s .one
+	move.l rt_cols(a4),d5
+	sub.l d1,d5			; room in this line
+	ble.s .one
+	cmp.l d7,d5
+	ble.s .fits
+	move.l d7,d5
+.fits:	move.l a0,a1
+	move.l d5,d3
+.find:	cmp.b #10,(a1)+
+	beq.s .found
+	subq.l #1,d3
+	bne.s .find
+.found:	sub.l d3,d5			; up to the end of the line
+	bne.s .run
+.one:	moveq #0,d0
+	move.b (a0)+,d0
+	subq.l #1,d7
+	move.l a0,-(sp)
+	bsr rt_putc
+	move.l (sp)+,a0
+	bra.s rt_text
+.run:	sub.l d5,d7
+	move.l d7,-(sp)
+	add.l d5,rt_col(a4)
+	lsl.w #3,d2
+	move.l rt_rowb(a4),d6
+	mulu d6,d2
+	move.l rt_draw(a4),a3
+	add.l d2,a3
+	add.l d1,a3
+	bsr rt_waitblit
+	lea rt_font,a6
+	move.l rt_ink(a4),d3
+	move.l rt_paper(a4),d4
+	move.w rt_depth+2(a4),d7
+	subq.w #1,d7
+	subq.w #1,d5
+; d5 = characters - 1, d7 = planes - 1, a3 = the first byte
+.pl:	move.w d5,d1
+	tst.l d4
+	bmi .transp
+	lsr.w #1,d3
+	bcc.s .ink0
+	lsr.w #1,d4
+	bcc .glyph
+	moveq #-1,d0
+	bra.s .solid
+.ink0:	lsr.w #1,d4
+	bcs .inv
+	moveq #0,d0
+; the same bits everywhere
+.solid:	cmp.w #5,d5
+	bcc.s .long
+.sc:	move.l a3,a2
+	addq.l #1,a3
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b d0,(a2)
+	dbra d1,.sc
+	add.w d5,a0
+	addq.l #1,a0
+	bra .plnx
+.long:	move.l a3,a2
+	move.w d6,d1
+	lsl.w #3,d1
+	lea 0(a3,d1.w),a1		; 8 rows down
+.sr:	move.w d5,d1
+	addq.w #1,d1
+	move.w a2,d2
+	lsr.w #1,d2
+	bcc.s .even
+	move.b d0,(a2)+
+	subq.w #1,d1
+.even:	move.w d1,d2
+	lsr.w #1,d2
+	subq.w #1,d2
+.sw:	move.w d0,(a2)+
+	dbra d2,.sw
+	lsr.w #1,d1
+	bcc.s .se
+	move.b d0,(a2)+
+.se:	add.w d6,a2
+	sub.w d5,a2
+	subq.l #1,a2
+	cmp.l a1,a2
+	bcs.s .sr
+	add.w d5,a3
+	addq.l #1,a3
+	add.w d5,a0
+	addq.l #1,a0
+	bra .plnx
+.glyph:
+	moveq #0,d0
+	move.b (a0)+,d0
+	sub.w #32,d0
+	cmp.w #95,d0
+	bls.s .gk
+	moveq #95,d0
+.gk:	lsl.w #3,d0
+	lea 0(a6,d0.w),a1
+	move.l a3,a2
+	addq.l #1,a3
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	add.w d6,a2
+	move.b (a1)+,(a2)
+	dbra d1,.glyph
+	bra .plnx
+.inv:
+	moveq #0,d0
+	move.b (a0)+,d0
+	sub.w #32,d0
+	cmp.w #95,d0
+	bls.s .ik
+	moveq #95,d0
+.ik:	lsl.w #3,d0
+	lea 0(a6,d0.w),a1
+	move.l a3,a2
+	addq.l #1,a3
+	move.b (a1)+,d0
+	not.b d0
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	move.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	move.b d0,(a2)
+	dbra d1,.inv
+	bra .plnx
+.transp:
+	lsr.w #1,d3
+	bcc.s .clear
+.set:
+	moveq #0,d0
+	move.b (a0)+,d0
+	sub.w #32,d0
+	cmp.w #95,d0
+	bls.s .sk
+	moveq #95,d0
+.sk:	lsl.w #3,d0
+	lea 0(a6,d0.w),a1
+	move.l a3,a2
+	addq.l #1,a3
+	move.b (a1)+,d0
+	or.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	or.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	or.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	or.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	or.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	or.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	or.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	or.b d0,(a2)
+	dbra d1,.set
+	bra.s .plnx
+.clear:
+	moveq #0,d0
+	move.b (a0)+,d0
+	sub.w #32,d0
+	cmp.w #95,d0
+	bls.s .ck
+	moveq #95,d0
+.ck:	lsl.w #3,d0
+	lea 0(a6,d0.w),a1
+	move.l a3,a2
+	addq.l #1,a3
+	move.b (a1)+,d0
+	not.b d0
+	and.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	and.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	and.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	and.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	and.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	and.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	and.b d0,(a2)
+	add.w d6,a2
+	move.b (a1)+,d0
+	not.b d0
+	and.b d0,(a2)
+	dbra d1,.clear
+.plnx:	sub.w d5,a0
+	subq.l #1,a0
+	sub.w d5,a3
+	subq.l #1,a3
+	add.l rt_psize(a4),a3
+	dbra d7,.pl
+	add.w d5,a0
+	addq.l #1,a0
+	move.l (sp)+,d7
+	bra rt_text
+.out:	rts
 
 ; print the character d0 at the text position; keeps d7
 rt_putc:

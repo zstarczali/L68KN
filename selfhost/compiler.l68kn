@@ -933,13 +933,14 @@ function mathcall(long op, long a, long b) -> bool
     long k = range(a) & range(b)
     if op == '*' then
         if nt[a] == TFIXED and nt[b] == TFIXED then return true end
+        if isconst(b) and nv[b] > -65536 and nv[b] < 65536 then return false end
         if isconst(b) and log2(nv[b]) >= 0 then return false end
         return k == 0 and not aga_only
     end
     if op == '/' or op == '%' then
         if op == '/' and nt[b] == TFIXED then return true end
         if not isconst(b) or nv[b] <= 0 then return true end
-        if (range(a) & 1) ~= 0 and log2(nv[b]) >= 0 then return false end
+        if log2(nv[b]) >= 0 and (op == '/' or (range(a) & 1) ~= 0) then return false end
         return k == 0
     end
     return false
@@ -1637,6 +1638,47 @@ function shift(long op, long c, long r)
     end
 end
 
+-- register r times a constant, without the 32-bit routine of the library
+function mulconst(long v, long r)
+    long s = r + 1
+    long k = 0
+    long m
+    bool minus = v < 0
+    if minus then v = -v end
+    if v == 0 then
+        w(0x7000 | (r << 9))
+        return
+    end
+    while (v & 1) == 0 do
+        v = v >> 1
+        k += 1
+    end
+    if v > 1 then
+        m = log2(v - 1)
+        if m < 0 then m = log2(v + 1) else m += 100 end
+        if m > 0 and m % 100 + k < 13 then
+            -- (2 ^ m + 1) or (2 ^ m - 1): a shift and an addition or subtraction
+            w(0x2000 | (s << 9) | r)
+            shift(T_SHL, m % 100, r)
+            if m >= 100 then w(0xD080 | (r << 9) | s) else w(0x9080 | (r << 9) | s) end
+        else
+            v = v << k
+            k = 0
+            w(0x2000 | (s << 9) | r)
+            w(0x4840 | s)
+            w(0xC0FC | (s << 9))        -- mulu: the upper half
+            w(v)
+            w(0xC0FC | (r << 9))
+            w(v)
+            w(0x4840 | s)
+            w(0x4240 | s)
+            w(0xD080 | (r << 9) | s)
+        end
+    end
+    shift(T_SHL, k, r)
+    if minus then w(0x4480 | r) end
+end
+
 function genbin(long n, long r)
     long op = nv[n]
     long a = na[n]
@@ -1688,6 +1730,13 @@ function genbin(long n, long r)
             shift(T_SHL, k, r)
             return
         end
+        if op == '*' and not aga_only and v > -65536 and v < 65536 and not (nt[a] == TFIXED and nt[b] == TFIXED) then
+            if (range(a) & range(b)) == 0 then
+                gen(a, r)
+                mulconst(v, r)
+                return
+            end
+        end
         if (op == '/' or op == '%') and not mathcall(op, a, b) then
             gen(a, r)
             if k >= 0 and (range(a) & 1) ~= 0 then
@@ -1697,6 +1746,14 @@ function genbin(long n, long r)
                     w(0x0280 | r)
                     l(v - 1)
                 end
+                return
+            end
+            if k >= 0 and op == '/' then
+                w(0x4A80 | r)           -- rounds towards 0
+                w(0x6A06)
+                w(0x0680 | r)
+                l(v - 1)
+                shift(T_SHR, k, r)
                 return
             end
             if (range(a) & range(b) & 2) ~= 0 then
@@ -1715,6 +1772,26 @@ function genbin(long n, long r)
         end
     end
     if mathcall(op, a, b) then
+        if isconst(b) and (op == '/' or op == '%') and nt[b] ~= TFIXED and v > 1 and v <= 32767 then
+            -- most results fit into 16 bits; if not, divs changes nothing and says so
+            gen(a, 0)
+            w(0x81FC)
+            w(v)
+            o = 10
+            if v > 127 then o = 14 end
+            w(0x6800 | o)               -- bvc
+            genconst(v, 1)
+            if op == '/' then
+                rt(R_DIV)
+                w(0x6002)
+            else
+                rt(R_MOD)
+                w(0x6004)
+                w(0x4840)
+            end
+            w(0x48C0)
+            return
+        end
         gentwo(a, b, 0)
         if op == '*' then
             k = R_MUL
