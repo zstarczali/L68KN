@@ -273,7 +273,7 @@ function drawstatus()
 end
 
 function drawmenubar()
-    bar(0, " File   Edit   Build   Help                               L68KN 0.1  F10: menu")
+    bar(0, " File   Edit   Build   Help                               L68KN 1.0  F10: menu")
 end
 
 -- the colours of the line in rowtext[0 .. n-1]
