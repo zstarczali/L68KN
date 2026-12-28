@@ -1292,56 +1292,95 @@ dir_path:
 	jsr -90(a6)
 	bra rt_dos_out
 
+	var rt_runseg,4
+	var rt_runon,1
+	var rt_rundbg,1
 	export program_stack,(l)v	; the next run_program: this memory is the program's stack
 program_stack:
 	move.l 4(sp),rt_give(a4)
 	rts
 
+	var rt_nextarg,132
+	export program_args,(s)v	; the next run_program: args() of the program
+program_args:
+	move.l 4(sp),a0
+	lea rt_nextarg(a4),a1
+	moveq #0,d0
+	move.b (a0)+,d0
+	move.b d0,(a1)+
+	bra.s .in
+.l:	move.b (a0)+,(a1)+
+.in:	dbra d0,.l
+	move.b #10,(a1)
+	rts
+
 	export run_program,(s)l		; run an L68KN program and come back: its exit code, -1: not loaded
 run_program:
-	bsr rt_dos_in
+	clr.b rt_rundbg(a4)
+rt_run:	bsr rt_dos_in
 	move.l 4(sp),a0
 	bsr rt_cstr
 	jsr -150(a6)			; LoadSeg
 	bsr rt_dos_out
-	tst.l d0
-	beq.s .bad
-	move.l d0,-(sp)
-	bsr rt_sndoff
-	move.b rt_on(a4),-(sp)
-	bsr rt_display_off
-	moveq #-6,d0			; no frame interrupt for this program
-	bsr rt_vbiset
-	move.l 2(sp),d0
+	move.l d0,rt_runseg(a4)
+	beq rt_runbad
+	bsr rt_runoff
+	move.l rt_runseg(a4),d0
 	lsl.l #2,d0
 	move.l d0,a3
 	movem.l a4/a5,-(sp)
 	move.l #'L68C',d6
 	move.l #'HILD',d7
+	moveq #0,d3
+	moveq #0,d4
 	move.l rt_give(a4),d5
 	beq.s .ownst
 	move.l #'STCK',d4
 .ownst:	clr.l rt_give(a4)
-	lea rt_nl(pc),a0
+	tst.b rt_rundbg(a4)
+	beq.s .nodbg
+	move.l #'DBUG',d3
+	lea rt_dbgblk(a4),a0
+	move.l a0,d2
+	lea rt_stopped,a1
+	move.l a1,(a0)			; DB_ENTRY
+	move.l a4,DB_A4(a0)
+	move.l sp,DB_SP(a0)
+	move.l a3,DB_SEG(a0)
 	moveq #1,d0
+	move.l d0,DB_MODE(a0)
+.nodbg:	lea rt_nextarg(a4),a0
+	moveq #1,d0
+	add.b (a0),d0
+	clr.b (a0)+
+	move.b #10,-1(a0,d0.w)
 	jsr 4(a3)
-	movem.l (sp)+,a4/a5
+rt_ran:	movem.l (sp)+,a4/a5
 	move.l d0,d5
-	moveq #0,d0
-	bsr rt_vbiset
-	tst.b (sp)+
-	beq.s .off
-	bsr rt_display_on
-.off:	bsr rt_dos_in
-	move.l (sp)+,d1
+	bsr.s rt_runback
+	bsr rt_dos_in
+	move.l rt_runseg(a4),d1
 	jsr -156(a6)			; UnLoadSeg
 	bsr rt_dos_out
 	move.l d5,d0
 	rts
-.bad:	moveq #-1,d0
+rt_runbad:
+	moveq #-1,d0
 	rts
-rt_nl:	dc.b 10
-	even
+; another program gets the machine
+rt_runoff:
+	bsr rt_sndoff
+	move.b rt_on(a4),rt_runon(a4)
+	bsr rt_display_off
+	moveq #-6,d0			; no frame interrupt for this program
+	bra.s rt_vbiset
+; and this one has it again; keeps d5
+rt_runback:
+	moveq #0,d0
+	bsr.s rt_vbiset
+	tst.b rt_runon(a4)
+	bne rt_display_on
+	rts
 ; add the server for the frame interrupt (d0 = 0) or take it away (-6)
 rt_vbiset:
 	move.l 4.w,a6
@@ -1350,6 +1389,96 @@ rt_vbiset:
 	add.w d0,a0
 	moveq #5,d0
 	jmp (a0)
+
+	export shell,(s)b		; a command for the Shell; our display is away until it has ended
+shell:
+	move.b rt_on(a4),-(sp)
+	tst.l rt_sysscr(a4)
+	bne.s .sys
+	bsr rt_display_off
+.sys:	move.l rt_dos(a4),a6
+	lea rt_nil(pc),a0
+	move.l a0,d1
+	move.l #1005,d2
+	jsr -30(a6)			; Open
+	move.l d0,d5
+	move.l 6(sp),a0
+	bsr rt_cstr
+	moveq #0,d2
+	move.l d5,d3
+	jsr -222(a6)			; Execute
+	move.l d0,d4
+	move.l d5,d1
+	beq.s .none
+	jsr -36(a6)
+.none:	tst.b (sp)+
+	beq.s .off
+	tst.l rt_sysscr(a4)
+	bne.s .off
+	bsr rt_display_on
+.off:	tst.l d4
+	sne d0
+	neg.b d0
+	and.l #1,d0
+	rts
+rt_nil:	dc.b "NIL:",0
+rt_tdname: dc.b "trackdisk.device",0
+	even
+
+	var rt_flport,36
+	var rt_flio,56
+	export floppy,(llpll)l		; drive, command of trackdisk.device, address (chip memory), length, place: < 0 an error, else io_Actual
+floppy:
+	movem.l 4(sp),d3-d7		; place, length, address, command, drive
+	bsr rt_dos_in			; the driver of Kickstart 1.x needs the blitter
+	move.l 4.w,a6
+	moveq #-1,d0
+	jsr -330(a6)			; AllocSignal
+	lea rt_flport(a4),a0
+	move.b #4,8(a0)
+	clr.b 14(a0)
+	move.b d0,15(a0)
+	move.l rt_task(a4),16(a0)
+	lea 20(a0),a1
+	move.l a1,8(a1)
+	addq.l #4,a1
+	clr.l (a1)
+	move.l a1,-4(a1)
+	lea rt_flio(a4),a1
+	move.b #5,8(a1)
+	move.l a0,14(a1)
+	move.w #56,18(a1)
+	move.l d7,d0
+	moveq #0,d1
+	lea rt_tdname(pc),a0
+	jsr -444(a6)			; OpenDevice
+	moveq #-1,d2
+	tst.l d0
+	bne.s .no
+	lea rt_flio(a4),a1
+	move.w d6,28(a1)
+	clr.b 30(a1)
+	clr.l 32(a1)
+	move.l d4,36(a1)
+	move.l d5,40(a1)
+	move.l d3,44(a1)
+	jsr -456(a6)			; DoIO
+	move.b rt_flio+31(a4),d0
+	beq.s .ok
+	ext.w d0
+	ext.l d0
+	bmi.s .bad
+	neg.l d0
+.bad:	move.l d0,d2
+	bra.s .close
+.ok:	move.l rt_flio+32(a4),d2
+.close:	lea rt_flio(a4),a1
+	jsr -450(a6)			; CloseDevice
+.no:	moveq #0,d0
+	move.b rt_flport+15(a4),d0
+	jsr -336(a6)			; FreeSignal
+	move.l d2,d0
+	bra rt_dos_out
 
 	export file_open,(sb)l		; name, true: write a new file; 0: it failed
 file_open:

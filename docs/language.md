@@ -19,12 +19,12 @@ Installer of AmigaOS.
 The icon `l68wb` starts the same editor on a screen of the system, as big as the Workbench: its menus are on the right
 mouse button, the Workbench and other programs go on beside it, Amiga M goes from screen to screen.
 
-In the Shell, `l68knc prog.l68kn` writes the program `prog`.
+In the Shell, `l68knc prog.l68kn` writes the program `prog`. It is not on the floppy but in the drawer `amiga` of the archive.
 
 The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.
 A click on the scroll bar at the right edge turns the page, its bright part can be pulled with the mouse; the help and the lists have one too.
 Ctrl F finds, Ctrl E replaces, F2 lists the functions of the text; type a letter there to jump to a name. Ctrl L formats the code: every line stands
-4 spaces in for each block it is in.
+4 spaces in for each block it is in. The debugger, the paint program and disks of your own are in chapter 18.
 
 **On a PC** `l68knc prog.l68kn` does the same, and `l68knc prog.l68kn --adf prog.adf` also makes a floppy image that
 starts the program.
@@ -680,7 +680,58 @@ for i = 1, 100000 do x += i & 7 end
 print("frames:", frames() - t)
 ```
 
-## 18. When something goes wrong
+## 18. Debugger, pictures, disks: the tools of the editor
+
+<!-- debugger debug breakpoint l68paint paint disk floppy shell debug_program debug_go debug_info program_args -->
+
+**The debugger.** Ctrl D compiles the program for the debugger and starts it; it stops at its first statement. The source
+is at the top, with a `>` at the statement that comes next, below it are the variables: first those of the function, then the
+global ones. The first line names the functions that called each other.
+
+| Key | |
+|---|---|
+| Space | one statement |
+| O | one statement, but a function that it calls runs to its end |
+| U | run until this function has ended |
+| R | run to the next place to stop |
+| C | run to the line of the cursor |
+| B, or a click at the left edge | the program stops here, or no longer |
+| P | the picture of the program, until a key is pressed |
+| Tab | to the variables and back; Return gives the marked one another value |
+| Esc | end the program |
+
+F9 in the editor marks a line to stop at too, up to 8 of them. **F10 stops a program that is running**, wherever it is. In
+`interrupt frame` nothing stops. A program for the debugger is about twice as slow and is thrown away afterwards: Ctrl R
+makes the real one. `l68knc -g prog.l68kn` writes the lines and the names of the functions into the program for other
+debuggers that know them, such as MonAm; the program does not get slower by that.
+
+**The main program.** With several files Ctrl K makes the text in front the main program: from then on Ctrl R, Ctrl B and
+Ctrl D take this one, whichever text is in front. Its name has a `*`. An error in an included file opens that file. When it is
+started without a name, the editor opens the texts of the last time again; it keeps this in `l68ide.prefs`.
+
+**Pictures and sounds.** F6 opens the file that the line at the cursor names. For a picture this is `l68paint`, a program
+for sprites and small pictures with up to 16 colours: a row of frames that can be seen moving. If there is no such
+file yet, it begins a new one, as wide and with as many colours as the `sprite` in the line says. It writes IFF files; a
+PNG is read, too, and saved as IFF. *Build, Paint program* sets another program instead, for example
+`Work:DPaint/DPaint`, *Sound program* one for sounds. In `l68wb` they run beside the editor. For an `include` F6
+opens the text.
+
+**A disk of your own.** F8 writes the program to a floppy that starts it, with pictures and sounds, since they are a part
+of the program. All that is in a drawer named `disk` beside the source goes onto it as well: files that the program
+reads itself, a text to read, or a `s/startup-sequence` of your own. Everything that was on the floppy is lost.
+F in this window writes a file for an emulator instead, `prog.adf`.
+
+A program can do some of this itself. `floppy` reads and writes whole tracks, `shell` gives AmigaDOS a command:
+
+```lua
+long buf = alloc_chip(512)
+if floppy(0, 14, 0, 0, 0) == 0 and floppy(0, 2, buf, 512, 0) >= 0 then
+    if peekl(buf) >> 8 == 0x444F53 then print("a disk of AmigaDOS") end
+end
+floppy(0, 9, 0, 0, 0)                   -- the motor off
+```
+
+## 19. When something goes wrong
 
 The compiler stops at the first error and says where it is; in the editor the cursor goes there.
 
@@ -704,7 +755,7 @@ If a program **crashes or shows rubbish**, look first for an index outside its a
 
 If **nothing is seen**, the colour may be 0 or black, or `flip()` is missing after `double_buffer()`.
 
-## 19. Limits, and what LZ80N does differently
+## 20. Limits, and what LZ80N does differently
 
 | | |
 |---|---|

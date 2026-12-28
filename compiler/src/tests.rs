@@ -587,6 +587,78 @@ file_save(\"done\", addr(bad), 4)
     }
 }
 
+/// One L68KN program debugs another one: steps, breakpoints, registers, the end.
+#[test]
+fn debugging() {
+    let child = "
+long total = 5
+screen(320, 100, 2)
+function more(long n)
+    long twice = n * 2
+    total += twice
+end
+for i = 1, 3 do
+    more(i)
+end
+interrupt frame
+    total += 0
+end
+file_save(\"end\", \"x\", 1)
+exit(7)";
+    let dir = Path::new("test.l68kn");
+    let exe = crate::compiler::compile_for(dir, Some(child), 2).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    // the lines are in the file for other debuggers too
+    let at = exe.windows(4).position(|w| w == b"LINE").unwrap();
+    let l = |i: usize| u32::from_be_bytes(exe[at + i * 4..][..4].try_into().unwrap());
+    assert_eq!((l(1), &exe[at + 8..at + 20], (l(5), l(7), l(9), l(11))), (3, &b"test.l68kn\0\0"[..], (5, 6, 12, 2)));
+    let line = |n: u32| (5..).step_by(2).find(|i| l(*i) == n).map(|i| l(i + 1)).unwrap();
+    let parent = format!("
+console()
+long r
+long code
+long d = debug_info()
+function show(string s)
+    print(s, r, peekl(d + 20) - code - 6)
+end
+screen(640, 200, 1)
+pokel(d + 36, 0)
+r = debug_program(\"child\")
+code = peekl(d + 80) + 4
+show(\"start\")
+r = debug_go(1)
+show(\"step\")
+pokel(d + 36, 1)
+pokel(d + 40, code + {} + 6)
+r = debug_go(0)
+show(\"stop\")
+r = debug_go(1)
+show(\"in add\")
+r = debug_go(3)
+show(\"out\")
+r = debug_go(2)
+show(\"over\")
+pokel(d + 36, 0)
+r = debug_go(5)
+show(\"picture\")
+r = debug_go({{}})
+print(\"end\", r)
+exit(0)", line(9));
+    for (how, end) in [(0, "end 7\n"), (4, "end 0\n")] {
+        let mut a = Amiga::new(false);
+        a.files.insert("child".into(), exe.clone());
+        a.start(&build(&parent.replace("{}", &how.to_string())), "\n");
+        a.run(150);
+        a.keys("a");
+        assert_eq!(a.run(400), Some(0), "{}", a.output);
+        let n = |k: u32| line(k);
+        assert_eq!(a.output, format!(
+            "start -2 {}\nstep -2 {}\nstop -2 {}\nin add -2 {}\nout -2 {}\nover -2 {}\npicture -2 {5}\n{end}",
+            n(2), n(3), n(9), n(5), n(9), n(9)));
+        assert_eq!(a.files.contains_key("end"), how == 0);
+        assert_eq!(a.allocated.len(), a.start_hunks);
+    }
+}
+
 /// A small module made here: notes, volume, a loop, speed and the end.
 #[test]
 fn modules() {
@@ -949,8 +1021,16 @@ fn selfhost_errors() {
 }
 
 fn ide(aga: bool, files: &[(&str, &str)], arg: &str) -> Amiga {
+    ide_on(aga, None, files, arg)
+}
+/// l68wb on a screen of the system if there is a size for the Workbench
+fn ide_on(aga: bool, workbench: Option<(u16, u16, u32)>, files: &[(&str, &str)], arg: &str) -> Amiga {
     let exe = compile(Path::new("../selfhost/ide.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
     let mut a = Amiga::new(aga);
+    if workbench.is_some() {
+        a.name = "DH0:L68KN/l68wb".into();
+        a.workbench = workbench;
+    }
     a.files.insert("l68kn.lib".into(), library().bytes.clone());
     a.files.insert("l68kn.hlp".into(), file("docs/l68kn.hlp"));
     for (n, d) in files {
@@ -1004,6 +1084,315 @@ fn ide_edits_builds_and_runs() {
     settle(&mut a);
     assert_eq!(a.run(200), Some(0));
     assert_eq!(a.allocated.len(), a.start_hunks, "memory was not given back");
+}
+
+/// The debugger: a place to stop, steps, variables, a new value, the end.
+#[test]
+fn ide_debugs() {
+    let main = "include \"part.l68kn\"\nstruct place\n    word x\n    byte y[2]\nend\nlong n = 5\nstring s = \"abc\"\nplace q\nbyte big[300]\nlong list[] = {4, 5, 6}\nfixed f = -1.5\nscreen(320, 256, 2)\nq.x = 77\nbig[2] = 9\nn = twice(n)\nwhile not key(KEY_ESC) do vsync() end\nfile_save(\"n\", str(n), 9)\n";
+    let part = "function twice(long v) -> long\n    long w = v\n    for i = 1, 2 do\n        w += v\n    end\n    return w\nend\n";
+    for workbench in [None, Some((640, 256, 2))] {
+        let w = workbench.is_some();
+        let mut a = ide_on(false, workbench, &[("d.l68kn", main), ("part.l68kn", part)], "d.l68kn");
+        a.keys("C-o down down ret");
+        settle(&mut a);
+        a.keys("down down down F9 up up ret bs F4 C-d");
+        settle(&mut a);
+        a.run(100);
+        a.save_png(&format!("target/ide-debug-start-{w}.png"));
+        a.text("  ");
+        settle(&mut a);
+        a.text("r");
+        settle(&mut a);
+        a.run(50);
+        a.save_png(&format!("target/ide-debug-{w}.png"));
+        a.keys("tab ret");
+        a.text("100\n");
+        a.keys("tab");
+        settle(&mut a);
+        a.save_png(&format!("target/ide-debug-change-{w}.png"));
+        a.text("u");
+        settle(&mut a);
+        a.run(50);
+        a.text("o");
+        settle(&mut a);
+        a.run(50);
+        a.save_png(&format!("target/ide-debug-out-{w}.png"));
+        a.text("r");
+        settle(&mut a);
+        // the program waits in a loop: F10 stops it there
+        a.keys("F10");
+        settle(&mut a);
+        a.run(50);
+        a.save_png(&format!("target/ide-debug-f10-{w}.png"));
+        a.text("r");
+        settle(&mut a);
+        a.keys("esc");
+        settle(&mut a);
+        // i became 100, so the loop ended after 5 + 5
+        assert_eq!(&a.files["n"][..3], b"\x0210");
+        a.keys("a");
+        settle(&mut a);
+        a.run(100);
+        a.save_png(&format!("target/ide-debug-end-{w}.png"));
+        assert!(!a.files.contains_key("d.debug"));
+        a.keys("C-q");
+        settle(&mut a);
+        assert_eq!(a.run(200), Some(0));
+        assert_eq!(a.allocated.len(), a.start_hunks);
+        assert_eq!(a.bus.wild, None);
+    }
+}
+
+/// A file on a floppy image, found as the system does it.
+fn on_disk(d: &[u8], path: &str) -> Option<Vec<u8>> {
+    let l = |b: usize, at: usize| u32::from_be_bytes(d[b * 512 + at..][..4].try_into().unwrap()) as usize;
+    let sum = |b: usize| (0..128).fold(0u32, |s, i| s.wrapping_add(l(b, i * 4) as u32));
+    let free = |b: usize| l(881, 4 + (b - 2) / 32 * 4) >> ((b - 2) % 32) & 1 == 1;
+    assert_eq!((sum(880), sum(881), l(880, 316)), (0, 0, 881));
+    let mut b = 880;
+    for p in path.split('/') {
+        let h = p.bytes().fold(p.len(), |h, c| (h * 13 + c.to_ascii_uppercase() as usize) & 0x7ff) % 72;
+        let dir = b;
+        b = l(b, 24 + h * 4);
+        while b != 0 {
+            assert!((sum(b), l(b, 4), l(b, 500)) == (0, b, dir) && !free(b), "header of {p}");
+            if d[b * 512 + 433..][..d[b * 512 + 432] as usize].eq_ignore_ascii_case(p.as_bytes()) {
+                break;
+            }
+            b = l(b, 496);
+        }
+        if b == 0 {
+            return None;
+        }
+    }
+    let (head, mut data, mut table, mut n) = (b, vec![], b, 0);
+    b = l(head, 16);
+    while b != 0 {
+        if n == 72 {
+            table = l(table, 504);
+            assert!(sum(table) == 0 && l(table, 0) == 16 && l(table, 500) == head && !free(table));
+            n = 0;
+        }
+        assert_eq!(l(table, 308 - n * 4), b);
+        n += 1;
+        assert!(sum(b) == 0 && l(b, 4) == head && !free(b));
+        data.extend_from_slice(&d[b * 512 + 24..][..l(b, 12)]);
+        b = l(b, 16);
+    }
+    assert_eq!((data.len(), l(table, 8), l(table, 504)), (l(head, 324), n, 0));
+    Some(data)
+}
+
+/// Make disk: to a floppy, bad and protected ones, to a file; the drawer `disk`, an icon.
+#[test]
+fn ide_makes_disks() {
+    let src = "asset hum = sample(\"hum.wav\")\nlong n[] = {1, 2, 3}\nprint(n[1])\n";
+    let mut a = ide(false, &[("game.l68kn", src), ("program.icon", "icon"), ("disk/readme", "read me")], "game.l68kn");
+    a.files.insert("hum.wav".into(), std::fs::read("../examples/assets/boom.wav").unwrap());
+    let big: Vec<u8> = (0..200_000u32).map(|i| (i * 7 / 3) as u8).collect();
+    a.files.insert("disk/levels/one".into(), big.clone());
+    a.floppies.insert(0, vec![]);
+    a.floppies.insert(1, vec![0xaa; 901120]);
+    let check = |a: &Amiga, d: &[u8]| {
+        assert_eq!(on_disk(d, "game").unwrap(), a.files["game"]);
+        assert_eq!(on_disk(d, "s/startup-sequence").unwrap(), b"\"game\"\n");
+        assert_eq!(on_disk(d, "GAME.info").unwrap(), b"icon");
+        assert_eq!(on_disk(d, "readme").unwrap(), b"read me");
+        assert!(on_disk(d, "levels/one").unwrap() == big);
+        assert_eq!(on_disk(d, "levels/two"), None);
+        let boot = d[..1024].chunks(4).fold(0u32, |s, v| { let (v, c) = s.overflowing_add(u32::from_be_bytes(v.try_into().unwrap())); v + c as u32 });
+        assert_eq!(boot, !0);
+    };
+    a.keys("F8");
+    settle(&mut a);
+    a.run(400);
+    a.save_png("target/ide-disk.png");
+    // the program is on the disk in DF0, so this one is never written; the next drive has another
+    a.keys("ret esc tab ret");
+    settle(&mut a);
+    a.run(2500);
+    a.save_png("target/ide-disk-done.png");
+    check(&a, &a.floppies[&1]);
+    a.keys("esc F8");
+    settle(&mut a);
+    a.run(400);
+    a.text("f");
+    settle(&mut a);
+    a.run(2500);
+    assert!(a.files["game.adf"] == a.floppies[&1]);
+    // a bad track, then a write-protected disk
+    a.bad_track = Some(3);
+    a.keys("esc F8");
+    settle(&mut a);
+    a.run(400);
+    a.keys("tab ret");
+    settle(&mut a);
+    a.run(500);
+    a.save_png("target/ide-disk-bad.png");
+    a.floppies.insert(1, vec![0]);
+    a.keys("esc F8");
+    settle(&mut a);
+    a.run(400);
+    a.keys("tab ret");
+    settle(&mut a);
+    a.run(500);
+    a.save_png("target/ide-disk-protected.png");
+    a.keys("esc C-q");
+    settle(&mut a);
+    assert_eq!(a.run(300), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+    assert_eq!(a.bus.wild, None);
+}
+
+fn click(a: &mut Amiga, x: i16, y: i16) {
+    drag(a, x, y, 0, 0, 0);
+}
+/// Press a button at a place, move and release it.
+fn drag(a: &mut Amiga, x: i16, y: i16, dx: i16, dy: i16, button: u16) {
+    a.events.push_back((2, 0, 0, -9000, -9000));
+    a.events.push_back((2, 0, 0, x, y));
+    a.events.push_back((2, 0x68 + button, 0, 0, 0));
+    for i in 0..4 {
+        a.events.push_back((2, 0, 0, dx * (i + 1) / 4 - dx * i / 4, dy * (i + 1) / 4 - dy * i / 4));
+        a.events.push_back((2, 0, 0, 0, 0));
+        a.events.push_back((2, 0, 0, 0, 0));
+    }
+    a.events.push_back((2, 0xe8 + button, 0, 0, 0));
+    settle(a);
+    a.run(50);
+}
+
+/// l68paint: draw, fill, frames, mirror, colours, save; the picture is what the compiler reads.
+#[test]
+fn paint() {
+    let exe = compile(Path::new("../selfhost/paint.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    let mut a = Amiga::new(false);
+    a.start(&exe, "x.iff|16|3\n");
+    a.run(200);
+    a.save_png("target/paint-new.png");
+    // big pixels of 12 x 12 from 4, 10 on
+    let at = |x: i16, y: i16| (4 + x * 12 + 5, 10 + y * 12 + 5);
+    let (x, y) = at(2, 3);
+    drag(&mut a, x, y, 12 * 5, 0, 0);
+    a.keys("b ]");
+    settle(&mut a);
+    let (x, y) = at(4, 6);
+    drag(&mut a, x, y, 12 * 6, 12 * 4, 0);
+    let (x, y) = at(6, 8);
+    a.keys("d");
+    settle(&mut a);
+    drag(&mut a, x, y, 0, 0, 1);
+    a.save_png("target/paint-drawn.png");
+    a.keys(". r");
+    settle(&mut a);
+    let (x, y) = at(1, 1);
+    drag(&mut a, x, y, 12 * 8, 12 * 8, 0);
+    a.keys("f ]");
+    settle(&mut a);
+    let (x, y) = at(3, 3);
+    click(&mut a, x, y);
+    a.keys("right x");
+    settle(&mut a);
+    a.run(50);
+    a.save_png("target/paint-second.png");
+    a.keys("o");
+    settle(&mut a);
+    a.run(20);
+    a.save_png("target/paint-colour.png");
+    a.keys("left left ret h");
+    settle(&mut a);
+    a.save_png("target/paint-help.png");
+    a.keys("a s");
+    settle(&mut a);
+    a.run(200);
+    a.save_png("target/paint-saved.png");
+    a.keys("esc");
+    settle(&mut a);
+    assert_eq!(a.run(200), Some(1));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+    assert_eq!(a.bus.wild, None);
+    std::fs::create_dir_all("target/paint").unwrap();
+    std::fs::write("target/paint/x.iff", &a.files["x.iff"]).unwrap();
+    let s = crate::compiler::convert(2, Path::new("target/paint/x.iff")).unwrap()[16..].to_vec();
+    assert_eq!(s[..8], [0, 16, 0, 4, 0, 2, 0, 3]);
+    // the compiler gives a sprite's colours other numbers: white, red and green are 1, 2 and 3 here
+    let number = |c: u8| if c == 0 { 0 } else { match s[4 + c as usize * 4..][1..4] { [0xff, 0xff, 0xff] => 1, [_, 0x22, 0x22] => 2, _ => 3u8 } };
+    let row = |f: usize, y: usize| -> Vec<u8> {
+        let at = 68 + (f * 16 + y) * 4;
+        let w = |i: usize| (s[at + i] as u16) << 8 | s[at + i + 1] as u16;
+        (0..16).map(|x| (w(0) >> (15 - x) & 1) as u8 | ((w(2) >> (15 - x) & 1) as u8) << 1).map(number).collect()
+    };
+    assert_eq!(row(0, 3), [0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(row(0, 8), [0, 0, 0, 0, 2, 2, 0, 2, 2, 2, 2, 0, 0, 0, 0, 0]);
+    // moved to the right by one and mirrored
+    assert_eq!(row(1, 4), [0, 0, 0, 0, 0, 2, 3, 3, 3, 3, 3, 3, 3, 2, 0, 0]);
+}
+
+/// F6 opens what a line names: our own paint program, another one, a text; the main program
+/// and the open texts are there again the next time.
+#[test]
+fn ide_opens_files_and_remembers() {
+    let main = "asset s = sprite(\"s.png\")\nasset t = sprite(\"new.iff\", 32, 15)\ninclude \"part.l68kn\"\nfile_save(\"ran\", \"x\", 1)\nexit(0)\n";
+    for workbench in [None, Some((640, 256, 2))] {
+        let mut a = ide_on(false, workbench, &[("main.l68kn", main), ("part.l68kn", "function f()\nend\n")], "main.l68kn");
+        a.files.insert("s.png".into(), std::fs::read("testdata/sprite.png").unwrap());
+        a.files.insert("l68paint".into(), compile(Path::new("../selfhost/paint.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe);
+        a.keys("F6");
+        settle(&mut a);
+        a.run(300);
+        a.save_png("target/ide-paint.png");
+        a.keys("x s esc");
+        settle(&mut a);
+        a.run(300);
+        a.save_png("target/ide-paint-back.png");
+        a.text("y");
+        settle(&mut a);
+        a.keys("C-s");
+        settle(&mut a);
+        assert!(a.files["main.l68kn"].starts_with(b"asset s = sprite(\"s.iff\")\n"), "{}", String::from_utf8_lossy(&a.files["main.l68kn"]));
+        a.keys("down F6");
+        settle(&mut a);
+        a.run(200);
+        a.save_png("target/ide-paint-new.png");
+        a.keys("s esc");
+        settle(&mut a);
+        a.run(300);
+        assert_eq!(a.files["new.iff"][20..24], [0, 128, 0, 32]);
+        // the program for pictures
+        a.keys("F10 right right down down down down down down down ret");
+        settle(&mut a);
+        a.text("Work:DPaint\n");
+        a.keys("F6");
+        settle(&mut a);
+        assert_eq!(a.commands.last().unwrap(), if workbench.is_some() { "Run >NIL: Work:DPaint \"new.iff\"" } else { "Work:DPaint \"new.iff\"" });
+        // main.l68kn stays the program when another text is in front
+        a.keys("C-k down F6 C-r");
+        settle(&mut a);
+        a.run(1500);
+        assert!(a.files.contains_key("ran"));
+        a.save_png("target/ide-main.png");
+        a.keys("C-q");
+        settle(&mut a);
+        assert_eq!(a.run(300), Some(0));
+        assert_eq!(a.allocated.len(), a.start_hunks);
+        assert_eq!(a.bus.wild, None);
+        println!("{}", String::from_utf8_lossy(&a.files["l68ide.prefs"]));
+        let files: Vec<_> = a.files.iter().map(|(n, d)| (n.clone(), d.clone())).collect();
+        let mut b = Amiga::new(false);
+        b.files.extend(files);
+        b.files.remove("ran");
+        b.start(&compile(Path::new("../selfhost/ide.l68kn"), None).unwrap().exe, "\n");
+        b.run(400);
+        b.keys("esc C-r");
+        settle(&mut b);
+        b.run(1500);
+        b.save_png("target/ide-again.png");
+        assert!(b.files.contains_key("ran"));
+        b.keys("C-q");
+        settle(&mut b);
+        assert_eq!(b.run(300), Some(0));
+    }
 }
 
 /// F1 on a keyword, a library function and an unknown word; contents, pages, search.

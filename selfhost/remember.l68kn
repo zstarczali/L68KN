@@ -1,0 +1,257 @@
+-- remember.l68kn -- what the editor remembers from one time to the next, in l68ide.prefs
+-- beside it: the main program, the open texts and the programs for pictures and sounds.
+-- And: opening what the line at the cursor names. ide.l68kn includes it.
+
+string painter                  -- the command for pictures, "": our own l68paint
+string player                   -- and for sounds
+string prefsdir                 -- where the file is
+const PREFSIZE = 4000
+
+function setpref(string line1, bool files)
+    long i = find(line1, "=")
+    string s
+    string v
+    if i == NOT_FOUND then return end
+    s = sub(line1, 0, i)
+    v = sub(line1, i + 1, 127)
+    if s == "paint" then painter = v end
+    if s == "sound" then player = v end
+    if not files or v == "" then return end
+    if s == "main" then
+        if file_size(v) >= 0 then mainprog = v end
+    end
+    if s == "text" then
+        if file_size(v) >= 0 then openbeside(v) end
+    end
+end
+
+-- files: open the texts too
+function readprefs(bool files)
+    long n
+    long p = 0
+    string s
+    nclip = 0
+    prefsdir = ""
+    if file_size("progdir:l68kn.hlp") >= 0 then prefsdir = "progdir:" end
+    n = file_load(prefsdir .. "l68ide.prefs", clip, PREFSIZE)
+    while p < n do
+        s = ""
+        while p < n and clip[p] ~= 10 do
+            if len(s) < 120 then s = s .. chr(clip[p]) end
+            p += 1
+        end
+        p += 1
+        setpref(s, files)
+    end
+end
+
+long prefat
+function putpref(string name, string v)
+    string s = name .. "=" .. v .. chr(10)
+    if v == "" or prefat + len(s) > PREFSIZE then return end
+    mem_copy(addr(s) + 1, addr(clip) + prefat, len(s))
+    prefat += len(s)
+end
+
+-- the whole path, so that it can be found from another directory
+function whole(string name) -> string
+    string s = dir_path(dirof(name))
+    if name == "" or s == "" or len(s) + len(name) > 118 then return name end
+    return s .. sub(name, len(dirof(name)), 60)
+end
+
+function writeprefs()
+    string s
+    prefat = 0
+    nclip = 0                   -- its memory is used here
+    putpref("paint", painter)
+    putpref("sound", player)
+    putpref("main", whole(mainprog))
+    for i = 0, ntab - 1 do
+        s = tabname[i]
+        if i == tab then s = filename end
+        if s ~= "" then putpref("text", whole(s)) end
+    end
+    -- the same again needs no writing; the old one is behind the new one in clip
+    if file_load(prefsdir .. "l68ide.prefs", addr(clip) + PREFSIZE, PREFSIZE) == prefat then
+        for i = 0, prefat - 1 do
+            if clip[i] ~= clip[PREFSIZE + i] then break end
+            if i == prefat - 1 then return end
+        end
+    end
+    file_save(prefsdir .. "l68ide.prefs", clip, prefat)
+end
+
+---------------------------------------------------------------- pictures and sounds
+
+function quoted(string s) -> string
+    -- a command with options of its own stays as it is
+    if file_size(s) >= 0 then return "\"" .. s .. "\"" end
+    return s
+end
+
+-- give the file to another program
+function givefile(string tool, string path)
+    bool ok
+    show()
+    if workbench then
+        ok = shell("Run >NIL: " .. quoted(tool) .. " \"" .. path .. "\"")
+        -- its window may be on the Workbench
+        if ok then screen_back() end
+        message = path .. " was given to " .. tool
+    else
+        ok = shell(quoted(tool) .. " \"" .. path .. "\"")
+        message = "Back from " .. tool
+        fullscreen()
+    end
+    if not ok then alert("Cannot start " .. tool, "Build, Paint program ... sets it. AmigaDOS needs its C: directory for this.") end
+end
+
+-- l68paint reads what the compiler makes of a PNG; false: it could not be converted
+function unpack(string path) -> bool
+    openwindow(b_row, b_col, B_LINES + 2, 68, "For l68paint")
+    nlog = 0
+    logline("Reading the colours of " .. path, C_WORD, -2)
+    srcdir = dirof(path)
+    failed = false
+    ncode = 0
+    codetop = MAXCODE
+    nasset = 0
+    errmsg = ""
+    plat_asset(K_IMAGE, sub(path, len(srcdir), 127), 0, 0)
+    if failed then
+        logerror(errmsg)
+        return false
+    end
+    forget()
+    return true
+end
+
+function linetext(long p, long e) -> string
+    string s = ""
+    while p < e and len(s) < 120 do
+        s = s .. chr(ch(p))
+        p += 1
+    end
+    return s
+end
+
+-- put s in the place of the l letters from p on
+function change(long p, long l, string s)
+    setcursor(p)
+    newgroup = true
+    for i = 1, l do delete() end
+    for i = 0, len(s) - 1 do insert(s[i]) end
+    redraw = true
+end
+
+-- a number behind the next comma of a line, or 0
+function numberat(long p, long e) -> long
+    string s = ""
+    while p < e and ch(p) ~= ',' do p += 1 end
+    p += 1
+    while p < e and len(s) < 9 and ch(p) ~= ',' and ch(p) ~= ')' do
+        s = s .. chr(ch(p))
+        p += 1
+    end
+    while len(s) > 0 do
+        if s[0] ~= 32 then break end
+        s = sub(s, 1, 9)
+    end
+    return val(s)
+end
+
+-- open the file that the line at the cursor names
+function openasset()
+    long p = linestart(cur)
+    long e = lineend(cur)
+    long from
+    string s = ""
+    string path
+    string end1
+    string tool = "l68paint"
+    string given
+    long r
+    long n
+    long k
+    while p < e and ch(p) ~= 34 do p += 1 end
+    from = p
+    p += 1
+    while p < e and ch(p) ~= 34 do
+        s = s .. chr(ch(p))
+        p += 1
+    end
+    if from >= e or s == "" then
+        message = "There is no file name in this line"
+        return
+    end
+    path = dirof(filename) .. s
+    if mainprog ~= "" and file_size(path) < 0 then path = dirof(mainprog) .. s end
+    end1 = lower(sub(s, len(stem(s)), 20))
+    if end1 == ".wav" or end1 == ".8svx" or end1 == ".mod" then
+        if player == "" then
+            alert("No program for sounds is set.", "Build, Sound program: for example Work:Tools/AudioMaster")
+        elseif file_size(path) < 0 then
+            alert("There is no " .. path, "")
+        else
+            givefile(player, path)
+        end
+    elseif end1 == ".png" or end1 == ".iff" or end1 == ".ilbm" or end1 == ".lbm" or end1 == ".pic" then
+        if painter ~= "" and file_size(path) >= 0 then
+            givefile(painter, path)
+            return
+        end
+        if file_size(tool) < 0 then tool = "progdir:l68paint" end
+        if file_size(tool) < 0 then
+            alert("l68paint is missing", "It has to be in the directory of the editor.")
+            return
+        end
+        show()
+        given = path
+        if end1 == ".png" and file_size(path) >= 0 then
+            if not unpack(path) then return end
+            given = stem(path) .. ".l68i"
+        elseif end1 == ".png" then
+            -- it writes only IFF
+            given = stem(path) .. ".iff"
+        end
+        -- sprite("x.iff", 32, 15): how wide the frames are, how many colours
+        r = numberat(p, e)
+        n = 0
+        if r ~= 0 then
+            n = p + 1
+            while n < e and ch(n) ~= ',' do n += 1 end
+            n = numberat(n + 1, e)
+        end
+        if r == 0 then
+            r = 16
+            n = 15
+            k = find(lower(linetext(linestart(cur), from)), "sprite")
+            if k ~= NOT_FOUND then n = 3 end
+        elseif n == 0 then
+            n = 3
+        end
+        screen_close()
+        program_stack(addr(code))
+        program_args(given .. "|" .. r .. "|" .. n)
+        r = run_program(tool)
+        openscreen()
+        mouse_show(true)
+        fullscreen()
+        message = "Back from l68paint"
+        if r == -1 or r == 103 then
+            show()
+            alert("There is not enough memory for l68paint.", "Close other texts (Ctrl W) or other programs.")
+        elseif end1 == ".png" and r == 1 then
+            show()
+            if confirm("It was saved as " .. stem(s) .. ".iff. Use this one in the program?") then
+                change(from + 1, len(s), stem(s) .. ".iff")
+                message = "Undo: Ctrl Z"
+            end
+        end
+    elseif file_size(path) >= 0 then
+        openbeside(path)
+    else
+        alert("There is no " .. path, "")
+    end
+end

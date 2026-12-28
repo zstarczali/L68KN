@@ -63,7 +63,7 @@ keys = re.findall(r"^\s*const (\w+),(\S+)", open("runtime/io.s").read() + "\n" +
 md += "\n## Constants\n\n" + ", ".join(f"`{k}`" for k, _ in keys) + "\n"
 bad = [l for l in hlp.split("\n") if len(l) > 79 or not l.isascii()]
 if bad: sys.exit("l68kn.hlp: these lines are too long or have strange characters:\n" + "\n".join(bad))
-if hlp.count("\n= ") > 30 or len(hlp) > 85000: sys.exit("l68kn.hlp is too big for the editor")
+if len(re.findall("^= ", hlp, re.M)) > 31 or len(hlp) > 85000: sys.exit("l68kn.hlp is too big for the editor")
 open("docs/l68kn.hlp", "w", newline="\n").write(hlp)
 open("docs/library.md", "w", newline="\n", encoding="utf8").write(md)
 json.dump({"functions": {n: [s, t] for _, n, s, t in entries}, "constants": dict(keys)}, open("editors/vscode/library.json", "w", newline="\n"), indent=1)

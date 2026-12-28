@@ -125,6 +125,7 @@ pub fn convert(kind: i32, path: &Path) -> Result<Vec<u8>, String> {
     unsafe {
         G_failed = false;
         G_ncode = 0;
+        G_codetop = C_MAXCODE;
         if convert_(kind, &name) == 0 {
             return Err((*&raw const G_errmsg).clone());
         }
@@ -154,6 +155,11 @@ unsafe fn plat_chip_(n: i32) {
 
 /// Compile a file, or `text` as if it were the contents of that file.
 pub fn compile(path: &Path, text: Option<&str>) -> Result<Program, Error> {
+    compile_for(path, text, 0)
+}
+
+/// The same; `debug` 1: with the lines and names for debuggers, 2: for the debugger of the editor.
+pub fn compile_for(path: &Path, text: Option<&str>, debug: i32) -> Result<Program, Error> {
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let lib = library();
     let h = host();
@@ -167,6 +173,7 @@ pub fn compile(path: &Path, text: Option<&str>) -> Result<Program, Error> {
         for (i, b) in lib.bytes.iter().enumerate() {
             A_src[i] = *b;
         }
+        G_debugging = debug;
         if !compile_(lib.bytes.len() as i32, &main) {
             errorplace_();
             let mut file = main;
@@ -191,7 +198,7 @@ pub fn assemble_block(text: &str) -> Result<Vec<u8>, String> {
     unsafe {
         let t = format!("{text}\nend\n");
         t.bytes().chain([0; 4]).enumerate().for_each(|(i, b)| A_src[i] = b);
-        (G_failed, G_ncode, G_nrel, G_ncall) = (false, 0, 0, 0);
+        (G_failed, G_ncode, G_nrel, G_ncall, G_codetop) = (false, 0, 0, 0, C_MAXCODE);
         (&raw mut A_heads).cast::<u8>().write_bytes(0, 1024);
         asmblock_(0, text.len() as i32 + 1);
         if G_failed { Err((*&raw const G_errmsg).clone()) } else { Ok(A_code[..G_ncode as usize].to_vec()) }

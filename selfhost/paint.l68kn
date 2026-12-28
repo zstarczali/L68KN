@@ -1,0 +1,1076 @@
+-- paint.l68kn -- l68paint, a small program for sprites and pictures with up to 16 colours.
+--   l68paint [picture.iff]
+-- The editor starts it for the picture in the line at the cursor (F6). A picture is a row of
+-- frames, as sprite() wants it. It reads and writes IFF ILBM, like Deluxe Paint; the pictures
+-- that the compiler has converted from a PNG (.l68i) can be read too.
+
+const EX = 4                    -- the big pixels
+const EY = 10
+const EDGE = 192                -- the size of their area
+const PANEL = 208
+const STRIP = 208               -- the picture as it is
+
+-- colours: 0 to 15 are the picture's
+const C_BACK = 20
+const C_TEXT = 21               -- 17 to 19 are the pointer's
+const C_BAR = 22
+const C_MARK = 23
+const C_EMPTY = 24
+const C_DOT = 25
+
+long pic                        -- a byte for each pixel
+long undo                       -- the picture before the last change
+long img                        -- the same picture as the blitter draws it
+long wide                       -- of the whole picture
+long high
+long rowb
+long fw                         -- a frame
+long frames1
+long frame
+long top                        -- the first row of the big pixels
+long zoom
+long most = 16                  -- colours: 4 or 16
+long pal[16]
+long pen = 1
+long tool
+bool changed
+bool saved
+bool play1 = true
+long shown                      -- the frame in the small window
+long tick
+string name
+string note1
+byte clip[4096]
+long clipw
+long cliph
+
+-- the parameters of a new picture, from the editor
+long neww = 16
+long newcolours = 16
+
+const T_DRAW = 0
+const T_LINE = 1
+const T_RECT = 2
+const T_BOX = 3
+const T_FILL = 4
+const T_PICK = 5
+string button[] = {
+    "Draw", "Line", "Rect", "Box", "Fill", "Pick",
+    "Undo", "Clear", "Flip X", "Flip Y", "Copy", "Paste",
+    "<", ">", "Add", "Remove", "Play", "Size", "Colour", "Save", "Help", "Quit"
+}
+byte buttonkey[] = {'d', 'l', 'r', 'b', 'f', 'p', 'u', 'c', 'x', 'y', 'k', 'v', ',', '.', '+', '-', 32, 'z', 'o', 's', 'h', 27}
+const BUTTONS = 22
+
+---------------------------------------------------------------- pixels
+
+function pixel(long x, long y) -> long
+    if x < 0 or y < 0 or x >= wide or y >= high then return -1 end
+    return peek(pic + y * wide + x)
+end
+
+function setpixel(long x, long y, long c)
+    long a
+    long bit
+    if x < 0 or y < 0 or x >= wide or y >= high then return end
+    poke(pic + y * wide + x, c)
+    a = img + 76 + y * rowb + x / 8
+    bit = 128 >> (x & 7)
+    -- four planes, then the mask
+    for i = 0, 4 do
+        if (i < 4 and (c & (1 << i)) ~= 0) or (i == 4 and c ~= 0) then
+            poke(a, peek(a) | bit)
+        else
+            poke(a, peek(a) & ~bit)
+        end
+        a += rowb * high
+    end
+end
+
+-- all of the picture again from pic
+function remake()
+    long p = pic
+    long a
+    long size = rowb * high
+    long v
+    long bit
+    long b0
+    long b1
+    long b2
+    long b3
+    long m
+    for y = 0, high - 1 do
+        a = img + 76 + y * rowb
+        for x = 0, rowb - 1 do
+            b0 = 0
+            b1 = 0
+            b2 = 0
+            b3 = 0
+            m = 0
+            bit = 128
+            for i = x * 8, x * 8 + 7 do
+                if i < wide then
+                    v = peek(p)
+                    p += 1
+                    if v ~= 0 then
+                        m = m | bit
+                        if (v & 1) ~= 0 then b0 = b0 | bit end
+                        if (v & 2) ~= 0 then b1 = b1 | bit end
+                        if (v & 4) ~= 0 then b2 = b2 | bit end
+                        if (v & 8) ~= 0 then b3 = b3 | bit end
+                    end
+                end
+                bit = bit >> 1
+            end
+            poke(a, b0)
+            poke(a + size, b1)
+            poke(a + size * 2, b2)
+            poke(a + size * 3, b3)
+            poke(a + size * 4, m)
+            a += 1
+        end
+    end
+end
+
+-- memory for a picture of this size, empty; false: there is none, the old one stays
+function newpicture(long w1, long h1) -> bool
+    long a = alloc(w1 * h1)
+    long b = alloc(w1 * h1)
+    long r = (w1 + 15) / 16 * 2
+    long c = alloc_chip(76 + r * h1 * 5)
+    if a == 0 or b == 0 or c == 0 then
+        free(a)
+        free(b)
+        free(c)
+        note1 = "Not enough memory"
+        return false
+    end
+    free(pic)
+    free(undo)
+    free(img)
+    pic = a
+    undo = b
+    img = c
+    wide = w1
+    high = h1
+    rowb = r
+    pokew(img, wide)
+    pokew(img + 2, high)
+    pokew(img + 4, 4)
+    pokew(img + 6, rowb)
+    pokew(img + 8, 16)
+    return true
+end
+
+function remember()
+    mem_copy(pic, undo, wide * high)
+    changed = true
+end
+
+---------------------------------------------------------------- the screen
+
+function put(long row, long col, string s, long c, long back)
+    ink(c)
+    paper(back)
+    at(row, col)
+    write(s)
+end
+
+function info()
+    string s = name
+    if len(s) > 18 then s = ".." .. sub(s, len(s) - 16, 16) end
+    if changed then s = s .. "*" end
+    s = s .. " " .. wide .. "x" .. high
+    if note1 ~= "" then s = note1 end
+    while len(s) < 40 do s = s .. " " end
+    put(0, 0, sub(s, 0, 40), C_TEXT, C_BAR)
+    put(2, 35, (frame + 1) .. "/" .. frames1 .. "  ", C_TEXT, C_BACK)
+end
+
+function cell(long x, long y, long c)
+    long sx = EX + (x - frame * fw) * zoom
+    long sy = EY + (y - top) * zoom
+    if x < frame * fw or x >= min(frame * fw + fw, wide) or sy < EY or sy + zoom > EY + EDGE or y >= high then return end
+    if c == 0 then
+        fill_rect(sx, sy, zoom - 1, zoom - 1, C_EMPTY)
+        if zoom > 4 then plot(sx + zoom / 2 - 1, sy + zoom / 2 - 1, C_DOT) end
+    else
+        fill_rect(sx, sy, zoom - 1, zoom - 1, c)
+    end
+end
+
+function area()
+    long x0 = frame * fw
+    zoom = EDGE / fw
+    -- pixels that can be hit
+    if high <= 16 and fw <= 16 then zoom = 12 end
+    zoom = max(zoom, 3)
+    if top > max(high - EDGE / zoom, 0) then top = max(high - EDGE / zoom, 0) end
+    fill_rect(EX - 1, EY - 1, EDGE + 2, EDGE + 2, C_BACK)
+    for y = top, min(top + EDGE / zoom, high) - 1 do
+        for x = x0, min(x0 + fw, wide) - 1 do cell(x, y, peek(pic + y * wide + x)) end
+    end
+end
+
+-- where the strip begins: the frame is always seen
+function stripx() -> long
+    return clamp(frame * fw - 160 + fw / 2, 0, max(wide - 320, 0))
+end
+
+function strip()
+    long x = stripx()
+    fill_rect(0, STRIP, 320, 48, C_BACK)
+    draw_image_part(img, 0, STRIP + 2, x, top, min(wide - x, 320), min(high - top, 44))
+    rect(frame * fw - x, STRIP + 1, fw + 1, min(high - top, 44) + 2, C_MARK)
+end
+
+function small()
+    -- only what the frames cover, so that it does not flicker
+    fill_rect(PANEL, EY, min(fw, 64), min(high, 64), 0)
+    draw_image_part(img, PANEL, EY, shown * fw, top, min(fw, wide - shown * fw), min(high - top, 64))
+end
+
+function buttons()
+    long c
+    long back
+    for i = 0, BUTTONS - 1 do
+        c = C_TEXT
+        back = C_BAR
+        if i == tool or (i == 16 and play1) then
+            c = C_BACK
+            back = C_MARK
+        end
+        put(10 + i / 2, 26 + (i & 1) * 7, " " .. button[i] .. sub("       ", 0, 6 - len(button[i])), c, back)
+        vline(PANEL + (i & 1) * 56 + 55, 80 + i / 2 * 8, 8, C_BACK)
+    end
+end
+
+function palette()
+    fill_rect(PANEL, 172, 112, 32, C_BACK)
+    for i = 0, most - 1 do
+        fill_rect(PANEL + (i & 7) * 14 + 1, 173 + i / 8 * 16, 12, 13, i)
+        if i == pen then rect(PANEL + (i & 7) * 14, 172 + i / 8 * 16, 14, 15, C_MARK) end
+    end
+end
+
+function setpalette()
+    for i = 0, 15 do
+        color(i, pal[i])
+        pokel(img + 12 + i * 4, pal[i])
+    end
+end
+
+function everything()
+    cls(C_BACK)
+    info()
+    area()
+    strip()
+    fill_rect(PANEL, EY, 64, 64, 0)
+    small()
+    buttons()
+    palette()
+end
+
+function picturechanged()
+    area()
+    strip()
+    small()
+    info()
+end
+
+---------------------------------------------------------------- questions
+
+function ask(string question, string start) -> string
+    string s = start
+    long k
+    while true do
+        note1 = question .. " " .. s .. "_"
+        info()
+        k = wait_key()
+        if k == 27 or k == 13 then
+            note1 = ""
+            info()
+            if k == 27 then return "" end
+            return s
+        end
+        if k == 8 and len(s) > 0 then s = sub(s, 0, len(s) - 1)
+        elseif k >= 32 and k < 127 and len(s) < 80 then s = s .. chr(k) end
+    end
+    return ""
+end
+
+function lettersonly(string question) -> long
+    long k
+    note1 = question
+    info()
+    k = wait_key() | 32
+    note1 = ""
+    info()
+    return k
+end
+
+---------------------------------------------------------------- files
+
+long data                       -- the file being read
+long datasize
+
+function rowfrom(long to, long y, long plane, bool masked)
+    -- a row of a bitplane, byte for byte from the place `to`
+    long v
+    for x = 0, wide - 1 do
+        v = peek(to + x / 8) & (128 >> (x & 7))
+        if masked then
+            if v == 0 then poke(pic + y * wide + x, 0) end
+        elseif v ~= 0 then
+            poke(pic + y * wide + x, peek(pic + y * wide + x) | (1 << plane))
+        end
+    end
+end
+
+byte line1[256]
+
+function readilbm() -> bool
+    long p = data + 12
+    long e = data + datasize
+    long n
+    long planes = 0
+    long mask = 0
+    bool packed = false
+    long bytes1
+    long c
+    while p + 8 <= e do
+        n = peekl(p + 4)
+        if n < 0 or p + 8 + n > e + 1 then n = e - p - 8 end
+        if peekl(p) == 0x424D4844 then              -- BMHD
+            planes = peek(p + 16)
+            mask = peek(p + 17)
+            packed = peek(p + 18) == 1
+            if planes > 4 then
+                note1 = "More than 16 colours: too many here"
+                return false
+            end
+            if not newpicture(min(peekw(p + 8), 640), min(peekw(p + 10), 400)) then return false end
+        elseif peekl(p) == 0x434D4150 then          -- CMAP
+            for i = 0, min(n / 3, 16) - 1 do
+                pal[i] = (peek(p + 8 + i * 3) << 16) | (peek(p + 9 + i * 3) << 8) | peek(p + 10 + i * 3)
+            end
+        elseif peekl(p) == 0x424F4459 and planes > 0 then       -- BODY
+            p += 8
+            bytes1 = rowb
+            if mask == 1 then planes += 1 end
+            for y = 0, high - 1 do
+                for i = 0, planes - 1 do
+                    if packed then
+                        c = 0
+                        while c < bytes1 and p < e do
+                            n = peek(p)
+                            p += 1
+                            if n < 128 then
+                                for j = 0, n do
+                                    if c < 256 and p < e then line1[c] = peek(p) end
+                                    c += 1
+                                    p += 1
+                                end
+                            elseif n > 128 then
+                                for j = n, 256 do
+                                    if c < 256 and p < e then line1[c] = peek(p) end
+                                    c += 1
+                                end
+                                p += 1
+                            end
+                        end
+                    else
+                        if p + bytes1 > e + 1 then return true end
+                        mem_copy(p, line1, bytes1)
+                        p += bytes1
+                    end
+                    rowfrom(addr(line1), y, i, i == planes - 1 and mask == 1)
+                end
+            end
+            return true
+        end
+        p += 8 + ((n + 1) & ~1)
+    end
+    note1 = "This picture is damaged"
+    return false
+end
+
+-- what the compiler made of a picture
+function readconverted() -> bool
+    long p = data + 16
+    long planes = peekw(p + 4)
+    long n = peekw(p + 8)
+    long size
+    if planes > 4 then
+        note1 = "More than 16 colours: too many here"
+        return false
+    end
+    if not newpicture(peekw(p), peekw(p + 2)) then return false end
+    for i = 0, min(n, 16) - 1 do pal[i] = peekl(p + 12 + i * 4) end
+    p += 12 + n * 4
+    size = rowb * high
+    for i = 0, planes do
+        for y = 0, high - 1 do rowfrom(p + y * rowb, y, i, i == planes) end
+        p += size
+    end
+    return true
+end
+
+function load(string from) -> bool
+    bool ok = false
+    datasize = file_size(from)
+    if datasize < 40 then return false end
+    data = alloc(datasize)
+    if data == 0 then
+        note1 = "Not enough memory"
+        return false
+    end
+    file_load(from, data, datasize)
+    if peekl(data) == 0x464F524D and peekl(data + 8) == 0x494C424D then
+        ok = readilbm()
+    elseif peekl(data) == 0x4C363842 and peekl(data + 4) == 1 then
+        ok = readconverted()
+    else
+        note1 = "This is not an IFF picture"
+    end
+    free(data)
+    return ok
+end
+
+byte out[512]
+
+function save()
+    long planes = 2
+    long f
+    long v
+    bool ok
+    for i = 0, wide * high - 1 do
+        if peek(pic + i) > 3 then
+            planes = 4
+            break
+        end
+    end
+    if most == 4 then planes = 2 end
+    if name == "" then
+        name = ask("Save as:", "")
+        if name == "" then return end
+    end
+    f = file_open(name, true)
+    ok = f ~= 0
+    if ok then
+        v = addr(out)
+        mem_fill(v, 512, 0)
+        pokel(v, 0x464F524D)                -- FORM
+        pokel(v + 4, 4 + 28 + 8 + (3 << planes) + 8 + rowb * planes * high)
+        pokel(v + 8, 0x494C424D)            -- ILBM
+        pokel(v + 12, 0x424D4844)           -- BMHD
+        pokel(v + 16, 20)
+        pokew(v + 20, wide)
+        pokew(v + 22, high)
+        poke(v + 28, planes)
+        poke(v + 29, 2)                     -- colour 0 is transparent
+        poke(v + 34, 10)
+        poke(v + 35, 11)
+        pokew(v + 36, 320)
+        pokew(v + 38, 256)
+        pokel(v + 40, 0x434D4150)           -- CMAP
+        pokel(v + 44, 3 << planes)
+        for i = 0, (1 << planes) - 1 do
+            poke(v + 48 + i * 3, pal[i] >> 16)
+            poke(v + 49 + i * 3, pal[i] >> 8)
+            poke(v + 50 + i * 3, pal[i])
+        end
+        v += 48 + (3 << planes)
+        pokel(v, 0x424F4459)                -- BODY
+        pokel(v + 4, rowb * planes * high)
+        ok = file_write(f, out, v + 8 - addr(out))
+        for y = 0, high - 1 do
+            for i = 0, planes - 1 do
+                if ok then ok = file_write(f, img + 76 + (i * high + y) * rowb, rowb) end
+            end
+        end
+        file_close(f)
+    end
+    if ok then
+        note1 = "Saved: " .. name
+        changed = false
+        saved = true
+    else
+        note1 = "Cannot write " .. name
+        beep(0, 40, 10)
+    end
+end
+
+---------------------------------------------------------------- drawing
+
+const S_SET = 0                 -- into the picture
+const S_SHOW = 1                -- only on the screen
+const S_BACK = 2                -- away from it
+
+function dot(long x, long y, long how, long c)
+    if x < frame * fw or x >= frame * fw + fw or x >= wide or y < 0 or y >= high then return end
+    if how == S_BACK then c = peek(pic + y * wide + x) end
+    if how == S_SET then setpixel(x, y, c) end
+    cell(x, y, c)
+end
+
+function shape(long kind, long x0, long y0, long x1, long y1, long how, long c)
+    long dx = abs(x1 - x0)
+    long dy = abs(y1 - y0)
+    long sx = 1
+    long sy = 1
+    long e = dx - dy
+    long e2
+    if kind == T_LINE or kind == T_DRAW then
+        if x1 < x0 then sx = -1 end
+        if y1 < y0 then sy = -1 end
+        while true do
+            dot(x0, y0, how, c)
+            if x0 == x1 and y0 == y1 then break end
+            e2 = e * 2
+            if e2 > -dy then
+                e -= dy
+                x0 += sx
+            end
+            if e2 < dx then
+                e += dx
+                y0 += sy
+            end
+        end
+        return
+    end
+    for y = min(y0, y1), max(y0, y1) do
+        for x = min(x0, x1), max(x0, x1) do
+            if kind == T_BOX or x == x0 or x == x1 or y == y0 or y == y1 then dot(x, y, how, c) end
+        end
+    end
+end
+
+const STACK = 1000
+sword stackx[STACK]
+sword stacky[STACK]
+
+-- colour everything of one colour around x, y, inside the frame
+function flood(long x, long y, long c)
+    long old = pixel(x, y)
+    long n = 1
+    long a
+    long left0 = frame * fw
+    long right0 = min(left0 + fw, wide) - 1
+    bool up1
+    bool down1
+    if old == c or old < 0 then return end
+    stackx[0] = x
+    stacky[0] = y
+    while n > 0 do
+        n -= 1
+        x = stackx[n]
+        y = stacky[n]
+        if pixel(x, y) == old then
+            a = x
+            while a > left0 and pixel(a - 1, y) == old do a -= 1 end
+            up1 = false
+            down1 = false
+            while a <= right0 and pixel(a, y) == old do
+                setpixel(a, y, c)
+                if pixel(a, y - 1) == old then
+                    if not up1 and n < STACK then
+                        stackx[n] = a
+                        stacky[n] = y - 1
+                        n += 1
+                    end
+                    up1 = true
+                else
+                    up1 = false
+                end
+                if pixel(a, y + 1) == old then
+                    if not down1 and n < STACK then
+                        stackx[n] = a
+                        stacky[n] = y + 1
+                        n += 1
+                    end
+                    down1 = true
+                else
+                    down1 = false
+                end
+                a += 1
+            end
+        end
+    end
+end
+
+function mousex() -> long
+    return frame * fw + clamp((mouse_x() - EX) / zoom, 0, fw - 1)
+end
+
+function mousey() -> long
+    return clamp(top + (mouse_y() - EY) / zoom, top, high - 1)
+end
+
+-- a button went down on the big pixels
+function draw(long b)
+    long c = pen
+    long x0 = mousex()
+    long y0 = mousey()
+    long x = x0
+    long y = y0
+    long nx
+    long ny
+    if b == 1 then c = 0 end
+    if tool == T_PICK then
+        pen = pixel(x, y)
+        palette()
+        return
+    end
+    remember()
+    note1 = ""
+    if tool == T_FILL then
+        flood(x, y, c)
+        while mouse_button(b) do vsync() end
+        picturechanged()
+        return
+    end
+    if tool == T_DRAW then dot(x, y, S_SET, c) else shape(tool, x0, y0, x, y, S_SHOW, c) end
+    while mouse_button(b) do
+        nx = mousex()
+        ny = mousey()
+        if nx ~= x or ny ~= y then
+            if tool == T_DRAW then
+                shape(T_LINE, x, y, nx, ny, S_SET, c)
+            else
+                shape(tool, x0, y0, x, y, S_BACK, c)
+                shape(tool, x0, y0, nx, ny, S_SHOW, c)
+            end
+            x = nx
+            y = ny
+        end
+        vsync()
+    end
+    if tool ~= T_DRAW then shape(tool, x0, y0, x, y, S_SET, c) end
+    strip()
+    small()
+    info()
+end
+
+---------------------------------------------------------------- the whole frame
+
+byte temp[256]
+
+-- move the frame by dx, dy; what leaves it comes in on the other side
+function shift(long dx, long dy)
+    long x0 = frame * fw
+    long w1 = min(fw, wide - x0)
+    long from
+    remember()
+    for y = 0, high - 1 do
+        from = undo + (y - dy + high) % high * wide + x0
+        for x = 0, w1 - 1 do poke(pic + y * wide + x0 + x, peek(from + (x - dx + w1) % w1)) end
+    end
+    remake()
+    picturechanged()
+end
+
+function mirror(bool across)
+    long x0 = frame * fw
+    long w1 = min(fw, wide - x0)
+    long from
+    remember()
+    for y = 0, high - 1 do
+        from = undo + y * wide + x0
+        if not across then from = undo + (high - 1 - y) * wide + x0 end
+        for x = 0, w1 - 1 do
+            if across then
+                poke(pic + y * wide + x0 + x, peek(from + w1 - 1 - x))
+            else
+                poke(pic + y * wide + x0 + x, peek(from + x))
+            end
+        end
+    end
+    remake()
+    picturechanged()
+end
+
+function copyframe()
+    clipw = min(fw, wide - frame * fw)
+    cliph = min(high, 4096 / clipw)
+    for y = 0, cliph - 1 do mem_copy(pic + y * wide + frame * fw, addr(clip) + y * clipw, clipw) end
+    note1 = "This frame was copied"
+    info()
+end
+
+function pasteframe()
+    if clipw == 0 then return end
+    remember()
+    for y = 0, min(cliph, high) - 1 do
+        mem_copy(addr(clip) + y * clipw, pic + y * wide + frame * fw, min(clipw, min(fw, wide - frame * fw)))
+    end
+    remake()
+    picturechanged()
+end
+
+function clearframe()
+    remember()
+    for y = 0, high - 1 do mem_fill(pic + y * wide + frame * fw, min(fw, wide - frame * fw), 0) end
+    remake()
+    picturechanged()
+end
+
+function setframes()
+    frames1 = max((wide + fw - 1) / fw, 1)
+    frame = clamp(frame, 0, frames1 - 1)
+    shown = 0
+end
+
+-- another size: n frames of w1 x h1. The frames from `gap` on move by `by`
+function resize(long w1, long h1, long n, long gap, long by) -> bool
+    long old = pic
+    long oldw = wide
+    long oldh = high
+    long oldf = fw
+    long oldn = frames1
+    long g
+    -- newpicture() frees the old one only when it has the new one: keep the pixels
+    long keep = alloc(oldw * oldh)
+    if keep == 0 or w1 * n > 640 then
+        free(keep)
+        note1 = "Not enough room"
+        info()
+        return false
+    end
+    mem_copy(old, keep, oldw * oldh)
+    if not newpicture(w1 * n, h1) then
+        free(keep)
+        info()
+        return false
+    end
+    fw = w1
+    for i = 0, oldn - 1 do
+        g = i
+        if i >= gap then g += by end
+        if g >= 0 and g < n and not (by < 0 and i == gap - 1) then
+            for y = 0, min(oldh, h1) - 1 do
+                mem_copy(keep + y * oldw + i * oldf, pic + (y * n + g) * w1, min(min(oldf, oldw - i * oldf), w1))
+            end
+        end
+    end
+    free(keep)
+    mem_copy(pic, undo, wide * high)
+    changed = true
+    remake()
+    setpalette()
+    setframes()
+    return true
+end
+
+function newsize()
+    long w1 = val(ask("Width of a frame (8-64):", str(fw)))
+    long h1
+    long n
+    if w1 < 8 or w1 > 64 then return end
+    h1 = val(ask("Height (1-200):", str(high)))
+    if h1 < 1 or h1 > 200 then return end
+    n = val(ask("Frames:", str(frames1)))
+    if n < 1 then return end
+    if resize(w1, h1, n, 1000, 0) then everything() end
+end
+
+---------------------------------------------------------------- the colours
+
+function colours()
+    long k = 0
+    long c
+    long v
+    long y
+    long part = 0
+    long old = pal[pen]
+    bool draw1 = true
+    long sh
+    while true do
+        if draw1 then
+            c = pal[pen]
+            fill_rect(EX, EY, EDGE, EDGE, C_BAR)
+            put(3, 2, "Colour " .. pen, C_MARK, C_BAR)
+            fill_rect(112, 20, 64, 24, pen)
+            for i = 0, 2 do
+                sh = 16 - i * 8
+                v = (c >> sh) & 255
+                put(8 + i * 4, 2, sub("RGB", i, 1), C_TEXT, C_BAR)
+                fill_rect(32, 60 + i * 32, 129, 16, C_BACK)
+                fill_rect(32, 60 + i * 32, v / 2 + 1, 16, C_MARK)
+                if i == part then rect(30, 58 + i * 32, 133, 20, C_TEXT) end
+                put(8 + i * 4, 21, hex(v, 2), C_TEXT, C_BAR)
+            end
+            put(19, 2, "Mouse or cursor keys", C_TEXT, C_BAR)
+            put(21, 2, "Return: ok  Esc: back", C_TEXT, C_BAR)
+            draw1 = false
+        end
+        k = inkey()
+        if mouse_button(0) then
+            y = mouse_y()
+            if mouse_x() < 24 or mouse_x() > 170 or y < 56 or y > 146 then
+                -- another colour of the row, or done
+                while mouse_button(0) do vsync() end
+                mouse_clicks()
+                if mouse_x() >= PANEL and y >= 172 and y < 204 then
+                    v = (mouse_x() - PANEL) / 14 + (y - 172) / 16 * 8
+                    if v < most then
+                        pen = v
+                        old = pal[pen]
+                        palette()
+                        draw1 = true
+                    end
+                else
+                    k = 13
+                end
+            else
+                part = clamp((y - 56) / 32, 0, 2)
+                v = clamp((mouse_x() - 32) * 2, 0, 255)
+                if v > 252 then v = 255 end
+                if not aga() then v = v / 16 * 17 end
+                k = -1
+            end
+        end
+        if k == 27 then
+            pal[pen] = old
+            setpalette()
+        end
+        if k == 27 or k == 13 then break end
+        sh = 16 - part * 8
+        if k == 0x14E or k == 0x14F then
+            v = (pal[pen] >> sh) & 255
+            y = 17
+            if aga() then y = 5 end
+            if k == 0x14F then y = -y end
+            v = clamp(v + y, 0, 255)
+            k = -1
+        end
+        if k == -1 then
+            c = (pal[pen] & ~(255 << sh)) | (v << sh)
+            if c ~= pal[pen] then
+                pal[pen] = c
+                changed = true
+                setpalette()
+                draw1 = true
+            end
+        end
+        if k == 0x14C then part = max(part - 1, 0) end
+        if k == 0x14D then part = min(part + 1, 2) end
+        if k == 0x14C or k == 0x14D then draw1 = true end
+        vsync()
+    end
+    mouse_clicks()
+    area()
+    info()
+end
+
+string helptext[] = {
+    "Left button: draw",
+    "Right: colour 0, which",
+    "       is transparent",
+    "Cursor: move the frame",
+    ", .    another frame",
+    "+ -    add, take away",
+    "K V    copy, paste",
+    "[ ]    another colour",
+    "D L R B F P: the tools",
+    "X Y    mirror",
+    "U      undo, then redo",
+    "Space  play, stop",
+    "Z size    O colour",
+    "S save    Esc quit",
+    "Shift, cursor up/down:",
+    "  the rest of high ones"
+}
+
+function help()
+    fill_rect(EX, EY, EDGE, EDGE, C_BAR)
+    put(2, 1, "l68paint", C_MARK, C_BAR)
+    for i = 0, 15 do put(4 + i, 1, sub(helptext[i], 0, 23), C_TEXT, C_BAR) end
+    mouse_clicks()
+    while inkey() == 0 and mouse_clicks() == 0 do vsync() end
+    area()
+end
+
+---------------------------------------------------------------- the main loop
+
+-- what a key or button means; false: the end
+function command(long k) -> bool
+    long n
+    if k >= 'A' and k <= 'Z' then k += 32 end
+    note1 = ""
+    for i = 0, 5 do
+        if k == buttonkey[i] then
+            tool = i
+            buttons()
+        end
+    end
+    if k == 'u' then
+        -- the picture and the one before it change places
+        for i = 0, wide * high - 1 do
+            n = peek(pic + i)
+            poke(pic + i, peek(undo + i))
+            poke(undo + i, n)
+        end
+        remake()
+        picturechanged()
+    elseif k == 'c' then
+        clearframe()
+    elseif k == 'x' or k == 'y' then
+        mirror(k == 'x')
+    elseif k == 'k' then
+        copyframe()
+    elseif k == 'v' then
+        pasteframe()
+    elseif k == ',' or k == '.' then
+        if k == ',' then frame += frames1 - 1 else frame += 1 end
+        frame = frame % frames1
+        picturechanged()
+    elseif k == '+' or k == '=' then
+        -- a copy of this frame behind it: the next one of a movement is much the same
+        copyframe()
+        if resize(fw, high, frames1 + 1, frame + 1, 1) then
+            frame += 1
+            pasteframe()
+            everything()
+        end
+    elseif k == '-' then
+        if frames1 > 1 then
+            if resize(fw, high, frames1 - 1, frame + 1, -1) then everything() end
+        end
+    elseif k == 32 then
+        play1 = not play1
+        if not play1 then
+            shown = frame
+            small()
+        end
+        buttons()
+    elseif k == 'z' then
+        newsize()
+    elseif k == 'o' then
+        colours()
+    elseif k == 's' then
+        save()
+        info()
+    elseif k == 'h' or k == 0x15F or k == 0x150 then
+        help()
+    elseif k == '[' or k == ']' then
+        if k == '[' then pen += most - 1 else pen += 1 end
+        pen = pen % most
+        palette()
+    elseif k == 0x14C or k == 0x14D then
+        if key_shift() then
+            if k == 0x14C then top = max(top - 8, 0) else top += 8 end
+            picturechanged()
+        elseif k == 0x14C then shift(0, -1) else shift(0, 1) end
+    elseif k == 0x14E then
+        shift(1, 0)
+    elseif k == 0x14F then
+        shift(-1, 0)
+    elseif k == 27 then
+        if not changed then return false end
+        n = lettersonly("Save it first? Y, N or Esc")
+        if n == 'n' then return false end
+        if n == 'y' then
+            save()
+            if not changed then return false end
+        end
+    end
+    info()
+    return true
+end
+
+-- the arguments: picture|width of a sprite|its colours
+string arg = args()
+long k = find(arg, "|")
+bool loaded
+name = arg
+if k ~= NOT_FOUND then
+    name = sub(arg, 0, k)
+    arg = sub(arg, k + 1, 40)
+    neww = max(val(arg), 8)
+    k = find(arg, "|")
+    if k ~= NOT_FOUND then
+        if val(sub(arg, k + 1, 9)) == 3 then newcolours = 4 end
+    end
+end
+if not screen(320, 256, 5) then exit(103) end
+color(C_BACK, 0x101828)
+color(C_TEXT, 0xe0e0e0)
+color(C_BAR, 0x304890)
+color(C_MARK, 0xffe080)
+color(C_EMPTY, 0x283048)
+color(C_DOT, 0x506080)
+for i = 0, 15 do pal[i] = get_color(i) end
+if name ~= "" then loaded = load(name) end
+if lower(sub(name, max(len(name) - 5, 0), 5)) == ".l68i" then
+    name = sub(name, 0, len(name) - 5) .. ".iff"
+    changed = loaded
+end
+fw = clamp(neww, 8, 64)
+if loaded then
+    if newcolours == 16 and neww == 16 and high <= 64 and high >= 8 and wide % high == 0 then fw = max(high, 8) end
+else
+    if note1 == "" and name ~= "" then note1 = "A new picture: " .. name end
+    if note1 ~= "" and file_size(name) > 0 then name = "" end
+    if not newpicture(fw * 4, fw) then exit(103) end
+end
+most = newcolours
+for i = 0, wide * high - 1 do
+    if peek(pic + i) > 3 then
+        most = 16
+        break
+    end
+end
+fw = min(fw, max(wide, 1))
+if not loaded then
+    mem_fill(pic, wide * high, 0)
+end
+mem_copy(pic, undo, wide * high)
+remake()
+setpalette()
+setframes()
+everything()
+mouse_show(true)
+bool go = true
+long x
+long y
+while go do
+    k = inkey()
+    x = mouse_x()
+    y = mouse_y()
+    if mouse_button(0) or mouse_button(1) then
+        mouse_clicks()
+        if x >= EX and x < EX + fw * zoom and y >= EY and y < EY + min((high - top) * zoom, EDGE) then
+            if mouse_button(0) then draw(0) else draw(1) end
+        elseif mouse_button(0) then
+            if x >= PANEL and y >= 80 and y < 80 + (BUTTONS + 1) / 2 * 8 then
+                x = (y - 80) / 8 * 2 + min((x - PANEL) / 56, 1)
+                if x < BUTTONS then k = buttonkey[x] end
+            elseif x >= PANEL and y >= 172 and y < 204 then
+                x = min((x - PANEL) / 14, 7) + (y - 172) / 16 * 8
+                if x < most then
+                    pen = x
+                    palette()
+                end
+            elseif y >= STRIP then
+                x = (x + stripx()) / fw
+                if x < frames1 and x ~= frame then
+                    frame = x
+                    picturechanged()
+                end
+            end
+            while mouse_button(0) do vsync() end
+        end
+        mouse_clicks()
+    end
+    if k ~= 0 then go = command(k) end
+    -- the frames one after the other in the small window
+    if play1 and frames1 > 1 and frames() - tick >= 8 then
+        tick = frames()
+        shown = (shown + 1) % frames1
+        vsync()
+        small()
+    end
+end
+if saved then exit(1) end
+exit(0)

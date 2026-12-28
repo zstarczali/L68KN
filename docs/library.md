@@ -13,6 +13,11 @@ Made by tools/docs.py from library.txt.
 | `console()` | print and write go to the Shell window; no screen is opened. |
 | `run_program(name) -> long` | Run another L68KN program and come back: its exit code, -1 if it could not be loaded. |
 | `program_stack(address)` | The program started by the next run_program uses these 64 KB of yours as its stack, for example an array, instead of taking new memory. |
+| `program_args(text)` | What args() gives the program started by the next run_program. |
+| `shell(command) -> bool` | Give AmigaDOS a command, such as "copy a to ram:". Our own screen is away until it has ended; Run in front of it lets both go on. false: it could not be started. |
+| `debug_program(name) -> long` | For debuggers: like run_program, for a program that the editor made for its debugger. -2: it has stopped at its first statement and waits. |
+| `debug_go(how) -> long` | The program goes on; -2 when it stops again. 0: to a breakpoint or F10, 1: one statement, 2: not into functions, 3: out of the function, 4: end it, 5: show its picture until a key is pressed. |
+| `debug_info() -> long` | The address of longs about the stopped program: +20 where it stands, +24 its frame (a5), +28 its small variables (a4), +36 the number of breakpoints and from +40 on their addresses, +80 its first hunk. |
 
 ## Time
 
@@ -197,6 +202,7 @@ Made by tools/docs.py from library.txt.
 | `dir_close()` | End the list. |
 | `dir_drives()` | Start listing the drives: dir_next then returns DF0:, DH0:, RAM: ... |
 | `dir_path(name) -> string` | The whole path of a directory, such as Work:games/; "" is the current one. An empty text if there is none. |
+| `floppy(drive, command, address, length, place) -> long` | For whole tracks: a command of trackdisk.device for drive 0 to 3, the address is chip memory. 2: read, 3: write, 4: write what waits, 9: motor (length 1 or 0), 11: format, 14: is no disk in the drive?, 15: is it write-protected? Less than 0: an error. |
 
 ## Memory
 

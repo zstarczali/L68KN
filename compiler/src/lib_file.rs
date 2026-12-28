@@ -8,12 +8,13 @@
 use crate::asm::{self, Sym};
 use std::collections::HashMap;
 
-const SOURCES: [(&str, &str); 6] = [
+const SOURCES: [(&str, &str); 7] = [
     ("core.s", include_str!("../../runtime/core.s")),
     ("gfx.s", include_str!("../../runtime/gfx.s")),
     ("io.s", include_str!("../../runtime/io.s")),
     ("system.s", include_str!("../../runtime/system.s")),
     ("music.s", include_str!("../../runtime/music.s")),
+    ("debug.s", include_str!("../../runtime/debug.s")),
     ("tables.s", include_str!("../../runtime/tables.s")),
 ];
 
@@ -25,10 +26,10 @@ const KEYWORDS: [&str; 29] = [
 const TYPES: [&str; 8] = ["bool", "byte", "sbyte", "word", "sword", "long", "fixed", "string"];
 const SPECIAL: [&str; 6] = ["print", "write", "len", "str", "addr", "round"];
 /// The routines compiled code calls directly, in the order of `R_...`.
-const ROUTINES: [&str; 22] = [
+const ROUTINES: [&str; 23] = [
     "rt_mul", "rt_div", "rt_mod", "rt_fmul", "rt_fdiv", "rt_strcpy", "rt_cat_str", "rt_cat_int", "rt_cat_fixed", "rt_cat_bool",
     "rt_strcmp", "rt_print_str", "rt_print_int", "rt_print_fixed", "rt_print_bool", "rt_print_nl", "rt_print_sp", "rt_copy",
-    "rt_clear", "rt_callmain", "rt_target", "rt_uservbl",
+    "rt_clear", "rt_callmain", "rt_target", "rt_uservbl", "rt_step",
 ];
 
 pub struct Library {

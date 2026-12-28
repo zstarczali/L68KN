@@ -54,10 +54,19 @@ rt_start:
 	cmp.l #'HILD',d7
 	bne.s .nochild
 	st rt_child(a4)
+	cmp.l #'DBUG',d3
+	bne.s .nodbg
+	move.l d2,rt_dbg(a4)
+.nodbg:
 	cmp.l #'STCK',d4
 	bne.s .nochild
 	move.l d5,rt_lent(a4)		; the parent has memory for the stack
 .nochild:
+	lea rt_dbgoff,a0
+	tst.l rt_dbg(a4)
+	beq.s .step
+	lea rt_dbgstep,a0
+.step:	move.l a0,rt_step(a4)
 	moveq #1,d0
 	move.l d0,rt_ink(a4)
 	moveq #20,d0
@@ -243,7 +252,9 @@ rt_vblank:
 	move.l rt_uservbl(a4),d0
 	beq.s .no
 	move.l d0,a0
+	st rt_dbgint(a4)
 	jsr (a0)
+	clr.b rt_dbgint(a4)
 .no:	movem.l (sp)+,d2-d7/a2-a6
 	lea $dff000,a0
 	moveq #0,d0

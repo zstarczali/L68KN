@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.0
+
+A program can be made from the first line to the finished floppy without a PC.
+
+- Debugger in the editor (Ctrl D): steps, over and out of functions, places to stop (F9), F10 stops a running program,
+  the variables with their values, which can be changed, and the functions that called each other
+- `l68paint`, a program for sprites and pictures of up to 16 colours, with frames that can be seen moving; IFF ILBM
+- F6 opens what the line at the cursor names: a picture in `l68paint` or another program that you set, a sound, an
+  included text
+- F8 writes the program to a floppy that starts it, with its icon and the files of the drawer `disk`; or to an `.adf` file
+- Ctrl K makes a text the main program, which Ctrl R, Ctrl B and Ctrl D then take. An error in an included file opens it
+- The editor opens the texts of the last time again
+- `l68knc -g`, on the PC and the Amiga: lines and names of functions in the program for debuggers such as MonAm
+- `l68knc`, the compiler for the Shell, is no longer on the floppy but in the drawer `amiga` of the archives; the room is
+  for your programs
+- `shell`, `floppy`, `program_args`, `debug_program`, `debug_go`, `debug_info`; the example `blocks.l68kn`
+
 ## 1.3.0
 
 - `Install` on the floppy puts L68KN on a hard disk, with the Installer of AmigaOS

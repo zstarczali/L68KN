@@ -910,7 +910,7 @@ function pngrows()
     window = (ncode + 7) & -4
     rowa = window + WINDOW
     rowb = rowa + ROWMAX
-    if rowb + ROWMAX > MAXCODE then
+    if rowb + ROWMAX > codetop then
         err("too little memory for this picture")
         return
     end

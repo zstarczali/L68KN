@@ -13,8 +13,9 @@ use std::process::ExitCode;
 
 const HELP: &str = "l68knc - the L68KN compiler for the Amiga (OCS and AGA)
 
-  l68knc prog.l68kn [-o prog] [--adf prog.adf]
-      compile to an Amiga executable; --adf also makes a floppy that starts it
+  l68knc prog.l68kn [-o prog] [--adf prog.adf] [-g]
+      compile to an Amiga executable; --adf also makes a floppy that starts it,
+      -g adds the lines and the names of the functions for a debugger
   l68knc --check prog.l68kn
       only look for errors
   l68knc --lib l68kn.lib
@@ -44,9 +45,9 @@ fn write(path: &Path, data: &[u8]) -> Result<(), String> {
     std::fs::write(path, data).map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
-fn compile(path: &Path) -> Result<compiler::Program, String> {
+fn compile(path: &Path, debug: bool) -> Result<compiler::Program, String> {
     let dir = path.parent().unwrap_or(Path::new(""));
-    compiler::compile(path, None).map_err(|e| format!("{}:{}:{}: error: {}", dir.join(&e.file).display(), e.line, e.col, e.msg))
+    compiler::compile_for(path, None, debug as i32).map_err(|e| format!("{}:{}:{}: error: {}", dir.join(&e.file).display(), e.line, e.col, e.msg))
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -67,7 +68,7 @@ fn run(args: &[String]) -> Result<(), String> {
             l.consts.iter().for_each(|(n, v)| println!("{n} = {v}"));
             Ok(())
         }
-        ["--check", file] => compile(Path::new(file)).map(|_| ()),
+        ["--check", file] => compile(Path::new(file), false).map(|_| ()),
         ["--convert", kind, file] => {
             let k = match *kind {
                 "image" => 1,
@@ -112,7 +113,12 @@ fn run(args: &[String]) -> Result<(), String> {
             let mut out: PathBuf = path.with_extension("");
             let mut disk = None;
             let mut it = rest.iter();
+            let mut debug = false;
             while let Some(o) = it.next() {
+                if *o == "-g" {
+                    debug = true;
+                    continue;
+                }
                 let v = it.next().ok_or(format!("{o}: a file name is missing"))?;
                 match *o {
                     "-o" => out = v.into(),
@@ -123,7 +129,7 @@ fn run(args: &[String]) -> Result<(), String> {
             if out == path {
                 return Err("the output would overwrite the source".into());
             }
-            let p = compile(path)?;
+            let p = compile(path, debug)?;
             write(&out, &p.exe)?;
             println!("{}: {} bytes ({} of code: {} program + {} library)", out.display(), p.exe.len(), p.code_size, p.own_size, p.code_size - p.own_size);
             if let Some(f) = disk {
