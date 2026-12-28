@@ -1273,6 +1273,111 @@ fn ide_file_window() {
     assert_eq!(a.allocated.len(), a.start_hunks);
 }
 
+/// Scroll bars: pulled and clicked in the text, the help, the list of functions; names of texts at the right edge.
+#[test]
+fn ide_scroll_bars() {
+    let text: String = (1..=200).map(|i| format!("function f{i}() end\n")).collect();
+    let mut a = ide(false, &[("s.l68kn", &text), ("t.l68kn", "x\n")], "s.l68kn");
+    let point = |a: &mut Amiga, x: i16, y: i16| {
+        // twice as far in x: the screen has 640 pixels
+        a.events.push_back((2, 0, 0, -2000, -2000));
+        a.events.push_back((2, 0, 0, x / 2, y));
+    };
+    let button = |a: &mut Amiga, down: bool| a.events.push_back((2, if down { 0x68 } else { 0xe8 }, 0, 0, 0));
+    let shot = |a: &mut Amiga, n: &str| {
+        settle(a);
+        a.save_png(&format!("target/bar-{n}.png"));
+        a.bus.render().2
+    };
+    // what is on the screen after pulling is what a full redraw shows
+    let same = |a: &mut Amiga, n: &str| {
+        let before = shot(a, n);
+        a.keys("F1 esc");
+        settle(a);
+        assert!(before[640 * 8..640 * 240] == a.bus.render().2[640 * 8..640 * 240], "{n}");
+        before
+    };
+    let start = shot(&mut a, "text");
+    point(&mut a, 636, 12);
+    button(&mut a, true);
+    settle(&mut a);
+    for y in [3, 2, 1] {
+        a.events.push_back((2, 0, 0, 0, y));
+        settle(&mut a);
+    }
+    shot(&mut a, "slow");
+    a.events.push_back((2, 0, 0, 0, 80));
+    settle(&mut a);
+    button(&mut a, false);
+    let middle = same(&mut a, "middle");
+    assert!(start != middle);
+    // all the way down: the last line is seen; type there
+    button(&mut a, true);
+    settle(&mut a);
+    a.events.push_back((2, 0, 0, 0, 200));
+    settle(&mut a);
+    button(&mut a, false);
+    same(&mut a, "end");
+    a.text("--x");
+    a.keys("C-s");
+    settle(&mut a);
+    let got = String::from_utf8_lossy(&a.files["s.l68kn"]).into_owned();
+    let line = got.lines().position(|l| l.starts_with("--x")).unwrap();
+    assert!((165..175).contains(&line), "the cursor went to line {line}");
+    // clicks above the thumb: pages
+    for _ in 0..8 {
+        point(&mut a, 636, 10);
+        button(&mut a, true);
+        button(&mut a, false);
+        settle(&mut a);
+    }
+    same(&mut a, "top");
+    a.text("--y");
+    a.keys("C-s");
+    settle(&mut a);
+    let got = String::from_utf8_lossy(&a.files["s.l68kn"]).into_owned();
+    assert!(got.lines().position(|l| l.contains("--y")).unwrap() < 30);
+    // the help
+    a.keys("F10 right right right down ret");
+    a.keys("ret");
+    // without the bar and the pointer
+    let left = |p: Vec<[u8; 3]>| p.chunks(640).flat_map(|r| r[..600].to_vec()).collect::<Vec<_>>();
+    let page = left(shot(&mut a, "help"));
+    point(&mut a, 636, 200);
+    button(&mut a, true);
+    button(&mut a, false);
+    assert!(page != left(shot(&mut a, "help-page")));
+    point(&mut a, 636, 10);
+    button(&mut a, true);
+    button(&mut a, false);
+    assert!(page == left(shot(&mut a, "help-back")));
+    point(&mut a, 636, 9);
+    button(&mut a, true);
+    settle(&mut a);
+    a.events.push_back((2, 0, 0, 0, 120));
+    let pulled = left(shot(&mut a, "help-pulled"));
+    button(&mut a, false);
+    assert!(pulled != page && pulled == left(shot(&mut a, "help-pulled")));
+    a.keys("esc F2");
+    // functions: the bar, then a line
+    let list = shot(&mut a, "functions");
+    point(&mut a, 524, 205);
+    button(&mut a, true);
+    button(&mut a, false);
+    assert!(left(list) != left(shot(&mut a, "functions-page")));
+    a.keys("esc C-o t ret");
+    settle(&mut a);
+    // the second text, with its name at the right edge; a click on the first one
+    point(&mut a, 640 - 32 * 8 + 20, 3);
+    let two = shot(&mut a, "tabs");
+    button(&mut a, true);
+    button(&mut a, false);
+    assert!(two[640 * 8..640 * 240] != shot(&mut a, "tab-1")[640 * 8..640 * 240]);
+    a.keys("C-q y y");
+    assert_eq!(a.run(600), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+}
+
 /// The window of the compiler and the splash screen of Help -> About.
 #[test]
 fn ide_windows() {

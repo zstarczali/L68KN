@@ -13,6 +13,7 @@ const ROWS = 29         -- text lines on the screen
 const TOP = 1           -- the first of them
 const STATUS = 31
 const WIDTH = 80
+const TEXTW = 79          -- of the text; the last column is the scroll bar
 
 -- colours
 const C_BACK = 0
@@ -216,7 +217,7 @@ end
 -- The text being edited is in tx. The others wait in memory of their own, each
 -- with its undo list behind it.
 const MAXTAB = 6
-const TABS = 30             -- the first column of their names in the menu bar
+const TABS = 30             -- their names in the menu bar begin here or more to the right
 long tab                    -- the one being edited
 long ntab
 long tabmem[MAXTAB]
@@ -324,6 +325,11 @@ function tabwidth() -> long
     return min((WIDTH - TABS) / ntab, 16)
 end
 
+-- the names end at the right edge
+function tabstart() -> long
+    return WIDTH - ntab * tabwidth()
+end
+
 ---------------------------------------------------------------- the screen
 
 -- something else was drawn over the text: draw everything again
@@ -338,6 +344,7 @@ function cells(long row, long a)
     long e = s + WIDTH
     long c
     long b
+    if row >= TOP and row < TOP + ROWS then e -= 1 end
     a -= s
     while s < e do
         c = rowcol[a + s]
@@ -360,6 +367,57 @@ function cells(long row, long a)
     end
 end
 
+-- Scroll bars, one column wide. first, shown and total are lines (or bytes): what the
+-- window begins with, how much it shows and how much there is.
+long thumby                     -- the part that moves, in pixels from the top of the bar
+long thumbh
+long grab                       -- where the mouse holds it, -1: not at all
+long bary                       -- the one of the text as it is on the screen
+long barh
+
+function thumb(long rows1, long first, long shown, long total)
+    thumbh = rows1 * 8
+    thumby = 0
+    if total > shown then
+        thumbh = max(rows1 * 8 * shown / total, 8)
+        thumby = min(max((rows1 * 8 - thumbh) * first / (total - shown), 0), rows1 * 8 - thumbh)
+    end
+end
+
+function scrollbar(long row, long col, long rows1, long back)
+    fill_rect(col * 8, row * 8, 8, thumby, back)
+    fill_rect(col * 8, row * 8 + thumby, 8, thumbh, C_WORD)
+    fill_rect(col * 8, row * 8 + thumby + thumbh, 8, rows1 * 8 - thumby - thumbh, back)
+end
+
+-- the mouse button went down on the bar: the new first; on the thumb it is held from now on
+function barpress(long row, long rows1, long first, long shown, long total) -> long
+    long y = mouse_y() - row * 8
+    thumb(rows1, first, shown, total)
+    grab = -1
+    if y < thumby then
+        first -= shown
+    elseif y >= thumby + thumbh then
+        first += shown
+    else
+        grab = y - thumby
+    end
+    return max(min(first, total - shown), 0)
+end
+
+-- the first line while the thumb is held
+function bardrag(long row, long rows1, long first, long shown, long total) -> long
+    long way
+    if not mouse_button(0) then grab = -1 end
+    if grab < 0 or total <= shown then return first end
+    thumb(rows1, first, shown, total)
+    way = rows1 * 8 - thumbh
+    if way <= 0 then return first end
+    -- not moved: stay, one pixel may stand for many lines
+    if mouse_y() - row * 8 - grab == thumby then return first end
+    return max(min((mouse_y() - row * 8 - grab) * (total - shown) / way, total - shown), 0)
+end
+
 -- move the rows a to b - 1 up by n rows, down if n < 0
 function scrollrows(long a, long b, long n)
     long from = a
@@ -368,6 +426,7 @@ function scrollrows(long a, long b, long n)
     if size1 <= 0 then return end
     if n > 0 then from += n else to -= n end
     scroll_lines(a * 8, (b - a) * 8, n * 8)
+    barh = -1                   -- its column moved too
     mem_copy(addr(stext) + from * WIDTH, addr(stext) + to * WIDTH, size1 * WIDTH)
     mem_copy(addr(scol) + from * WIDTH, addr(scol) + to * WIDTH, size1 * WIDTH)
 end
@@ -405,7 +464,7 @@ function drawmenubar()
             if i == tab then name = filename else name = tabname[i] end
             name = stem(sub(name, len(dirof(name)), 60))
             if name == "" then name = "(no name)" end
-            a = TABS + i * w1
+            a = tabstart() + i * w1
             mem_copy(addr(name) + 1, addr(rowtext) + a + 1, min(len(name), w1 - 2))
             if i == tab then mem_fill(addr(rowcol) + a, w1, C_BACK + 16 * C_MARK) end
         end
@@ -525,7 +584,7 @@ end
 function show()
     long col = cur - linestart(cur)
     long row = curline - topline
-    if col < left or col >= left + WIDTH then
+    if col < left or col >= left + TEXTW then
         left = min(max(0, col - WIDTH / 2), 310)
         redraw = true
     end
@@ -547,6 +606,12 @@ function show()
     hi = max(hi, curline)
     drawrows(max(lo - topline, 0), min(hi - topline, ROWS - 1))
     if tail and hi - topline < ROWS - 1 then drawrows(ROWS - 1, ROWS - 1) end
+    thumb(ROWS, topline, ROWS, lines + 1)
+    if redraw or thumby ~= bary or thumbh ~= barh then
+        scrollbar(TOP, TEXTW, ROWS, C_BAR)
+        bary = thumby
+        barh = thumbh
+    end
     lo = curline
     hi = curline
     redraw = false
@@ -958,6 +1023,7 @@ function choosefile() -> string
         came = ""
         first = 0
         old = -1
+        grab = -1
         mouse_clicks()
         while true do
             if sel < first or sel >= first + LISTROWS then
@@ -967,17 +1033,14 @@ function choosefile() -> string
             for i = 0, LISTROWS - 1 do
                 if old < 0 or first + i == old or first + i == sel then filerow(i, first + i, first + i == sel and sel < nlist) end
             end
-            -- more above and below: a click there turns the page
-            ink(C_MARK)
-            paper(C_BAR)
-            at(W_ROW + 2, W_COL + 40)
-            if first > 0 then write("^") else write(" ") end
-            at(W_ROW + 1 + LISTROWS, W_COL + 40)
-            if first + LISTROWS < nlist then write("v") else write(" ") end
+            thumb(LISTROWS, first, LISTROWS, nlist)
+            scrollbar(W_ROW + 2, W_COL + 40, LISTROWS, C_BACK)
             old = sel
             k = 0
             while k == 0 do
                 k = inkey()
+                x = bardrag(W_ROW + 2, LISTROWS, first, LISTROWS, nlist)
+                if k == 0 and x ~= first then k = -1 end
                 if mouse_clicks() > 0 then
                     x = mouse_x() / 8 - W_COL
                     y = mouse_y() / 8 - W_ROW
@@ -987,7 +1050,8 @@ function choosefile() -> string
                         if x >= 29 then k = 27 elseif x >= 16 then k = 9 else k = 8 end
                     elseif y >= 2 and y < 2 + LISTROWS then
                         if x >= 39 then
-                            if y < 2 + LISTROWS / 2 then k = K_LEFT else k = K_RIGHT end
+                            x = barpress(W_ROW + 2, LISTROWS, first, LISTROWS, nlist)
+                            if x ~= first then k = -1 end
                         elseif first + y - 2 < nlist then
                             sel = first + y - 2
                             k = 13
@@ -996,6 +1060,12 @@ function choosefile() -> string
                 end
             end
             if k == 27 then return "" end
+            if k == -1 then
+                -- the bar was moved: the marked line stays in the window
+                first = x
+                sel = clamp(sel, first, first + LISTROWS - 1)
+                old = -1
+            end
             if k == K_UP and sel > 0 then sel -= 1 end
             if k == K_DOWN and sel < nlist - 1 then sel += 1 end
             if k == K_LEFT then
@@ -1265,6 +1335,7 @@ function functionlist()
     end
     fill_rect(104, 24, 432, 192, C_BAR)
     rect(106, 26, 428, 188, C_TEXT)
+    grab = -1
     mouse_clicks()
     while true do
         if sel < first or sel >= first + 22 then
@@ -1294,20 +1365,33 @@ function functionlist()
                 write_mem(rowtext, 50)
             end
         end
+        thumb(22, first, 22, n)
+        scrollbar(4, 65, 22, C_BACK)
         old = sel
         k = 0
         while k == 0 do
             k = inkey()
+            p = bardrag(4, 22, first, 22, n)
+            if k == 0 and p ~= first then k = -1 end
             if mouse_clicks() > 0 then
                 k = 27
                 c = mouse_y() / 8 - 4
-                if c >= 0 and c < 22 and first + c < n and mouse_x() >= 104 and mouse_x() < 536 then
+                if c >= 0 and c < 22 and mouse_x() / 8 == 65 then
+                    k = 0
+                    p = barpress(4, 22, first, 22, n)
+                    if p ~= first then k = -1 end
+                elseif c >= 0 and c < 22 and first + c < n and mouse_x() >= 104 and mouse_x() < 536 then
                     sel = first + c
                     k = 13
                 end
             end
         end
         if k == 27 or k == 0x151 then break end
+        if k == -1 then
+            first = p
+            sel = clamp(sel, first, first + 21)
+            old = -1
+        end
         if k == 13 then
             setcursor(listpos[sel])
             topline = max(0, curline - 3)
@@ -1571,7 +1655,7 @@ function hlpline(long row, long p, bool marked)
     long e = p
     long k
     while e < hlpsize and code[e] ~= 10 do e += 1 end
-    k = min(e - p, WIDTH)
+    k = min(e - p, TEXTW)
     at(row, 0)
     paper(C_BACK)
     ink(C_TEXT)
@@ -1583,7 +1667,7 @@ function hlpline(long row, long p, bool marked)
         ink(C_BACK)
     end
     write_mem(addr(code) + p, k)
-    for j = k, WIDTH - 1 do write(" ") end
+    for j = k, TEXTW - 1 do write(" ") end
 end
 
 -- the list of pages; the number chosen or -1
@@ -1591,6 +1675,7 @@ function contents(long sel) -> long
     long k
     long old
     bar(0, " Contents: cursor keys, Return, Esc")
+    fill_rect(TEXTW * 8, 8, 8, 248, C_BACK)
     for r = 0, 30 do
         if r < npage then hlpline(r + 1, hlppage[r], r == sel) else hlpline(r + 1, hlpsize, false) end
     end
@@ -1636,6 +1721,8 @@ function hlpfind(long p) -> long
     return -1
 end
 
+const HELPSHOWN = 1400          -- about as many bytes are on a page: the bar counts bytes
+
 -- list: begin with the contents
 function help(bool list)
     long a = cur
@@ -1672,6 +1759,8 @@ function help(bool list)
         top = contents(0)
         if top >= 0 then top = hlppage[top] end
     end
+    grab = -1
+    mouse_clicks()
     while top >= 0 do
         if top ~= last then
             if last < 0 then bar(0, " Help: cursor keys, Space, Backspace   N P: page   C: contents   F: find   Esc") end
@@ -1681,8 +1770,25 @@ function help(bool list)
                 p = nextline(p)
             end
             last = top
+            thumb(31, top, HELPSHOWN, hlpsize)
+            scrollbar(1, TEXTW, 31, C_BAR)
         end
-        k = wait_key()
+        k = 0
+        while k == 0 do
+            k = inkey()
+            found = bardrag(1, 31, top, HELPSHOWN, hlpsize)
+            if k == 0 and found ~= top then
+                -- to the start of the line; the same line again is no news
+                found = backline(min(found + 1, hlpsize))
+                if found ~= top then k = -1 end
+            end
+            if mouse_clicks() > 0 and mouse_x() >= TEXTW * 8 and mouse_y() >= 8 then
+                k = 0
+                if barpress(1, 31, top, HELPSHOWN, hlpsize) < top then k = 8 end
+                if grab < 0 and k == 0 then k = 32 end
+            end
+        end
+        if k == -1 then top = found end
         if k >= 'A' and k <= 'Z' then k += 32 end
         if k == 27 or k == K_F1 then break end
         if k == K_DOWN or k == 13 then top = min(nextline(top), backline(hlpsize)) end
@@ -1871,6 +1977,54 @@ function mouseedit()
     goal = cur - linestart(cur)
 end
 
+-- line f becomes the first one on the screen; the cursor only moves if it has to
+function scrollto(long f)
+    long d = f - topline
+    long to = clamp(curline, f, f + ROWS - 1)
+    long p
+    lo = min(lo, curline)
+    hi = max(hi, curline)
+    if to ~= curline then
+        if mark >= 0 then redraw = true end
+        mark = -1
+        movegap(size())         -- the text is in one piece: this may be a long way
+        p = linestart(cur)
+        while curline < to do
+            while tx[p] ~= 10 do p += 1 end
+            p += 1
+            curline += 1
+        end
+        while curline > to do
+            p -= 1
+            while p > 0 do
+                if tx[p - 1] == 10 then break end
+                p -= 1
+            end
+            curline -= 1
+        end
+        cur = min(p + goal, lineend(p))
+    end
+    topline = f
+    if abs(d) < 8 and not redraw then
+        scrollrows(TOP, TOP + ROWS, d)
+        if d > 0 then hi = f + ROWS else lo = f end
+        if d > 0 then lo = min(lo, f + ROWS - d) else hi = max(hi, f - d) end
+    else
+        redraw = true
+    end
+    show()
+end
+
+function mousebar()
+    long f = barpress(TOP, ROWS, topline, ROWS, lines + 1)
+    if f ~= topline then scrollto(f) end
+    while mouse_button(0) do
+        f = bardrag(TOP, ROWS, topline, ROWS, lines + 1)
+        if f ~= topline then scrollto(f) end
+    end
+    grab = -1
+end
+
 -- the rows below a line move up or down by one
 function linemoved(long l, long n)
     long r = l - topline + 1
@@ -2047,9 +2201,9 @@ go = true
 while go do
     k = nextkey()
     if mouse_clicks() > 0 then
-        if mouse_y() < 8 and ntab > 1 and mouse_x() / 8 >= TABS then
+        if mouse_y() < 8 and ntab > 1 and mouse_x() / 8 >= tabstart() then
             message = ""
-            switchtab((mouse_x() / 8 - TABS) / tabwidth())
+            switchtab((mouse_x() / 8 - tabstart()) / tabwidth())
             show()
         elseif mouse_y() < 8 then
             k = 0
@@ -2059,7 +2213,7 @@ while go do
             show()
         elseif mouse_y() < (TOP + ROWS) * 8 then
             message = ""
-            mouseedit()
+            if mouse_x() >= TEXTW * 8 then mousebar() else mouseedit() end
         end
     end
     if k == 0x159 then

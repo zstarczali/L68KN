@@ -20,6 +20,7 @@ with their icons. An older version is replaced; examples that are there already 
 In the Shell, `l68knc prog.l68kn` writes the program `prog`.
 
 The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.
+A click on the scroll bar at the right edge turns the page, its bright part can be pulled with the mouse; the help and the lists have one too.
 Ctrl F finds, Ctrl E replaces, F2 lists the functions of the text; type a letter there to jump to a name.
 
 **On a PC** `l68knc prog.l68kn` does the same, and `l68knc prog.l68kn --adf prog.adf` also makes a floppy image that
@@ -342,7 +343,7 @@ have: a `Shape` stays a `Shape`.
 string s = "Score: " .. 500             -- .. joins; numbers become text
 s = s .. "!"
 print(s, len(s))                        -- 11 characters
-print(s[0] == 'S', chr(s[0]))           -- s[0] is the code of the first one
+print(s[0] == 'S', chr(s[0]))           -- s[0]: the code of the first one
 print(sub(s, 7, 3), find(s, "50"))      -- 500 7
 if find(s, "xyz") == NOT_FOUND then print("no xyz") end
 print(val("123") + 1, hex(255, 4), upper(s))
