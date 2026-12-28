@@ -7,7 +7,7 @@
 <p align="center"><em>The simplicity of Lua. The power of the 68000.</em></p>
 
 <p align="center">
-  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.2.0" src="https://img.shields.io/badge/version-1.2.0-brightgreen"></a>
+  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.3.0" src="https://img.shields.io/badge/version-1.3.0-brightgreen"></a>
   <a href="https://github.com/zstarczali/L68KN/actions/workflows/ci.yml"><img alt="build" src="https://img.shields.io/github/actions/workflow/status/zstarczali/L68KN/ci.yml?label=build"></a>
   <a href="https://github.com/zstarczali/L68KN/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/zstarczali/L68KN?color=blue"></a>
 </p>
@@ -29,13 +29,13 @@
 <p align="center">
   <a href="docs/language.md"><img alt="manual: English" src="https://img.shields.io/badge/manual-English-0a7bbb"></a>
   <a href="docs/library.md"><img alt="library: all functions" src="https://img.shields.io/badge/library-all%20functions-0a7bbb"></a>
-  <a href="examples/"><img alt="examples: 39 programs" src="https://img.shields.io/badge/examples-39%20programs-2ea44f"></a>
+  <a href="examples/"><img alt="examples: 41 programs" src="https://img.shields.io/badge/examples-41%20programs-2ea44f"></a>
 </p>
 
 A statically typed, Lua-like language that compiles to native 68000 machine code for the Commodore Amiga.
 No VM, no garbage collector. One program runs on an A500 (OCS, Kickstart 1.3) and on an A1200 (AGA).
 
-Status: **1.2.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
+Status: **1.3.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
 32-bit `long`, 16.16 `fixed`, strings, multi-dimensional arrays with initialisers, structs and classes with
 inheritance and virtual methods, screens with up to 32 colours on OCS and 256 on AGA, hardware scrolling in one or two
 layers, blitter graphics (lines, circles, ellipses,
@@ -71,11 +71,20 @@ The editor on the Amiga has all of the manual built in: F1.
 Start from the floppy `l68kn.adf`, in a [release](https://github.com/zstarczali/L68KN/releases) or made by
 `tools/build.sh`. It needs 1 MB of memory. The editor opens by itself.
 
+For a hard disk, start your Workbench, put in the floppy and double-click `Install`: a script for the Installer that is part
+of AmigaOS (Kickstart 2.04 or newer).
+
+The editor has two icons. `l68ide` takes the whole display. `l68wb` is the same editor on a screen of the system, as big as
+your Workbench, on graphics cards too: its menus are on the right mouse button, the Workbench and other programs go on
+beside it, and Amiga M goes from screen to screen.
+
 | Key | |
 |---|---|
 | Ctrl O, S, N, A, Q | open, save, new, save as, quit |
+| in the file window | Return: open, Backspace: the directory above, Tab: drives, a letter: the next name with it |
 | F4, Ctrl W | the next of up to 6 texts, close this one |
 | F2 | list of functions |
+| Ctrl L | format the code |
 | Ctrl R or F5 | save, compile and run; a key or click ends a finished program |
 | Ctrl B or F7 | save and compile; an error puts the cursor on its place |
 | Ctrl X, C, V, Z | cut, copy, paste, undo; without a selection X and C take the line |
@@ -102,7 +111,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 ```
 
 `--convert` knows `image` and `sprite` (PNG, IFF ILBM; `sprite32`, `sprite16x15` ... for wide ones and 15 colours), `sample` (WAV, IFF 8SVX) and `music` (ProTracker .mod). The VS Code extension is
-`dist/l68kn-1.2.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
+`dist/l68kn-1.3.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
 
 ## Examples
 
@@ -146,6 +155,8 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `life.l68kn` | Conway's Game of Life |
 | `files.l68kn` | a high score table that is kept on the disk |
 | `logfile.l68kn` | files read and written piece by piece |
+| `drives.l68kn` | the drives of the Amiga and what is on them: `dir_drives`, `dir_path` |
+| `screens.l68kn` | a screen among those of the system: `system_screen`, `menu_add`, `menu_item` |
 | `asm.l68kn` | 68000 assembler blocks inside a program: a plasma-like colour wash |
 
 `NAME=shooter FRAMES=600 cargo test pictures -- --ignored` in `compiler/` renders an example's display to

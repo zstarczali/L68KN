@@ -11,7 +11,14 @@ ver = re.search(r'^version = "(.*?)"', open("compiler/Cargo.toml").read(), re.M)
 platform, exe = sys.argv[1:] or ("amiga", None)
 root = f"l68kn-{ver}-{platform}"
 files = {"l68kn.adf": "dist/l68kn.adf", "amiga/l68ide": "dist/l68ide", "amiga/l68knc": "dist/l68knc-amiga",
-         "amiga/l68kn.lib": "dist/l68kn.lib", "amiga/l68kn.hlp": "dist/l68kn.hlp"}
+         "amiga/l68kn.lib": "dist/l68kn.lib", "amiga/l68kn.hlp": "dist/l68kn.hlp",
+         "amiga/Install": "assets/Install"}
+for f in ["l68ide.info", "Install.info", "examples.info"]:
+    files["amiga/" + f] = "assets/" + f
+files["amiga/l68wb"] = "dist/l68ide"
+files["amiga/l68wb.info"] = files["amiga/l68wb.icon"] = "assets/l68wb.icon"
+files["amiga/drawer.icon"] = files["amiga.info"] = "assets/drawer.icon"
+files["examples.info"] = "assets/examples.info"
 for f in ["CHANGELOG.md", "LICENSE", "docs/language.md", "docs/library.md"]:
     files[f] = f
 for f in subprocess.check_output(["git", "ls-files", "examples"], text=True).split():

@@ -1,0 +1,97 @@
+; Installs L68KN on a hard disk. For the Installer of Commodore and AmigaOS, version 1.24 or newer.
+; $VER: Install-L68KN 1.3 (28.12.2026)
+
+(set @app-name "L68KN")
+
+; the examples are in the drawer beside this one when this is the archive, not the floppy
+(set #examples "examples")
+(if (<> 2 (exists #examples (noreq))) (set #examples "/examples"))
+
+(if (< (/ (getversion) 65536) 37)
+	(abort "This installation needs Kickstart 2.04 or newer.\n\n"
+	       "With an older one start from the floppy, or copy the files with the Shell; "
+	       "L68KN itself runs on Kickstart 1.3 too.")
+)
+
+(if (not (exists "l68ide" (noreq)))
+	(abort "The files of L68KN are not here. Please start this from the L68KN floppy or its unpacked archive.")
+)
+
+(set @default-dest
+	(if (= 2 (exists "Work:" (noreq))) "Work:" "SYS:")
+)
+
+(welcome "\nThis installs L68KN, a Lua-like language for the Amiga: the editor, the compiler, "
+         "the manual and the examples.\n")
+
+(set #where
+	(askdir
+		(prompt "Where shall the drawer \"L68KN\" be made?")
+		(help "The drawer L68KN is made in the place that you choose. It needs about 900 KB.\n\n"
+		      "If there is one already, the programs in it are replaced.\n\n"
+		      @askdir-help)
+		(default @default-dest)
+	)
+)
+(set #to (tackon #where "L68KN"))
+(set #old (= 2 (exists #to (noreq))))
+(set @default-dest #to)
+
+; changed examples are worth more than new ones
+(set #copyexamples 1)
+(if (= 2 (exists (tackon #to "examples") (noreq)))
+	(set #copyexamples
+		(askbool
+			(prompt "\nThere are examples in this drawer already.\nReplace them? Changes that you made in them are lost.")
+			(help "Answer No if you changed the examples and want to keep them.")
+			(choices "Replace" "Keep")
+			(default 0)
+		)
+	)
+)
+
+(if (not #old) (makedir #to (help @makedir-help)))
+
+(working "Copying the programs")
+(copyfiles (source "l68ide") (dest #to))
+(complete 25)
+; the editor on a Workbench screen is the same program with another name
+(copyfiles (source "l68ide") (dest #to) (newname "l68wb"))
+(complete 45)
+(copyfiles (source "l68knc") (dest #to))
+(copyfiles (source "l68kn.lib") (dest #to))
+(copyfiles (source "l68kn.hlp") (dest #to))
+(complete 65)
+
+(working "Copying the icons")
+(copyfiles (source "l68ide.info") (dest #to))
+(copyfiles (source "l68wb.icon") (dest #to) (newname "l68wb.info"))
+(if (not (exists (cat #to ".info") (noreq)))
+	(copyfiles (source "drawer.icon") (dest #where) (newname "L68KN.info"))
+)
+(complete 70)
+
+(if #copyexamples
+	(
+		(working "Copying the examples")
+		(copyfiles (source #examples) (dest (tackon #to "examples")) (all))
+		(if (not (exists (tackon #to "examples.info") (noreq)))
+			(copyfiles (source "examples.info") (dest #to))
+		)
+	)
+)
+(complete 95)
+
+(startup @app-name
+	(prompt "The Shell can find the compiler l68knc and the editor in every drawer, if a line is added to S:User-Startup.")
+	(help "The line adds the drawer of L68KN to the path of commands. The editor works from its icon without it.\n\n"
+	      @startup-help)
+	(command (cat "Path \"" #to "\" ADD\n"))
+)
+(complete 100)
+
+(message "\nL68KN is installed.\n\n"
+         "l68wb: the editor on a screen beside the Workbench\n"
+         "l68ide: the editor with the whole display for itself\n\n"
+         "F1 or Help opens the manual.")
+(exit)

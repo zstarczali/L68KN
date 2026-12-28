@@ -10,10 +10,21 @@ place where the word is explained. Every function of the library is described in
 
 **On the Amiga** start from the L68KN floppy. The editor opens; Ctrl O shows the programs on the disk,
 Ctrl R compiles and runs the one in the editor. An Amiga 500 with Kickstart 1.3 and 1 MB of memory is enough.
+In the file window Return opens a file or a directory, Backspace goes to the directory above and Tab to the
+list of the drives; a letter jumps to the next name that begins with it, cursor left and right turn the page.
+
+To have L68KN on a hard disk, start the Workbench, put in the L68KN floppy and double-click `Install`. It runs with the
+Installer of AmigaOS.
+
+The icon `l68wb` starts the same editor on a screen of the system, as big as the Workbench: its menus are on the right
+mouse button, the Workbench and other programs go on beside it, Amiga M goes from screen to screen.
+
 In the Shell, `l68knc prog.l68kn` writes the program `prog`.
 
 The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.
-Ctrl F finds, Ctrl E replaces, F2 lists the functions of the text; type a letter there to jump to a name.
+A click on the scroll bar at the right edge turns the page, its bright part can be pulled with the mouse; the help and the lists have one too.
+Ctrl F finds, Ctrl E replaces, F2 lists the functions of the text; type a letter there to jump to a name. Ctrl L formats the code: every line stands
+4 spaces in for each block it is in.
 
 **On a PC** `l68knc prog.l68kn` does the same, and `l68knc prog.l68kn --adf prog.adf` also makes a floppy image that
 starts the program.
@@ -335,7 +346,7 @@ have: a `Shape` stays a `Shape`.
 string s = "Score: " .. 500             -- .. joins; numbers become text
 s = s .. "!"
 print(s, len(s))                        -- 11 characters
-print(s[0] == 'S', chr(s[0]))           -- s[0] is the code of the first one
+print(s[0] == 'S', chr(s[0]))           -- s[0]: the code of the first one
 print(sub(s, 7, 3), find(s, "50"))      -- 500 7
 if find(s, "xyz") == NOT_FOUND then print("no xyz") end
 print(val("123") + 1, hex(255, 4), upper(s))
@@ -543,7 +554,7 @@ jumps, volume, speed and tempo, and of the E effects fine slides, loops, retrigg
 
 ## 14. Files and memory
 
-<!-- file_load file_save file_open dir_open alloc peek poke run_program args -->
+<!-- file_load file_save file_open dir_open dir_drives dir_path alloc peek poke run_program args -->
 
 ```lua
 byte data[200]
@@ -575,7 +586,18 @@ end
 ```
 
 The system stays alive under a program, so files work at any time, also while a screen is open and music plays. Names
-may have a path: `df0:data/level1`.
+may have a path: `df0:data/level1`. `dir_drives()` lists the drives instead of a directory, and `dir_path("")` is the whole
+path of the current directory:
+
+```lua
+dir_drives()
+string d = dir_next()
+while d ~= "" do
+    print(d)                            -- DF0:, DH0:, RAM: ...
+    d = dir_next()
+end
+print(dir_path(""))                     -- such as Work:games/
+```
 
 Memory from `alloc` is given back at the end of the program, `alloc_chip` is for things the chips have to read.
 

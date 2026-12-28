@@ -1,0 +1,2 @@
+The icon l68wb starts the editor l68ide on a Workbench screen.
+The installer makes a program of this name on the hard disk.

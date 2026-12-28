@@ -1,6 +1,7 @@
 # Program
 exit(code) | End the program now. 0 means all is well.
 args() -> string | The command line behind the program's name.
+program_name() -> string | The name the program was started with, or the name of the icon.
 aga() -> bool | Is this an Amiga with the AGA chips (A1200, A4000)?
 console() | print and write go to the Shell window; no screen is opened.
 run_program(name) -> long | Run another L68KN program and come back: its exit code, -1 if it could not be loaded.
@@ -47,6 +48,10 @@ dual_screen(width, height) -> bool | Open two layers over each other, both this 
 layer(n) | Draw into and scroll layer 1 (in front) or 2 (behind) of a dual_screen.
 scroll_to(x, y) | This point of the screen or layer is seen in the left top corner. It costs no time. With double_buffer it happens at the next flip.
 screen_close() | Close the screen and give its memory back, for example before run_program. The next screen or print opens one again.
+system_screen(title) | screen() opens a screen of the system with this title among the others, with Kickstart 2.0 as big as the Workbench; text_columns, screen_width tell its size. It shows letters, rectangles, lines, points and scroll_lines, but no pictures, sprites and copper colours. "": screens of our own again.
+screen_back() | Put a system screen behind the others.
+menu_add(title) | A menu for the next system screen, opened with the right mouse button.
+menu_item(text, number) | An item of the last menu; inkey() returns the number when it is chosen: 512 or more is no key.
 screen_width() -> long | The width in pixels.
 screen_height() -> long | The height in pixels.
 color(number, $RRGGBB) | Set a colour. OCS uses the upper 4 bits of each part.
@@ -147,6 +152,8 @@ dir_open(name) -> bool | Start listing a directory, "" is the current one.
 dir_next() -> string | The next name, "" at the end.
 dir_is_dir() -> bool | Is the last name a directory?
 dir_close() | End the list.
+dir_drives() | Start listing the drives: dir_next then returns DF0:, DH0:, RAM: ...
+dir_path(name) -> string | The whole path of a directory, such as Work:games/; "" is the current one. An empty text if there is none.
 # Memory
 alloc(bytes) -> long | Memory full of zeros, or 0. It is given back at the end.
 alloc_chip(bytes) -> long | Memory the chips can reach.

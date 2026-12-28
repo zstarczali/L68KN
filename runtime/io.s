@@ -49,6 +49,8 @@ rt_input_on:
 	moveq #0,d1
 	lea rt_conio(a4),a1
 	jsr -444(a6)			; OpenDevice
+	tst.l rt_sysscr(a4)
+	bne.s .only			; the window gets the input
 	lea rt_inname(pc),a0
 	moveq #0,d0
 	moveq #0,d1
@@ -64,7 +66,7 @@ rt_input_on:
 	move.l a1,18(a0)
 	moveq #9,d0			; IND_ADDHANDLER
 	bsr.s rt_inputcmd
-	st rt_inon(a4)
+.only:	st rt_inon(a4)
 .no:	rts
 .io:	move.b #5,8(a1)
 	lea rt_inport(a4),a0
@@ -84,11 +86,14 @@ rt_input_off:
 	tst.b rt_inon(a4)
 	beq.s .no
 	clr.b rt_inon(a4)
+	move.l 4.w,a6
+	tst.l rt_sysscr(a4)
+	bne.s .only
 	moveq #10,d0			; IND_REMHANDLER
 	bsr.s rt_inputcmd
 	lea rt_inio(a4),a1
 	jsr -450(a6)			; CloseDevice
-	lea rt_conio(a4),a1
+.only:	lea rt_conio(a4),a1
 	jsr -450(a6)
 	moveq #0,d0
 	move.b rt_inport+15(a4),d0
@@ -179,6 +184,13 @@ rt_handler:
 
 	export inkey,()l		; the next key: a character, 256 + raw code of a special key, or 0
 inkey:	bsr rt_need_screen
+	bsr rt_poll
+	move.l rt_pick(a4),d0		; from a menu
+	beq.s .keys
+	clr.l rt_pick(a4)
+	clr.l rt_lastq(a4)
+	rts
+.keys:
 	move.l rt_qout(a4),d0
 	cmp.l rt_qin(a4),d0
 	beq.s .none
@@ -213,16 +225,17 @@ inkey:	bsr rt_need_screen
 	move.l rt_conio+20(a4),a6
 	jsr -48(a6)			; RawKeyConvert
 	cmp.l #1,d0
-	blt.s inkey			; a dead key
+	blt inkey			; a dead key
 	moveq #0,d0
 	move.b rt_conv(a4),d0
 	rts
-.none:	moveq #0,d0
+.none:	bsr rt_idle
+	moveq #0,d0
 	rts
 
 	export wait_key,()l
 wait_key:
-	bsr.s inkey
+	bsr inkey
 	tst.l d0
 	beq.s wait_key
 	rts
@@ -247,6 +260,7 @@ rt_qual:
 
 	export key,(l)b			; is the key with this raw code held?
 key:	bsr rt_need_screen
+	bsr rt_poll
 	move.l 4(sp),d1
 	and.w #127,d1
 	lea rt_keydown(a4),a0
@@ -317,6 +331,7 @@ key:	bsr rt_need_screen
 	export any_key,()b		; is any key held?
 any_key:
 	bsr rt_need_screen
+	bsr rt_poll
 	lea rt_keydown(a4),a0
 	moveq #31,d1
 	moveq #0,d0
@@ -337,7 +352,9 @@ any_key:
 rt_waitany:
 	move.l rt_qin(a4),rt_qout(a4)
 	clr.l rt_mclick(a4)
-.l:	move.l rt_qin(a4),d0
+.l:	bsr rt_poll
+	bsr rt_idle
+	move.l rt_qin(a4),d0
 	cmp.l rt_qout(a4),d0
 	bne.s .go
 	tst.l rt_mclick(a4)
@@ -392,6 +409,8 @@ mouse_y:
 	export mouse_button,(l)b	; 0 left, 1 right: is it held?
 mouse_button:
 	bsr rt_need_screen
+	bsr rt_poll
+	bsr rt_idle
 	move.l rt_mbut(a4),d1
 	move.l 4(sp),d2
 	moveq #0,d0
@@ -401,13 +420,14 @@ mouse_button:
 .no:	rts
 	export mouse_clicks,()l		; left clicks since the last call
 mouse_clicks:
+	bsr rt_poll
 	move.l rt_mclick(a4),d0
 	sub.l d0,rt_mclick(a4)
 	rts
 
 	export mouse_show,(b)v		; the pointer (hardware sprite 0)
 mouse_show:
-	bsr rt_need_screen
+	bsr rt_nosys			; the system has its own
 	move.b 7(sp),rt_ptron(a4)
 	bne.s .on
 	moveq #0,d0
@@ -930,10 +950,14 @@ rt_sndoff:
 	var rt_dirlock,4
 	var rt_cbuf2,260
 	var rt_dirkind,4
+	var rt_drives,260
+	var rt_drivep,4			; the next one for dir_next, 0: it lists a directory
 
 rt_dos_in:
 	tst.b rt_on(a4)
 	beq.s .no
+	tst.l rt_sysscr(a4)
+	bne.s .no
 	move.l rt_gfx(a4),a6
 	jsr -228(a6)
 	jsr -462(a6)			; DisownBlitter
@@ -943,6 +967,8 @@ rt_dos_in:
 rt_dos_out:
 	tst.b rt_on(a4)
 	beq.s .no
+	tst.l rt_sysscr(a4)
+	bne.s .no
 	move.l d0,-(sp)
 	move.l rt_gfx(a4),a6
 	jsr -456(a6)			; OwnBlitter
@@ -985,7 +1011,7 @@ file_load:
 
 	export file_save,(spl)b		; name, from, length
 file_save:
-	bsr.s rt_dos_in
+	bsr rt_dos_in
 	move.l 12(sp),a0
 	bsr.s rt_cstr
 	move.l #1006,d2
@@ -1070,7 +1096,7 @@ file_size:
 
 	export dir_open,(s)b		; list a directory ("" is the current one)
 dir_open:
-	bsr.s dir_close
+	bsr dir_close
 	bsr rt_dos_in
 	move.l 4(sp),a0
 	bsr rt_cstr
@@ -1088,6 +1114,19 @@ dir_open:
 dir_next:
 	move.l 4(sp),a0
 	clr.b (a0)
+	move.l rt_drivep(a4),d0
+	beq.s .dir
+	move.l d0,a1
+	moveq #0,d0
+	move.b (a1)+,d0
+	beq dir_close
+	move.b d0,(a0)+
+	subq.w #1,d0
+.d:	move.b (a1)+,(a0)+
+	dbra d0,.d
+	move.l a1,rt_drivep(a4)
+	rts
+.dir:
 	move.l rt_dirlock(a4),d4
 	beq.s .no
 	bsr rt_dos_in
@@ -1097,7 +1136,7 @@ dir_next:
 	jsr -108(a6)			; ExNext
 	bsr rt_dos_out
 	tst.l d0
-	beq.s dir_close
+	beq dir_close
 	move.l 4(sp),a0
 	lea rt_fib+8(a4),a1
 	move.l a0,a2
@@ -1117,6 +1156,7 @@ dir_is_dir:
 .no:	rts
 	export dir_close,()v
 dir_close:
+	clr.l rt_drivep(a4)
 	move.l rt_dirlock(a4),d4
 	beq.s .no
 	clr.l rt_dirlock(a4)
@@ -1125,6 +1165,132 @@ dir_close:
 	jsr -90(a6)
 	bra rt_dos_out
 .no:	rts
+
+; The device list of AmigaDOS: next, type (0 device, 2 volume), task, ..., startup at 28,
+; name at 40; all pointers are BPTRs. A disk drive is a device whose startup points to
+; a FileSysStartupMsg (unit, device name ...), or one that has a volume in it.
+	export dir_drives,()v		; list the drives: dir_next returns DF0:, DH0:, RAM: ...
+dir_drives:
+	bsr dir_close
+	move.l 4.w,a6
+	jsr -132(a6)			; Forbid
+	lea rt_drives(a4),a3
+	move.l a3,rt_drivep(a4)
+	move.l rt_dos(a4),a0
+	move.l 34(a0),a0		; the root node
+	move.l 24(a0),d0		; its info
+	lsl.l #2,d0
+	move.l d0,a0
+	move.l 4(a0),d4
+	lsl.l #2,d4
+	move.l d4,d3
+.dev:	tst.l d3
+	beq.s .end
+	move.l d3,a0
+	tst.l 4(a0)
+	bne.s .skip
+	move.l 40(a0),d0
+	lsl.l #2,d0
+	move.l d0,a1
+	cmp.l #$0352414d,(a1)		; RAM
+	beq.s .take
+	move.l 28(a0),d0
+	cmp.l #64,d0			; a small number is not a pointer
+	bcs.s .vol
+	lsl.l #2,d0
+	move.l d0,a2
+	tst.b (a2)			; a unit number, or the length of a text?
+	beq.s .take
+.vol:	move.l 8(a0),d1
+	beq.s .skip
+	move.l d4,d0
+.v:	tst.l d0
+	beq.s .skip
+	move.l d0,a2
+	moveq #2,d2
+	cmp.l 4(a2),d2
+	bne.s .vn
+	cmp.l 8(a2),d1
+	beq.s .take
+.vn:	move.l (a2),d0
+	lsl.l #2,d0
+	bra.s .v
+.take:	moveq #0,d0
+	move.b (a1)+,d0
+	beq.s .skip
+	cmp.w #30,d0
+	bhi.s .skip
+	lea rt_drives+224(a4),a2
+	cmp.l a2,a3
+	bcc.s .end
+	addq.b #1,d0
+	move.b d0,(a3)+
+	subq.w #2,d0
+.c:	move.b (a1)+,(a3)+
+	dbra d0,.c
+	move.b #':',(a3)+
+.skip:	move.l d3,a0
+	move.l (a0),d3
+	lsl.l #2,d3
+	bra.s .dev
+.end:	clr.b (a3)
+	moveq #1,d0
+	move.l d0,rt_fib+4(a4)		; dir_is_dir: yes
+	jmp -138(a6)			; Permit
+
+	export dir_path,(s)s		; the whole path of a directory, from the disk's name on
+dir_path:
+	move.l 8(sp),a0
+	clr.b (a0)
+	bsr rt_dos_in
+	move.l 4(sp),a0
+	bsr rt_cstr
+	moveq #-2,d2
+	jsr -84(a6)			; Lock
+	lea rt_cbuf2+255(a4),a3		; the path grows to the front
+	move.l d0,d4
+	beq rt_dos_out
+.up:	move.l d4,d1
+	lea rt_fib(a4),a0
+	move.l a0,d2
+	jsr -102(a6)			; Examine
+	move.l d4,d1
+	jsr -210(a6)			; ParentDir
+	move.l d0,d5
+	move.l d4,d1
+	jsr -90(a6)			; UnLock
+	moveq #'/',d0
+	tst.l d5
+	bne.s .sep
+	moveq #':',d0
+.sep:	move.b d0,-(a3)
+	lea rt_fib+8(a4),a0
+	move.l a0,a1
+.e:	tst.b (a0)+
+	bne.s .e
+	subq.l #1,a0
+.c:	cmp.l a0,a1
+	beq.s .cd
+	move.b -(a0),-(a3)
+	bra.s .c
+.cd:	lea rt_cbuf2+128(a4),a0
+	cmp.l a0,a3
+	bcs.s .long
+	move.l d5,d4
+	bne.s .up
+	move.l 8(sp),a0
+	lea rt_cbuf2+255(a4),a1
+	move.l a1,d0
+	sub.l a3,d0
+	move.b d0,(a0)+
+	subq.w #1,d0
+.w:	move.b (a3)+,(a0)+
+	dbra d0,.w
+	bra rt_dos_out
+.long:	move.l d5,d1
+	beq rt_dos_out
+	jsr -90(a6)
+	bra rt_dos_out
 
 	export program_stack,(l)v	; the next run_program: this memory is the program's stack
 program_stack:

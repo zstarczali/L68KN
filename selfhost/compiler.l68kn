@@ -3697,13 +3697,21 @@ function compile(long libn, string name) -> bool
     srclen = 0
     nseg = 0
     nfile = 1
+    plat_stage(0)
     readfile(name, 0, 0)
     if not failed then
+        plat_stage(1)
         for i = 0, 3 do src[srclen + i] = 0 end
         findextends()
         if not failed then pass0() end
-        if not failed then pass1() end
-        if not failed then pass2() end
+        if not failed then
+            plat_stage(2)
+            pass1()
+        end
+        if not failed then
+            plat_stage(3)
+            pass2()
+        end
     end
     return not failed
 end

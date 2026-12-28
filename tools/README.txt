@@ -12,8 +12,9 @@ WHAT IS IN THE PACKAGES
                         memory, Kickstart 1.3 or newer.
   amiga/                the same Amiga programs as files, for a hard disk:
                         l68ide (editor), l68knc (compiler for the Shell),
-                        l68kn.lib and l68kn.hlp. Keep them in one drawer.
-  examples/             39 programs with their pictures and sounds
+                        l68kn.lib and l68kn.hlp. Keep them in one drawer,
+                        or let Install put them on your hard disk.
+  examples/             41 programs with their pictures and sounds
   docs/                 the manual (manual.pdf, language.md) and all library
                         functions (library.md)
   l68kn-@VERSION@.vsix      the VS Code extension: Extensions -> ... ->
@@ -24,6 +25,11 @@ FIRST PROGRAM ON THE AMIGA
   Start from l68kn.adf (a real floppy, a Gotek, or DF0 of an emulator).
   Ctrl O opens an example, Ctrl R compiles and runs it, F1 opens the manual
   at the word under the cursor.
+
+ON A HARD DISK
+
+  Start your Workbench, put in the floppy and double-click Install. It runs
+  with the Installer of AmigaOS and needs Kickstart 2.04 or newer.
 
 FIRST PROGRAM ON THE PC
 

@@ -276,6 +276,31 @@ free(p)
     assert_eq!(o, "true 100 -1\n50 0 0 49 0\ntrue true true\n7 true true\nram.bin three true\ntrue false -1\n5678 18 true\n");
 }
 
+/// Drives and whole paths; a directory above the current one.
+#[test]
+fn drives_and_paths() {
+    let src = "
+dir_drives()
+string s = dir_next()
+while s ~= \"\" do
+    write(s, dir_is_dir(), \" \")
+    s = dir_next()
+end
+print(dir_next() == \"\", dir_path(\"\"), dir_path(\"/\"), dir_path(\"sub\"), dir_path(\"ram:\"), dir_path(\"none\") == \"\", dir_path(\"df1:\") == \"\")
+print(dir_open(\"/\"), dir_next(), dir_is_dir(), dir_next(), dir_is_dir(), dir_next() == \"\")
+print(make_dir(\"ram:x\"), make_dir(\"ram:x\"), file_exists(\"RAM:x\"), make_dir(\"ram:a/b\"), file_open(\"ram:a/c\", true))
+exit(0)";
+    let mut a = Amiga::new(false);
+    a.cwd = "disk:work/".into();
+    a.drives.insert(1, ("DF1".into(), "".into()));
+    a.files.insert("sub/x".into(), vec![1]);
+    a.files.insert("disk:top".into(), vec![1]);
+    a.start(&build(&format!("console()\n{src}")), "\n");
+    assert_eq!(a.run(100), Some(0));
+    assert_eq!(a.output, "DF0:true DF1:true RAM:true true disk:work/ disk: disk:work/sub/ ram disk: true true\n\
+        true top false work true true\ntrue false true false 0\n");
+}
+
 #[test]
 fn errors() {
     for (src, line, msg) in [
@@ -933,6 +958,10 @@ fn ide(aga: bool, files: &[(&str, &str)], arg: &str) -> Amiga {
     }
     a.start(&exe, &format!("{arg}\n"));
     a.run(100);
+    // the splash screen
+    a.save_png("target/ide-splash.png");
+    a.keys("esc");
+    a.run(100);
     a
 }
 
@@ -1025,7 +1054,7 @@ fn ide_shows_the_error() {
     let mut a = ide(true, &[("e.l68kn", "long a = 1\n\nprint(a, b)\n")], "e.l68kn");
     a.keys("C-b");
     settle(&mut a);
-    a.run(300);
+    a.run(150);
     a.text("a");
     a.keys("del C-s");
     settle(&mut a);
@@ -1162,6 +1191,405 @@ fn little_memory() {
     assert!(a.output.contains("Not enough"));
     assert_eq!(a.allocated.len(), a.start_hunks);
     assert_eq!(a.bus.wild, None);
+}
+
+/// The file window: up from the current directory, the drives, an empty drive, sorted names.
+#[test]
+fn ide_file_window() {
+    let mut a = ide(false, &[("b.l68kn", "bb"), ("A.l68kn", "aa"), ("b.l68kn.info", "x"), ("sub/s.l68kn", "ss")], "");
+    a.cwd = "disk:work/".into();
+    a.drives.insert(1, ("DF1".into(), "".into()));
+    a.drives.push(("DH0".into(), "Hard".into()));
+    a.devices();
+    a.files.insert("disk:up.l68kn".into(), b"up".to_vec());
+    for i in 0..45 {
+        a.files.insert(format!("Hard:many/f{i:02}.l68kn"), format!("{i}").into_bytes());
+    }
+    let shot = |a: &mut Amiga, n: &str| {
+        settle(a);
+        a.save_png(&format!("target/open-{n}.png"));
+    };
+    // types x in front of the text that was opened and saves it: which one was it?
+    let mark = |a: &mut Amiga, n: &str| {
+        settle(a);
+        a.text("x");
+        a.keys("C-s");
+        settle(a);
+        assert_eq!(a.files[n][0], b'x', "{n}");
+    };
+    a.keys("C-o");
+    shot(&mut a, "current");
+    a.keys("down ret"); // sub/, A, b
+    mark(&mut a, "A.l68kn");
+    a.keys("C-o s ret down ret");
+    settle(&mut a);
+    a.keys("C-o");
+    settle(&mut a);
+    a.keys("esc");
+    mark(&mut a, "sub/s.l68kn");
+    // sub -> work -> disk:
+    a.keys("C-o bs bs");
+    shot(&mut a, "up");
+    a.keys("down ret");
+    mark(&mut a, "disk:up.l68kn");
+    // above the disk are the drives: DF0, DF1 (empty), DH0, RAM
+    a.keys("C-o bs");
+    shot(&mut a, "drives");
+    a.keys("down ret");
+    shot(&mut a, "empty");
+    a.keys("down ret ret");
+    shot(&mut a, "many");
+    a.keys("right right");
+    shot(&mut a, "last");
+    a.keys("ret");
+    mark(&mut a, "Hard:many/f34.l68kn");
+    // the mouse: Drives, then DF0:, then A.l68kn through work/
+    a.keys("C-o");
+    settle(&mut a);
+    let click = |a: &mut Amiga, col: i16, row: i16| {
+        a.events.push_back((2, 0, 0, -2000, -2000));
+        a.events.push_back((2, 0, 0, col * 4, row * 8));
+        a.events.push_back((2, 0x68, 0, 0, 0));
+        a.events.push_back((2, 0xe8, 0, 0, 0));
+        settle(a);
+    };
+    click(&mut a, 40, 24);
+    shot(&mut a, "mouse");
+    let clicked = a.bus.render().2;
+    a.keys("esc C-o tab");
+    settle(&mut a);
+    assert!(clicked[..640 * 240] == a.bus.render().2[..640 * 240], "a click on Drives is the same as Tab");
+    // a click on DF0:, the first line, on work/ in it and on Parent
+    click(&mut a, 24, 6);
+    click(&mut a, 24, 7);
+    click(&mut a, 24, 24);
+    a.keys("u ret");
+    mark(&mut a, "disk:up.l68kn");
+    // DF0: is the disk of the current directory: the text that is open already, not a second one
+    assert_eq!(a.files["disk:up.l68kn"], b"xxup");
+    shot(&mut a, "same");
+    a.keys("esc C-q y y");
+    assert_eq!(a.run(600), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+}
+
+/// Scroll bars: pulled and clicked in the text, the help, the list of functions; names of texts at the right edge.
+#[test]
+fn ide_scroll_bars() {
+    let text: String = (1..=200).map(|i| format!("function f{i}() end\n")).collect();
+    let mut a = ide(false, &[("s.l68kn", &text), ("t.l68kn", "x\n")], "s.l68kn");
+    let point = |a: &mut Amiga, x: i16, y: i16| {
+        // twice as far in x: the screen has 640 pixels
+        a.events.push_back((2, 0, 0, -2000, -2000));
+        a.events.push_back((2, 0, 0, x / 2, y));
+    };
+    let button = |a: &mut Amiga, down: bool| a.events.push_back((2, if down { 0x68 } else { 0xe8 }, 0, 0, 0));
+    let shot = |a: &mut Amiga, n: &str| {
+        settle(a);
+        a.save_png(&format!("target/bar-{n}.png"));
+        a.bus.render().2
+    };
+    // what is on the screen after pulling is what a full redraw shows
+    let same = |a: &mut Amiga, n: &str| {
+        let before = shot(a, n);
+        a.keys("F1 esc");
+        settle(a);
+        assert!(before[640 * 8..640 * 240] == a.bus.render().2[640 * 8..640 * 240], "{n}");
+        before
+    };
+    let start = shot(&mut a, "text");
+    point(&mut a, 636, 12);
+    button(&mut a, true);
+    settle(&mut a);
+    for y in [3, 2, 1] {
+        a.events.push_back((2, 0, 0, 0, y));
+        settle(&mut a);
+    }
+    shot(&mut a, "slow");
+    a.events.push_back((2, 0, 0, 0, 80));
+    settle(&mut a);
+    button(&mut a, false);
+    let middle = same(&mut a, "middle");
+    assert!(start != middle);
+    // all the way down: the last line is seen; type there
+    button(&mut a, true);
+    settle(&mut a);
+    a.events.push_back((2, 0, 0, 0, 200));
+    settle(&mut a);
+    button(&mut a, false);
+    same(&mut a, "end");
+    a.text("--x");
+    a.keys("C-s");
+    settle(&mut a);
+    let got = String::from_utf8_lossy(&a.files["s.l68kn"]).into_owned();
+    let line = got.lines().position(|l| l.starts_with("--x")).unwrap();
+    assert!((165..175).contains(&line), "the cursor went to line {line}");
+    // clicks above the thumb: pages
+    for _ in 0..8 {
+        point(&mut a, 636, 10);
+        button(&mut a, true);
+        button(&mut a, false);
+        settle(&mut a);
+    }
+    same(&mut a, "top");
+    a.text("--y");
+    a.keys("C-s");
+    settle(&mut a);
+    let got = String::from_utf8_lossy(&a.files["s.l68kn"]).into_owned();
+    assert!(got.lines().position(|l| l.contains("--y")).unwrap() < 30);
+    // the help
+    a.keys("F10 right right right down ret");
+    a.keys("ret");
+    // without the bar and the pointer
+    let left = |p: Vec<[u8; 3]>| p.chunks(640).flat_map(|r| r[..600].to_vec()).collect::<Vec<_>>();
+    let page = left(shot(&mut a, "help"));
+    point(&mut a, 636, 200);
+    button(&mut a, true);
+    button(&mut a, false);
+    assert!(page != left(shot(&mut a, "help-page")));
+    point(&mut a, 636, 10);
+    button(&mut a, true);
+    button(&mut a, false);
+    assert!(page == left(shot(&mut a, "help-back")));
+    point(&mut a, 636, 9);
+    button(&mut a, true);
+    settle(&mut a);
+    a.events.push_back((2, 0, 0, 0, 120));
+    let pulled = left(shot(&mut a, "help-pulled"));
+    button(&mut a, false);
+    assert!(pulled != page && pulled == left(shot(&mut a, "help-pulled")));
+    a.keys("esc F2");
+    // functions: the bar, then a line
+    let list = shot(&mut a, "functions");
+    point(&mut a, 524, 205);
+    button(&mut a, true);
+    button(&mut a, false);
+    assert!(left(list) != left(shot(&mut a, "functions-page")));
+    a.keys("esc C-o t ret");
+    settle(&mut a);
+    // the second text, with its name at the right edge; a click on the first one
+    point(&mut a, 640 - 32 * 8 + 20, 3);
+    let two = shot(&mut a, "tabs");
+    button(&mut a, true);
+    button(&mut a, false);
+    assert!(two[640 * 8..640 * 240] != shot(&mut a, "tab-1")[640 * 8..640 * 240]);
+    a.keys("C-q y y");
+    assert_eq!(a.run(600), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+}
+
+/// Format code: the blocks, brackets, asm left alone; undone in one step; the examples are as they should be.
+#[test]
+fn ide_formats() {
+    let text = "function f(long x) -> long   \nif x > 2 then\n  return x -- a comment (with a bracket\n      elseif x == 1 then\nreturn 1\n        else\n\
+        while x < 9 do x += 1 end\nrepeat x += 1\n x -= 2\nuntil x < 0 or x > 9\nend\n   return 0\n end\n   \nbyte t[] = {\n1, 2,\n3 }\n   asm\n\
+        label:  nop\n        rts ; end\n      end\nenum\nRED1, BLUE1\nend\nclass A\nlong end1 = 1\nfunction g()\nend\nend\nprint(\"do (\", 'x')";
+    let want = "function f(long x) -> long\n    if x > 2 then\n        return x -- a comment (with a bracket\n    elseif x == 1 then\n        return 1\n    else\n        \
+        while x < 9 do x += 1 end\n        repeat x += 1\n            x -= 2\n        until x < 0 or x > 9\n    end\n    return 0\nend\n\nbyte t[] = {\n    1, 2,\n    3 }\nasm\n\
+        label:  nop\n        rts ; end\nend\nenum\n    RED1, BLUE1\nend\nclass A\n    long end1 = 1\n    function g()\n    end\nend\nprint(\"do (\", 'x')";
+    let mut a = ide(false, &[("t.l68kn", text)], "t.l68kn");
+    let got = |a: &Amiga, n: &str| String::from_utf8_lossy(&a.files[n]).into_owned();
+    a.keys("down down down down C-l C-s");
+    settle(&mut a);
+    a.save_png("target/ide-format.png");
+    assert_eq!(got(&a, "t.l68kn"), want);
+    a.keys("C-l X C-s bs");
+    settle(&mut a);
+    assert_eq!(got(&a, "t.l68kn"), want.replace("return 1", "Xreturn 1"), "the cursor is where it was, nothing more to do");
+    a.keys("C-z C-z C-z C-s");
+    settle(&mut a);
+    assert_eq!(got(&a, "t.l68kn"), text);
+    for n in ["classes", "shooter", "virtual", "asm", "tables", "drives", "screens", "life"] {
+        let src = String::from_utf8(file(&format!("examples/{n}.l68kn"))).unwrap().replace('\r', "");
+        let mut a = ide(false, &[("e.l68kn", &src)], "e.l68kn");
+        a.keys("C-l");
+        settle(&mut a);
+        a.run(1000);
+        a.keys("C-s");
+        settle(&mut a);
+        let now = got(&a, "e.l68kn");
+        for (i, (x, y)) in now.lines().zip(src.lines()).enumerate() {
+            assert_eq!(x, y, "{n}, line {}", i + 1);
+        }
+    }
+}
+
+/// No room for another text, a missing file, too little memory: a window says so, nothing is lost.
+#[test]
+fn ide_says_what_is_wrong() {
+    let names: Vec<String> = (1..=8).map(|i| format!("{i}.l68kn")).collect();
+    let texts: Vec<String> = (1..=8).map(|i| format!("text {i}\n")).collect();
+    let files: Vec<(&str, &str)> = names.iter().zip(&texts).map(|(n, t)| (n.as_str(), t.as_str())).collect();
+    let mut a = ide(false, &files, "1.l68kn");
+    for i in 2..=6 {
+        a.keys(&format!("C-o {i} ret"));
+        settle(&mut a);
+    }
+    let before = a.bus.render().2;
+    a.keys("C-o 7 ret");
+    settle(&mut a);
+    a.save_png("target/ide-full.png");
+    assert!(before != a.bus.render().2);
+    a.keys("esc");
+    settle(&mut a);
+    assert!(before[640 * 8..640 * 240] == a.bus.render().2[640 * 8..640 * 240], "the sixth text is still there");
+    // after closing one there is room
+    a.keys("C-w C-o 7 ret");
+    settle(&mut a);
+    a.text("x");
+    a.keys("C-s");
+    settle(&mut a);
+    assert_eq!(a.files["7.l68kn"], b"xtext 7\n");
+    // little memory
+    a.keys("C-w");
+    settle(&mut a);
+    a.limit = a.allocated.values().sum::<u32>();
+    a.keys("C-o 8 ret");
+    settle(&mut a);
+    a.save_png("target/ide-memory.png");
+    a.keys("esc C-q");
+    assert_eq!(a.run(600), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+}
+
+/// The window of the compiler and the splash screen of Help -> About.
+#[test]
+fn ide_windows() {
+    let png = file("examples/assets/ball.png");
+    let mut a = ide(false, &[("t.l68kn", "asset b = image(\"ball.png\")\nprint(1)\n")], "t.l68kn");
+    a.files.insert("ball.png".into(), png);
+    a.keys("C-b");
+    settle(&mut a);
+    a.run(3000);
+    a.save_png("target/ide-build.png");
+    let window = a.bus.render().2;
+    a.keys("esc");
+    settle(&mut a);
+    a.text("z");
+    a.keys("bs");
+    settle(&mut a);
+    a.save_png("target/ide-build-after.png");
+    let text = a.bus.render().2;
+    assert!(window != text);
+    // About leaves nothing behind
+    a.keys("F10 right right right down down ret");
+    settle(&mut a);
+    a.save_png("target/ide-about.png");
+    a.keys("ret F1 esc");
+    settle(&mut a);
+    assert!(text[640 * 8..640 * 240] == a.bus.render().2[640 * 8..640 * 240]);
+    a.keys("C-q y");
+    assert_eq!(a.run(600), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+}
+
+/// The editor as l68wb: a screen like the Workbench's, its menus, clicks everywhere.
+#[test]
+fn ide_on_a_system_screen() {
+    for workbench in [None, Some((640, 256, 2)), Some((1280, 720, 8)), Some((2560, 1440, 24)), Some((640, 200, 2))] {
+        system_screen(workbench);
+    }
+}
+fn system_screen(workbench: Option<(u16, u16, u32)>) {
+    println!("{workbench:?}");
+    let exe = compile(Path::new("../selfhost/ide.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    let mut a = Amiga::new(false);
+    a.name = "DH0:L68KN/l68wb".into();
+    a.workbench = workbench;
+    a.files.insert("l68kn.lib".into(), library().bytes.clone());
+    a.files.insert("l68kn.hlp".into(), file("docs/l68kn.hlp"));
+    let text: String = (1..=300).map(|i| format!("-- line {i} {}\n", "wide ".repeat(i % 60))).collect();
+    a.files.insert("t.l68kn".into(), text.into_bytes());
+    a.start(&exe, "t.l68kn\n");
+    let w = workbench.map_or(640, |b| b.0);
+    let picture = |a: &Amiga, n: &str| a.save_png(&format!("target/wb-{w}-{n}.png"));
+    let settle = |a: &mut Amiga| {
+        settle(a);
+        a.run(if w > 640 { 500 } else { 100 });
+    };
+    a.run(150);
+    picture(&a, "splash");
+    a.keys("esc");
+    settle(&mut a);
+    let line = |a: &Amiga, n: usize| a.bus.system.as_ref().unwrap().line(n);
+    let rows = |a: &Amiga| ((a.bus.system.as_ref().unwrap().h - 11) / 8).min(150) - 1;
+    assert_eq!(line(&a, 0).trim(), "t");
+    assert_eq!(line(&a, 1), "-- line 1 wide");
+    assert!(line(&a, rows(&a)).contains("Welcome"), "{:?}", line(&a, rows(&a)));
+    assert!(!a.bus.owned, "the blitter belongs to the system");
+    // what stays of the pictures after some work is what a full redraw shows
+    let same = |a: &mut Amiga| {
+        let before = a.bus.render().2;
+        a.keys("F1 esc");
+        settle(a);
+        let after = a.bus.render();
+        let wrong: Vec<_> = (0..before.len()).filter(|i| before[*i] != after.2[*i]).map(|i| (i % after.0, i / after.0)).collect();
+        assert!(wrong.is_empty(), "{:?} to {:?}", wrong.first(), wrong.last());
+    };
+    let click = |a: &mut Amiga, x: i16, y: i16| {
+        a.events.push_back((2, 0, 0, -9000, -9000));
+        a.events.push_back((2, 0, 0, x / 2, y));
+        a.events.push_back((2, 0x68, 0, 0, 0));
+        a.events.push_back((2, 0xe8, 0, 0, 0));
+        settle(a);
+    };
+    // the scroll bar: right at the edge, half of the text is some pages down
+    let (sw, sh) = a.bus.system.as_ref().map(|s| (s.text[0].len() as i16 * 8, s.h as i16)).unwrap();
+    let bar = sw.min(240 * 8) - 4;
+    click(&mut a, bar, sh.min(1200) - 60);
+    assert_ne!(line(&a, 1), "-- line 1 wide");
+    same(&mut a);
+    picture(&a, "text");
+    a.keys(&"down ".repeat(90));
+    a.keys(&"up ".repeat(120));
+    settle(&mut a);
+    same(&mut a);
+    // type where the mouse clicks
+    click(&mut a, 100, 20);
+    a.text("X");
+    settle(&mut a);
+    assert_eq!(&line(&a, 2)[12..13], "X");
+    // the menus: every item has its text; the list of functions, a new text, the first one by its name
+    assert_eq!(a.choose(1, 8), "Functions    F2");
+    settle(&mut a);
+    picture(&a, "functions");
+    a.keys("esc");
+    a.choose(0, 0);
+    settle(&mut a);
+    a.text("print(1) file_save(\"done\", \"ok\", 3)\nfunction f() end\n");
+    settle(&mut a);
+    click(&mut a, 20, 3);
+    assert_ne!(line(&a, 1), "print(1) file_save(\"done\", \"ok\", 3)");
+    a.keys("F4 C-a");
+    a.text("p.l68kn\n");
+    assert_eq!(a.choose(1, 8), "Functions    F2");
+    settle(&mut a);
+    picture(&a, "functions");
+    a.keys("esc C-o");
+    settle(&mut a);
+    picture(&a, "open");
+    a.keys("esc");
+    assert_eq!(a.choose(2, 0), "Build        Ctrl B");
+    settle(&mut a);
+    a.run(600);
+    picture(&a, "build");
+    a.keys("esc C-r");
+    settle(&mut a);
+    a.run(900);
+    assert!(a.bus.system.is_none(), "the program has the display");
+    assert_eq!(a.files["done"], b"\x02ok");
+    a.keys("a");
+    settle(&mut a);
+    assert!(line(&a, rows(&a)).contains("ended with code 0"));
+    assert_eq!(a.choose(3, 0), "Help         F1");
+    settle(&mut a);
+    picture(&a, "help");
+    a.keys("esc");
+    a.choose(0, 6);
+    a.keys("y y");
+    assert_eq!(a.run(900), Some(0));
+    assert!(a.bus.system.is_none());
+    assert_eq!(a.allocated.len(), a.start_hunks);
 }
 
 /// Big arrays in several hunks do not run into each other.

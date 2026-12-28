@@ -61,7 +61,7 @@ for sec, name, sig, text in entries:
     md += f"| `{sig}` | {text} |\n"
 keys = re.findall(r"^\s*const (\w+),(\S+)", open("runtime/io.s").read() + "\n" + open("runtime/gfx.s").read() + "\n" + open("runtime/core.s").read(), re.M)
 md += "\n## Constants\n\n" + ", ".join(f"`{k}`" for k, _ in keys) + "\n"
-bad = [l for l in hlp.split("\n") if len(l) > 80 or not l.isascii()]
+bad = [l for l in hlp.split("\n") if len(l) > 79 or not l.isascii()]
 if bad: sys.exit("l68kn.hlp: these lines are too long or have strange characters:\n" + "\n".join(bad))
 if hlp.count("\n= ") > 30 or len(hlp) > 85000: sys.exit("l68kn.hlp is too big for the editor")
 open("docs/l68kn.hlp", "w", newline="\n").write(hlp)

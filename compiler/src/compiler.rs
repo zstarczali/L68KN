@@ -7,7 +7,7 @@ use std::sync::{Mutex, OnceLock};
 
 #[allow(warnings, clippy::all)]
 mod core {
-    use super::{plat_asset_, plat_chip_, plat_code_, plat_load_, plat_long_, plat_open_, plat_out_, plat_put_, plat_read_};
+    use super::{plat_asset_, plat_chip_, plat_code_, plat_load_, plat_long_, plat_open_, plat_out_, plat_put_, plat_read_, plat_stage_};
     include!(concat!(env!("OUT_DIR"), "/core.rs"));
 }
 use core::*;
@@ -141,6 +141,8 @@ pub fn convert(kind: i32, path: &Path) -> Result<Vec<u8>, String> {
 unsafe fn plat_long_(v: i32) {
     host().out.extend_from_slice(&v.to_be_bytes());
 }
+/// The editor on the Amiga shows the steps.
+unsafe fn plat_stage_(_n: i32) {}
 unsafe fn plat_code_(n: i32) {
     (0..n as usize).for_each(|i| host().out.push(unsafe { A_code[i] }));
 }
