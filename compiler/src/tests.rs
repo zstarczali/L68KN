@@ -1359,6 +1359,13 @@ fn site_pictures() {
     shot(&mut a, "manual");
     a.text("c");
     shot(&mut a, "contents");
+    let mut a = ide(true, &refs, "cube.l68kn");
+    a.keys("C-o down down down down ret");
+    settle(&mut a);
+    a.keys("C-o down down down down down down down down down ret");
+    settle(&mut a);
+    a.keys("F2 down");
+    shot(&mut a, "functions");
     let mut a = ide(true, &refs, "tree.l68kn");
     a.keys("C-b");
     settle(&mut a);
