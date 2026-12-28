@@ -396,7 +396,7 @@ function drawmenubar()
     name = " File   Edit   Build   Help"
     mem_copy(addr(name) + 1, rowtext, len(name))
     if ntab == 1 then
-        name = "L68KN 1.1  F10: menu"
+        name = "L68KN 1.2  F10: menu"
         mem_copy(addr(name) + 1, addr(rowtext) + 59, len(name))
     else
         for i = 0, ntab - 1 do
@@ -1590,7 +1590,7 @@ function command(long k) -> bool
     elseif k == 0x402 then
         help(true)
     elseif k == 0x401 then
-        message = "L68KN 1.1.1, a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
+        message = "L68KN 1.2.0, a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
     elseif k == K_UP or k == K_DOWN then
         vertical = true
         if key_ctrl() then total = ROWS - 1 else total = 1 end
