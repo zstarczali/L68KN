@@ -3,7 +3,7 @@
 ## 1.1.1
 
 - Faster, measured on an A500 with 5 planes: `cls` 1.7 times, texts 2 times (transparent 1.4), filled circles and
-  triangles 1.4 to 1.8 times, `copy_screen` and `scroll_pixels` 1.2 times, images and `bob` 1.1 times
+  triangles 1.3 to 1.8 times, `copy_screen` and `scroll_pixels` 1.2 times, images and `bob` 1.1 times
 - `*`, `/` and `%` with a constant are up to 3 times as fast
 - The manual gave a wrong time for `cls`
 
