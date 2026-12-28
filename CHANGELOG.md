@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - `plot_list` draws many points in one call, for example the stars of a game
 - `sprite_set` is faster for sprites of 16 pixels

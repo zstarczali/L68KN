@@ -7,7 +7,7 @@
 <p align="center"><em>The simplicity of Lua. The power of the 68000.</em></p>
 
 <p align="center">
-  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.1.1" src="https://img.shields.io/badge/version-1.1.1-brightgreen"></a>
+  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.2.0" src="https://img.shields.io/badge/version-1.2.0-brightgreen"></a>
   <a href="https://github.com/zstarczali/L68KN/actions/workflows/ci.yml"><img alt="build" src="https://img.shields.io/github/actions/workflow/status/zstarczali/L68KN/ci.yml?label=build"></a>
   <a href="https://github.com/zstarczali/L68KN/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/zstarczali/L68KN?color=blue"></a>
 </p>
@@ -35,7 +35,7 @@
 A statically typed, Lua-like language that compiles to native 68000 machine code for the Commodore Amiga.
 No VM, no garbage collector. One program runs on an A500 (OCS, Kickstart 1.3) and on an A1200 (AGA).
 
-Status: **1.1.1** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
+Status: **1.2.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
 32-bit `long`, 16.16 `fixed`, strings, multi-dimensional arrays with initialisers, structs and classes with
 inheritance and virtual methods, screens with up to 32 colours on OCS and 256 on AGA, hardware scrolling in one or two
 layers, blitter graphics (lines, circles, ellipses,
@@ -102,7 +102,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 ```
 
 `--convert` knows `image` and `sprite` (PNG, IFF ILBM; `sprite32`, `sprite16x15` ... for wide ones and 15 colours), `sample` (WAV, IFF 8SVX) and `music` (ProTracker .mod). The VS Code extension is
-`dist/l68kn-1.1.1.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
+`dist/l68kn-1.2.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
 
 ## Examples
 
