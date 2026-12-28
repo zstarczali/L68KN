@@ -1,8 +1,148 @@
-# L68KN
+<p align="center">
+  <img src="assets/logo.png" alt="L68KN logo" width="500">
+</p>
 
-A small Lua-like language for the Commodore Amiga that compiles to 68000 machine code, with an editor that
-runs on the Amiga itself. It is the sister of LZ80N (ZX Spectrum Next). One program runs on an A500 (OCS,
-Kickstart 1.3) and on an A1200 (AGA).
+<h1 align="center">L68KN - A Lua-like language for the Amiga</h1>
+
+<p align="center"><em>The simplicity of Lua. The power of the 68000.</em></p>
+
+<p align="center">
+  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.0.0" src="https://img.shields.io/badge/version-1.0.0-brightgreen"></a>
+  <a href="https://github.com/zstarczali/L68KN/actions/workflows/ci.yml"><img alt="build" src="https://img.shields.io/github/actions/workflow/status/zstarczali/L68KN/ci.yml?label=build"></a>
+  <a href="https://github.com/zstarczali/L68KN/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/zstarczali/L68KN?color=blue"></a>
+</p>
+
+<p align="center">
+  <a href="selfhost/"><img alt="compiler: L68KN + Rust" src="https://img.shields.io/badge/compiler-L68KN%20%2B%20Rust-b7410e?logo=rust&logoColor=white"></a>
+  <a href="docs/language.md#15-the-copper-the-frame-interrupt-chip-sets"><img alt="target: 68000, OCS + AGA" src="https://img.shields.io/badge/target-68000%2C%20OCS%20%2B%20AGA-6f42c1"></a>
+  <a href="#build-and-run"><img alt="output: Amiga program or .adf" src="https://img.shields.io/badge/output-Amiga%20program%20%7C%20.adf-6f42c1"></a>
+  <a href="#on-the-amiga"><img alt="runs on: the Amiga too" src="https://img.shields.io/badge/runs%20on-the%20Amiga%20too-6f42c1"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/zstarczali/L68KN/commits"><img alt="last commit" src="https://img.shields.io/github/last-commit/zstarczali/L68KN"></a>
+  <a href="https://github.com/zstarczali/L68KN/commits"><img alt="commit activity" src="https://img.shields.io/github/commit-activity/m/zstarczali/L68KN"></a>
+  <a href="https://github.com/zstarczali/L68KN/issues"><img alt="issues" src="https://img.shields.io/github/issues/zstarczali/L68KN"></a>
+  <a href="https://github.com/zstarczali/L68KN/stargazers"><img alt="stars" src="https://img.shields.io/github/stars/zstarczali/L68KN?style=flat"></a>
+</p>
+
+<p align="center">
+  <a href="docs/language.md"><img alt="manual: English" src="https://img.shields.io/badge/manual-English-0a7bbb"></a>
+  <a href="docs/library.md"><img alt="library: all functions" src="https://img.shields.io/badge/library-all%20functions-0a7bbb"></a>
+  <a href="examples/"><img alt="examples: 33 programs" src="https://img.shields.io/badge/examples-33%20programs-2ea44f"></a>
+</p>
+
+A statically typed, Lua-like language that compiles to native 68000 machine code for the Commodore Amiga.
+No VM, no garbage collector. One program runs on an A500 (OCS, Kickstart 1.3) and on an A1200 (AGA).
+
+Status: **1.0.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
+32-bit `long`, 16.16 `fixed`, strings, multi-dimensional arrays with initialisers, structs and classes with
+inheritance, screens with up to 32 colours on OCS and 256 on AGA, blitter graphics (lines, circles, ellipses,
+triangles, PNG pictures, mirrored too), hardware sprites, copper colours, a frame interrupt, samples and
+ProTracker music, files, inline `asm`, and a test suite that runs the compiled programs and the editor in a
+built-in Amiga emulator. The compiler is written in L68KN and compiles itself. See the [changelog](CHANGELOG.md).
+
+L68KN is the sister of [LZ80N](https://github.com/zstarczali/LZ80N) for the ZX Spectrum Next.
+
+## Layout
+
+```
+selfhost/        the compiler, the assembler, the PNG/WAV/MOD converter and the editor, all in L68KN
+compiler/        l68knc for the PC: Rust around the same compiler source; the linker, the test Amiga, the tests
+runtime/         the library in 68000 assembly
+docs/            the manual and the list of library functions; the editor's help is made from them
+examples/        sample .l68kn programs
+editors/vscode   VS Code extension: highlighting, errors on save, help, build + run in WinUAE
+tools/           build, package and WinUAE scripts
+```
+
+## Documentation
+
+* [Manual](docs/language.md): the language, chapter by chapter, with a small program for everything
+* [Library](docs/library.md): every function
+* [Changelog](CHANGELOG.md)
+* [VS Code extension](editors/vscode/README.md)
+
+The editor on the Amiga has all of the manual built in: F1.
+
+## On the Amiga
+
+Start from the floppy `l68kn.adf`, in a [release](https://github.com/zstarczali/L68KN/releases) or made by
+`tools/build.sh`. It needs 1 MB of memory. The editor opens by itself.
+
+| Key | |
+|---|---|
+| Ctrl O, S, N, A, Q | open, save, new, save as, quit |
+| Ctrl R or F5 | save, compile and run; a key or click ends a finished program |
+| Ctrl B or F7 | save and compile; an error puts the cursor on its place |
+| Ctrl X, C, V, Z | cut, copy, paste, undo; without a selection X and C take the line |
+| Shift + cursor keys, mouse | select |
+| Ctrl + cursor keys | page up and down, start and end of the line |
+| Ctrl F, F3, Ctrl G | find, find next, go to line |
+| F1 or Help | the manual at the word under the cursor; C: contents, N P: pages, F: find |
+| F10 or mouse | menus |
+
+`l68knc prog.l68kn [output]` is the same compiler for the Shell. It has bigger tables, needs about 1 MB of
+free memory, and can compile itself.
+
+## Build and run
+
+You need [Rust](https://rustup.rs) and Python 3.
+
+```sh
+sh tools/build.sh                                  # everything into dist/, with the floppy l68kn.adf
+cd compiler && cargo test                          # all tests, some seconds
+dist/l68knc prog.l68kn                             # an Amiga program: prog
+dist/l68knc prog.l68kn --adf prog.adf              # and a floppy that starts it
+dist/l68knc --convert image ship.png               # optional: saves the Amiga compiler the work
+python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in build/uae.png
+```
+
+`--convert` knows `image`, `sprite`, `sample` (.wav) and `music` (ProTracker .mod). The VS Code extension is
+`dist/l68kn-1.0.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
+
+## Examples
+
+| File | Shows |
+|------|-------|
+| `hello.l68kn` | the first program |
+| `move.l68kn` | a first game: keyboard and joystick |
+| `numbers.l68kn` | `long` and `fixed` |
+| `strings.l68kn` | texts: joining, cutting, searching |
+| `tables.l68kn` | arrays that start with values: a menu and a bar chart |
+| `classes.l68kn` | structs, classes, inheritance |
+| `inherit.l68kn` | `class B extends A`, `super`, objects in fields |
+| `recursion.l68kn` | a fractal tree, the Towers of Hanoi |
+| `modules.l68kn` | a program in several files with `include` |
+| `math.l68kn` | `sin`, `cos`, `atan2` and `fixed` speeds |
+| `shapes.l68kn` | lines, circles and copper bars |
+| `planets.l68kn` | circles and ellipses, clipped at the edges of the screen |
+| `cube.l68kn` | a turning cube: `fill_triangle`, `sin`, `cos`, two screens in turn |
+| `text.l68kn` | letters: the character set, inks and papers |
+| `hires.l68kn` | 320 and 640 pixels across |
+| `palette.l68kn` | 256 colours of 16 million on AGA, 32 of 4096 on OCS |
+| `raster.l68kn` | colours by screen line with the copper, `interrupt frame` |
+| `layers.l68kn` | hardware sprites, bitplanes and copper colours over each other |
+| `images.l68kn` | PNG pictures drawn by the blitter on two screens in turn |
+| `flip.l68kn` | mirrored pictures (`draw_image_flip` with `FLIP_X`, `FLIP_Y`) |
+| `tiles.l68kn` | a map drawn from the tiles of one picture (`draw_image_part`) |
+| `bigmap.l68kn` | a big array: a cave of 720 x 22 cells made by chance |
+| `scroll.l68kn` | a landscape that scrolls 2 pixels in every frame |
+| `sprites.l68kn` | hardware sprites, moved with the joystick |
+| `shooter.l68kn` | a little space shooter |
+| `sound.l68kn` | a tune on two channels and a sampled drum |
+| `samples.l68kn` | `.wav` samples on four channels |
+| `piano.l68kn` | Paula's channels: a tune, a piano, a laser and noise |
+| `music.l68kn` | a ProTracker module with level meters |
+| `life.l68kn` | Conway's Game of Life |
+| `files.l68kn` | a high score table that is kept on the disk |
+| `logfile.l68kn` | files read and written piece by piece |
+| `asm.l68kn` | 68000 assembler blocks inside a program: a plasma-like colour wash |
+
+`NAME=shooter FRAMES=600 cargo test pictures -- --ignored` in `compiler/` renders an example's display to
+`compiler/target/picture-shooter-600.png` using the test Amiga.
+
+## Example
 
 ```lua
 asset ball = image("ball.png")
@@ -20,44 +160,13 @@ end
 exit(0)
 ```
 
-## On the Amiga
+## Actions
 
-Start from the floppy `dist/l68kn.adf`, which `sh tools/build.sh` makes (see below). It needs 1 MB of memory. The editor opens by itself.
-
-| Key | |
-|---|---|
-| Ctrl O, S, N, A, Q | open, save, new, save as, quit |
-| Ctrl R or F5 | save, compile and run; a key or click ends a finished program |
-| Ctrl B or F7 | save and compile; an error puts the cursor on its place |
-| Ctrl X, C, V, Z | cut, copy, paste, undo; without a selection X and C take the line |
-| Shift + cursor keys, mouse | select |
-| Ctrl + cursor keys | page up and down, start and end of the line |
-| Ctrl F, F3, Ctrl G | find, find next, go to line |
-| F1 or Help | the manual at the word under the cursor; C: contents, N P: pages, F: find |
-| F10 or mouse | menus |
-
-`l68knc prog.l68kn [output]` is the same compiler for the Shell. It has bigger tables, needs about 1 MB of
-free memory, and can compile itself.
-
-## On the PC
-
-```
-sh tools/build.sh                                  # everything into dist/
-dist/l68knc prog.l68kn                             # an Amiga program: prog
-dist/l68knc prog.l68kn --adf prog.adf              # and a floppy that starts it
-dist/l68knc --convert image ship.png               # optional: saves the Amiga compiler the work
-python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in build/uae.png
-```
-
-`tools/build.sh` needs Rust and Python 3. The VS Code extension is `dist/l68kn-1.0.0.vsix`: highlighting,
-errors, help, and F5 / Shift+F5 to run on an A1200 / A500 in WinUAE.
-
-## More
-
-- [The manual](docs/language.md), [the library](docs/library.md)
-- `examples/`: 33 programs, from `hello` to a little space `shooter`
-- [CLAUDE.md](CLAUDE.md): how the parts fit together
+* **build**: every push; the tests on Windows and Linux, the floppy as an artifact
+* **amiga**: by hand; only the Amiga package
+* **release**: a tag `v1.2.3`, or by hand; the archives for Windows, macOS and Linux (x64 and ARM64) and the Amiga
+* **publish**: by hand; uploads the archives of a release run to the web site
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Kickstart ROMs are not part of this project.
+L68KN is released under the [MIT License](LICENSE). Kickstart ROMs are not part of this project.

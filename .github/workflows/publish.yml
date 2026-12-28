@@ -1,0 +1,72 @@
+name: publish
+
+# Uploads the archives of a successful `release` run to the FTP download area (Actions -> publish -> Run workflow).
+# Leave the run ID empty to take the latest successful release run. Needs the FTP_PASSWORD repository secret.
+#
+# Uploaded: l68kn-<version>-<platform>.zip / .tar.gz (listed by the site's downloads/L68KN/index.php and served by
+# download.php?file=l68kn-...), l68kn.adf, manual.pdf, README.txt, CHANGELOG.md, LICENSE and SHA256SUMS.txt.
+# Archives of older versions are removed from the target directory, everything else there is kept.
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Successful release run ID (from its Actions URL); empty = latest"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: publish-l68kn-ftp
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish archives to FTP
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate source run
+        id: run
+        run: python3 tools/publish-ftp.py --validate-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          BUILD_RUN_ID: ${{ inputs.run_id }}
+
+      # the documents come from the commit the archives were built from
+      - name: Check out the release commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.run.outputs.sha }}
+          path: src
+
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.run.outputs.run_id }}
+          path: artifacts
+          merge-multiple: true
+
+      - name: Documents and checksums
+        run: |
+          v=$(grep -m1 '^version' src/compiler/Cargo.toml | cut -d'"' -f2)
+          mkdir files
+          cp artifacts/l68kn-"$v"-*.zip artifacts/l68kn-"$v"-*.tar.gz artifacts/l68kn.adf artifacts/manual.pdf files/
+          sed "s/@VERSION@/$v/g; s/@PLATFORM@/all platforms/g" src/tools/README.txt > files/README.txt
+          cp src/CHANGELOG.md src/LICENSE files/
+          cd files && sha256sum l68kn* > SHA256SUMS.txt
+          ls -l
+
+      - name: Upload to FTP
+        run: python3 tools/publish-ftp.py files
+        env:
+          FTP_HOST: ftpx.forpsi.com
+          FTP_USERNAME: www.c64va.pro
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+          FTP_DIRECTORY: /www/downloads/L68KN/

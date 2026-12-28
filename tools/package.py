@@ -1,23 +1,40 @@
-"""After tools/build.sh: the archives for a release, into dist/: a zip for this PC's system and the Amiga files alone."""
-import os, platform, re, sys, zipfile
+"""The archives of a release, after tools/build.sh; into dist/.
+
+package.py                       l68kn-<version>-amiga.zip: the floppy, the Amiga programs, examples, manual
+package.py linux-x64 l68knc      l68kn-<version>-linux-x64.tar.gz: the same with this compiler for the PC
+                                 (.zip for windows-*)
+
+dist/manual.pdf goes in when it is there (.github/workflows/release.yml makes it)."""
+import io, os, re, subprocess, sys, tarfile, zipfile
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 ver = re.search(r'^version = "(.*?)"', open("compiler/Cargo.toml").read(), re.M)[1]
-arch = {"amd64": "x64", "x86_64": "x64", "aarch64": "arm64"}.get(platform.machine().lower(), platform.machine().lower())
-system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
-exe = "l68knc.exe" if os.name == "nt" else "l68knc"
-amiga = [("dist/l68kn.adf", "l68kn.adf")] + [(f"dist/{f}", f"amiga/{n}") for f, n in
-    [("l68ide", "l68ide"), ("l68knc-amiga", "l68knc"), ("l68kn.lib", "l68kn.lib"), ("l68kn.hlp", "l68kn.hlp")]]
-docs = [(f, f) for f in ["README.md", "CHANGELOG.md", "LICENSE", "docs/language.md", "docs/library.md"]]
-tracked = os.popen("git ls-files examples").read().split()
-examples = [(f, f) for f in tracked]
-def pack(name, files):
-    root = f"l68kn-{ver}"
-    with zipfile.ZipFile(f"dist/{name}.zip", "w", zipfile.ZIP_DEFLATED) as z:
-        for src, dst in files:
-            i = zipfile.ZipInfo.from_file(src, f"{root}/{dst}")
-            i.external_attr = (0o755 if dst == exe else 0o644) << 16
-            i.compress_type = zipfile.ZIP_DEFLATED
-            z.writestr(i, open(src, "rb").read())
-    print(f"dist/{name}.zip", os.path.getsize(f"dist/{name}.zip"))
-pack(f"l68kn-{ver}-{system}-{arch}", [(f"dist/{exe}", exe), (f"dist/l68kn-{ver}.vsix", f"l68kn-{ver}.vsix")] + amiga + docs + examples)
-pack(f"l68kn-{ver}-amiga", amiga + docs + examples)
+platform, exe = sys.argv[1:] or ("amiga", None)
+root = f"l68kn-{ver}-{platform}"
+files = {"l68kn.adf": "dist/l68kn.adf", "amiga/l68ide": "dist/l68ide", "amiga/l68knc": "dist/l68knc-amiga",
+         "amiga/l68kn.lib": "dist/l68kn.lib", "amiga/l68kn.hlp": "dist/l68kn.hlp"}
+for f in ["CHANGELOG.md", "LICENSE", "docs/language.md", "docs/library.md"]:
+    files[f] = f
+for f in subprocess.check_output(["git", "ls-files", "examples"], text=True).split():
+    files[f] = f
+if os.path.exists("dist/manual.pdf"):
+    files["docs/manual.pdf"] = "dist/manual.pdf"
+if exe:
+    files[os.path.basename(exe)] = exe
+    files[f"l68kn-{ver}.vsix"] = f"dist/l68kn-{ver}.vsix"
+data = {n: open(f, "rb").read() for n, f in files.items()}
+readme = open("tools/README.txt", encoding="utf8").read().replace("@VERSION@", ver).replace("@PLATFORM@", platform)
+data["README.txt"] = readme.encode()
+mode = lambda n: 0o755 if exe and n == os.path.basename(exe) else 0o644
+if exe and not platform.startswith("windows"):
+    out = f"dist/{root}.tar.gz"
+    with tarfile.open(out, "w:gz") as t:
+        for n, d in sorted(data.items()):
+            i = tarfile.TarInfo(f"{root}/{n}")
+            i.size, i.mode, i.mtime = len(d), mode(n), int(os.path.getmtime("dist/l68kn.adf"))
+            t.addfile(i, io.BytesIO(d))
+else:
+    out = f"dist/{root}.zip"
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for n, d in sorted(data.items()):
+            z.writestr(f"{root}/{n}", d)
+print(out, os.path.getsize(out))

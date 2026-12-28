@@ -1,0 +1,36 @@
+name: amiga
+
+# Only the Amiga package: the floppy with the editor, the compiler, the manual and the examples, and the same
+# files for a hard disk, without the PC archives of `release`.
+#
+# Run it by hand: Actions -> amiga -> Run workflow (any branch). The result is a workflow artifact.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  amiga:
+    name: Amiga floppy and programs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: |
+          sh tools/build.sh
+          python3 tools/package.py
+          echo "name=$(basename dist/l68kn-*-amiga.zip .zip)-$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          mkdir out
+          python3 -m zipfile -e dist/l68kn-*-amiga.zip out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.name }}
+          path: out
+          if-no-files-found: error

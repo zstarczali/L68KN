@@ -22,6 +22,9 @@ A1200 in WinUAE; the picture is `build/name.png`. WinUAE needs `gfx_api=directdr
 
 The test Amiga is kinder than the real chips: look at new drawing code in WinUAE too.
 
+Releases: raise the version in `compiler/Cargo.toml` (+ lock), `editors/vscode/package.json`, `selfhost/ide.l68kn`, README and CHANGELOG, then
+push a tag `v…`; `.github/workflows` builds the archives (`tools/package.py`).
+
 Commits carry only the owner's name, no co-author line.
 
 Every new feature gets an example in `examples/` (the test `examples` runs them all).

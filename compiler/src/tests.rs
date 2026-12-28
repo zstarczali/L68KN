@@ -1011,3 +1011,38 @@ fn pictures() {
     println!("{:?}, {} instructions a frame", a.run(f), (a.instructions - n) / f as u64);
     a.save_png(&format!("target/picture-{name}-{f}.png"));
 }
+
+/// Pictures of the editor for the web page: cargo test site_pictures -- --ignored; target/site-*.png
+#[test]
+#[ignore]
+fn site_pictures() {
+    let mut files = Vec::new();
+    for n in ["classes", "cube", "files", "hello", "layers", "life", "music", "planets", "recursion", "shooter", "tiles"] {
+        files.push((format!("{n}.l68kn"), String::from_utf8(file(&format!("examples/{n}.l68kn"))).unwrap()));
+    }
+    let wrong = files[8].1.replace("print(\"Recursion\")", "prnt(\"Recursion\")");
+    files.push(("tree.l68kn".into(), wrong));
+    let refs: Vec<(&str, &str)> = files.iter().map(|(n, d)| (n.as_str(), d.as_str())).collect();
+    let shot = |a: &mut Amiga, n: &str| {
+        settle(a);
+        a.save_png(&format!("target/site-{n}.png"));
+    };
+    let mut a = ide(true, &refs, "shooter.l68kn");
+    a.keys("down down");
+    shot(&mut a, "editor");
+    a.keys("C-o");
+    shot(&mut a, "open");
+    a.keys("esc F10 right right down");
+    shot(&mut a, "menu");
+    a.keys("esc C-f");
+    a.text("draw_image_part");
+    a.keys("ret F1");
+    shot(&mut a, "manual");
+    a.text("c");
+    shot(&mut a, "contents");
+    let mut a = ide(true, &refs, "tree.l68kn");
+    a.keys("C-b");
+    settle(&mut a);
+    a.run(500);
+    shot(&mut a, "error");
+}

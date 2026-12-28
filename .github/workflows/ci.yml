@@ -1,0 +1,46 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # the compiler, the editor and the examples, run in the test Amiga
+      - name: Test
+        working-directory: compiler
+        run: cargo test --locked
+
+      - name: Build everything
+        run: sh tools/build.sh
+
+      # library.md, the help and the VS Code data must be the ones of the sources
+      - name: The generated documents are up to date
+        run: git diff --exit-code
+
+      # Actions -> this run -> Artifacts: the floppy with the editor and the examples
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: l68kn-adf
+          path: dist/l68kn.adf
