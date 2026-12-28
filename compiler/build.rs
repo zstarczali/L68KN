@@ -517,6 +517,7 @@ fn main() {
         ("plat_out".to_string(), f(&[Long], Bool)),
         ("plat_put".to_string(), f(&[Long, Long], Void)),
         ("plat_long".to_string(), f(&[Long], Void)),
+        ("plat_stage".to_string(), f(&[Long], Void)),
         ("plat_code".to_string(), f(&[Long], Void)),
         ("plat_chip".to_string(), f(&[Long], Void)),
     ]);

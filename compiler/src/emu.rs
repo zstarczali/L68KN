@@ -13,6 +13,8 @@ const DEV: u32 = 0x10000;
 const HEAP: u32 = 0x20000;
 const TASK: u32 = 0x12000;
 const MAGIC: u32 = 0x14000;
+/// The device list of AmigaDOS.
+const DEVICES: u32 = 0x16000;
 
 pub struct Bus {
     pub ram: Vec<u8>,
@@ -332,6 +334,15 @@ pub struct Amiga {
     freed: HashMap<u32, Vec<u32>>,
     pub allocated: HashMap<u32, u32>,
     open: HashMap<u32, (String, usize)>,
+    /// Locks: the whole path, a directory ends with : or /
+    locks: HashMap<u32, String>,
+    /// The current directory; names of `files` without a disk are in it.
+    pub cwd: String,
+    /// Drives and the disks in them.
+    pub drives: Vec<(String, String)>,
+    pub dirs: Vec<String>,
+    /// The disks take only so many bytes in one file.
+    pub disk_full: usize,
     next_handle: u32,
     vbl: u32,
     handler: u32,
@@ -414,6 +425,11 @@ impl Amiga {
             freed: HashMap::new(),
             allocated: HashMap::new(),
             open: HashMap::new(),
+            locks: HashMap::new(),
+            cwd: "disk:".into(),
+            drives: vec![("DF0".into(), "disk".into()), ("RAM".into(), "Ram Disk".into())],
+            dirs: vec![],
+            disk_full: usize::MAX,
             next_handle: 10,
             vbl: 0,
             handler: 0,
@@ -511,9 +527,75 @@ impl Amiga {
     fn cstr(&self, a: u32) -> String {
         self.bus.ram[a as usize..].iter().take_while(|c| **c != 0).map(|c| *c as char).collect()
     }
-    fn file(&self, name: &str) -> Option<String> {
+    /// The whole path of a name: `disk:dir/file`, in small letters.
+    fn full(&self, name: &str) -> String {
         let n = name.to_ascii_lowercase();
-        self.files.keys().find(|k| k.to_ascii_lowercase() == n).cloned()
+        let (mut dir, mut rest) = (self.cwd.to_ascii_lowercase(), n.as_str());
+        if let Some((d, r)) = n.split_once(':') {
+            let v = self.drives.iter().find(|x| x.0.eq_ignore_ascii_case(d)).map_or(d.to_string(), |x| x.1.to_ascii_lowercase());
+            (dir, rest) = (v + ":", r);
+        }
+        while let Some(r) = rest.strip_prefix('/') {
+            let d = dir.trim_end_matches('/');
+            dir = d[..d.rfind(['/', ':']).unwrap() + 1].to_string();
+            rest = r;
+        }
+        dir + rest
+    }
+    pub fn file(&self, name: &str) -> Option<String> {
+        let n = self.full(name);
+        self.files.keys().find(|k| self.full(k) == n).cloned()
+    }
+    fn is_dir(&self, full: &str) -> bool {
+        full == self.cwd.to_ascii_lowercase()
+            || self.drives.iter().any(|d| !d.1.is_empty() && format!("{}:", d.1.to_ascii_lowercase()) == full)
+            || full != ":" && self.files.keys().chain(&self.dirs).any(|k| self.full(k).starts_with(full))
+    }
+    fn lock(&mut self, path: String) -> u32 {
+        self.next_handle += 1;
+        self.locks.insert(self.next_handle, path);
+        self.next_handle
+    }
+    /// What is in a directory: names, those of directories end with /
+    fn list(&self, dir: &str) -> Vec<String> {
+        let mut v: Vec<String> = vec![];
+        for k in self.files.keys().chain(&self.dirs) {
+            let f = self.full(k);
+            if let Some(r) = f.strip_prefix(dir).filter(|r| !r.is_empty()) {
+                let own = if r.len() > k.len() { r } else { &k[k.len() - r.len()..] };
+                v.push(own.split_inclusive('/').next().unwrap().to_string());
+            }
+        }
+        v.sort();
+        v.dedup();
+        v
+    }
+    /// The device list: SER and CON are no disk drives.
+    pub fn devices(&mut self) {
+        self.bus.put(DOS + 34, DEVICES);
+        self.bus.put(DEVICES + 24, (DEVICES + 32) / 4);
+        let mut list = vec![("SER".to_string(), 0, 0, 0), ("CON".to_string(), 0, 0x777, 1)];
+        for (i, (d, v)) in self.drives.iter().enumerate() {
+            let task = 0x500 + i as u32 * 16;
+            list.push((d.clone(), 0, task, if d == "RAM" { 0 } else { (DEVICES + 64) / 4 }));
+            if !v.is_empty() {
+                list.push((v.clone(), 2, task, 0));
+            }
+        }
+        list.push(("AUX".into(), 0, 0x888, (DEVICES + 80) / 4));
+        self.bus.ram[DEVICES as usize + 80] = 4; // a text, not a FileSysStartupMsg
+        let at = |i: usize| DEVICES + 0x100 + i as u32 * 128;
+        self.bus.put(DEVICES + 36, at(0) / 4);
+        for (i, (name, kind, task, startup)) in list.iter().enumerate() {
+            let p = at(i);
+            self.bus.put(p, if i + 1 < list.len() { at(i + 1) / 4 } else { 0 });
+            self.bus.put(p + 4, *kind);
+            self.bus.put(p + 8, *task);
+            self.bus.put(p + 28, *startup);
+            self.bus.put(p + 40, (p + 64) / 4);
+            self.bus.ram[p as usize + 64] = name.len() as u8;
+            self.bus.ram[p as usize + 65..][..name.len()].copy_from_slice(name.as_bytes());
+        }
     }
 
     fn library_call(&mut self, base: u32, off: u32) {
@@ -573,7 +655,9 @@ impl Amiga {
                 let n = self.cstr(d(1));
                 let write = d(2) == 1006;
                 let key = self.file(&n);
-                if write || key.is_some() {
+                let full = self.full(&n);
+                let place = self.is_dir(&full[..full.rfind(['/', ':']).unwrap() + 1]);
+                if write && place || key.is_some() {
                     let key = key.unwrap_or(n);
                     if write {
                         self.files.insert(key.clone(), vec![]);
@@ -603,12 +687,17 @@ impl Amiga {
                 } else {
                     let name = self.open[&h].0.clone();
                     let pos = self.open[&h].1;
+                    let n = n.min(self.disk_full.saturating_sub(pos));
+                    let data = &data[..n];
+                    r = n as u32;
                     let f = self.files.get_mut(&name).unwrap();
                     f.resize(f.len().max(pos + n), 0);
-                    f[pos..pos + n].copy_from_slice(&data);
+                    f[pos..pos + n].copy_from_slice(data);
                     self.open.get_mut(&h).unwrap().1 += n;
                 }
-                r = n as u32;
+                if h == 1 {
+                    r = n as u32;
+                }
             }
             (DOS, 66) => {
                 let (h, to, mode) = (d(1), d(2) as i32, d(3) as i32);
@@ -635,35 +724,58 @@ impl Amiga {
             }
             (DOS, 84) => {
                 let n = self.cstr(d(1));
-                if n.is_empty() {
-                    self.dir = self.files.keys().cloned().collect();
-                    self.dir.sort();
-                    self.dir.reverse();
-                    r = 2;
-                } else if let Some(k) = self.file(&n) {
-                    self.next_handle += 1;
-                    r = self.next_handle;
-                    self.open.insert(r, (k, 0));
+                let mut f = self.full(&n);
+                if self.file(&n).is_some() {
+                    r = self.lock(f);
+                } else {
+                    if !f.ends_with([':', '/']) {
+                        f.push('/');
+                    }
+                    if self.is_dir(&f) {
+                        r = self.lock(f);
+                    }
                 }
             }
             (DOS, 90) => {
-                self.open.remove(&d(1));
+                if d(1) != 0 {
+                    assert!(self.locks.remove(&d(1)).is_some(), "UnLock of something else");
+                }
+            }
+            (DOS, 120) => {
+                let n = self.cstr(d(1));
+                let f = self.full(&n) + "/";
+                let parent = f[..f[..f.len() - 1].rfind(['/', ':']).unwrap() + 1].to_string();
+                if !self.is_dir(&f) && self.file(&n).is_none() && self.is_dir(&parent) {
+                    self.dirs.push(n + "/");
+                    r = self.lock(f);
+                }
+            }
+            (DOS, 210) => {
+                let p = self.locks[&d(1)].trim_end_matches('/').to_string();
+                if !p.ends_with(':') {
+                    r = self.lock(p[..p.rfind(['/', ':']).unwrap() + 1].to_string());
+                }
             }
             (DOS, 102 | 108) => {
                 let (lock, fib) = (d(1), d(2));
                 assert_eq!(fib % 4, 0);
-                let n = if lock != 2 {
-                    Some(self.open[&lock].0.clone())
-                } else if off == 108 {
+                let path = self.locks[&lock].clone();
+                let n = if off == 108 {
                     self.dir.pop()
                 } else {
-                    Some("disk".into())
+                    self.dir = if path.ends_with([':', '/']) { self.list(&path) } else { vec![] };
+                    self.dir.reverse();
+                    let end = path.trim_end_matches([':', '/']);
+                    let name = &end[end.rfind(['/', ':']).map_or(0, |i| i + 1)..];
+                    Some(format!("{name}{}", if path.ends_with([':', '/']) { "/" } else { "" }))
                 };
                 if let Some(n) = n {
-                    self.bus.put(fib + 4, if lock == 2 && off == 102 { 2 } else { -3i32 as u32 });
-                    self.bus.ram[fib as usize + 8..][..n.len()].copy_from_slice(n.as_bytes());
-                    self.bus.ram[fib as usize + 8 + n.len()] = 0;
-                    let size = self.files.get(&n).map_or(0, Vec::len) as u32;
+                    let name = n.trim_end_matches('/');
+                    self.bus.put(fib + 4, if n.ends_with('/') { 2 } else { -3i32 as u32 });
+                    self.bus.ram[fib as usize + 8..][..name.len()].copy_from_slice(name.as_bytes());
+                    self.bus.ram[fib as usize + 8 + name.len()] = 0;
+                    let full = if off == 108 { path + name } else { path };
+                    let size = self.file(&full).map_or(0, |k| self.files[&k].len()) as u32;
                     self.bus.put(fib + 124, size);
                     r = 1;
                 }
@@ -751,6 +863,7 @@ impl Amiga {
     }
 
     pub fn start(&mut self, exe: &[u8], args: &str) {
+        self.devices();
         let pc = self.load(exe).expect("not an executable");
         self.start_hunks = self.allocated.len();
         self.cpu.reset(&mut self.bus);

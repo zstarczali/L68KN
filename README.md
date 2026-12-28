@@ -48,7 +48,7 @@ L68KN is the sister of [LZ80N](https://github.com/zstarczali/LZ80N) for the ZX S
 ## Layout
 
 ```
-selfhost/        the compiler, the assembler, the PNG/IFF/WAV/MOD converter and the editor, all in L68KN
+selfhost/        the compiler, the assembler, the PNG/IFF/WAV/MOD converter, the editor and the installer, all in L68KN
 compiler/        l68knc for the PC: Rust around the same compiler source; the linker, the test Amiga, the tests
 runtime/         the library in 68000 assembly
 docs/            the manual and the list of library functions; the editor's help is made from them
@@ -71,9 +71,13 @@ The editor on the Amiga has all of the manual built in: F1.
 Start from the floppy `l68kn.adf`, in a [release](https://github.com/zstarczali/L68KN/releases) or made by
 `tools/build.sh`. It needs 1 MB of memory. The editor opens by itself.
 
+For a hard disk, start `install` on the floppy from the Workbench, or choose Help -> Install in the editor. It asks for a
+drive and a directory and copies everything there, with icons for the editor and its drawer.
+
 | Key | |
 |---|---|
 | Ctrl O, S, N, A, Q | open, save, new, save as, quit |
+| in the file window | Return: open, Backspace: the directory above, Tab: drives, a letter: the next name with it |
 | F4, Ctrl W | the next of up to 6 texts, close this one |
 | F2 | list of functions |
 | Ctrl R or F5 | save, compile and run; a key or click ends a finished program |

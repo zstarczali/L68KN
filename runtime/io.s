@@ -930,6 +930,8 @@ rt_sndoff:
 	var rt_dirlock,4
 	var rt_cbuf2,260
 	var rt_dirkind,4
+	var rt_drives,260
+	var rt_drivep,4			; the next one for dir_next, 0: it lists a directory
 
 rt_dos_in:
 	tst.b rt_on(a4)
@@ -1070,7 +1072,7 @@ file_size:
 
 	export dir_open,(s)b		; list a directory ("" is the current one)
 dir_open:
-	bsr.s dir_close
+	bsr dir_close
 	bsr rt_dos_in
 	move.l 4(sp),a0
 	bsr rt_cstr
@@ -1088,6 +1090,19 @@ dir_open:
 dir_next:
 	move.l 4(sp),a0
 	clr.b (a0)
+	move.l rt_drivep(a4),d0
+	beq.s .dir
+	move.l d0,a1
+	moveq #0,d0
+	move.b (a1)+,d0
+	beq dir_close
+	move.b d0,(a0)+
+	subq.w #1,d0
+.d:	move.b (a1)+,(a0)+
+	dbra d0,.d
+	move.l a1,rt_drivep(a4)
+	rts
+.dir:
 	move.l rt_dirlock(a4),d4
 	beq.s .no
 	bsr rt_dos_in
@@ -1097,7 +1112,7 @@ dir_next:
 	jsr -108(a6)			; ExNext
 	bsr rt_dos_out
 	tst.l d0
-	beq.s dir_close
+	beq dir_close
 	move.l 4(sp),a0
 	lea rt_fib+8(a4),a1
 	move.l a0,a2
@@ -1117,6 +1132,7 @@ dir_is_dir:
 .no:	rts
 	export dir_close,()v
 dir_close:
+	clr.l rt_drivep(a4)
 	move.l rt_dirlock(a4),d4
 	beq.s .no
 	clr.l rt_dirlock(a4)
@@ -1125,6 +1141,132 @@ dir_close:
 	jsr -90(a6)
 	bra rt_dos_out
 .no:	rts
+
+; The device list of AmigaDOS: next, type (0 device, 2 volume), task, ..., startup at 28,
+; name at 40; all pointers are BPTRs. A disk drive is a device whose startup points to
+; a FileSysStartupMsg (unit, device name ...), or one that has a volume in it.
+	export dir_drives,()v		; list the drives: dir_next returns DF0:, DH0:, RAM: ...
+dir_drives:
+	bsr dir_close
+	move.l 4.w,a6
+	jsr -132(a6)			; Forbid
+	lea rt_drives(a4),a3
+	move.l a3,rt_drivep(a4)
+	move.l rt_dos(a4),a0
+	move.l 34(a0),a0		; the root node
+	move.l 24(a0),d0		; its info
+	lsl.l #2,d0
+	move.l d0,a0
+	move.l 4(a0),d4
+	lsl.l #2,d4
+	move.l d4,d3
+.dev:	tst.l d3
+	beq.s .end
+	move.l d3,a0
+	tst.l 4(a0)
+	bne.s .skip
+	move.l 40(a0),d0
+	lsl.l #2,d0
+	move.l d0,a1
+	cmp.l #$0352414d,(a1)		; RAM
+	beq.s .take
+	move.l 28(a0),d0
+	cmp.l #64,d0			; a small number is not a pointer
+	bcs.s .vol
+	lsl.l #2,d0
+	move.l d0,a2
+	tst.b (a2)			; a unit number, or the length of a text?
+	beq.s .take
+.vol:	move.l 8(a0),d1
+	beq.s .skip
+	move.l d4,d0
+.v:	tst.l d0
+	beq.s .skip
+	move.l d0,a2
+	moveq #2,d2
+	cmp.l 4(a2),d2
+	bne.s .vn
+	cmp.l 8(a2),d1
+	beq.s .take
+.vn:	move.l (a2),d0
+	lsl.l #2,d0
+	bra.s .v
+.take:	moveq #0,d0
+	move.b (a1)+,d0
+	beq.s .skip
+	cmp.w #30,d0
+	bhi.s .skip
+	lea rt_drives+224(a4),a2
+	cmp.l a2,a3
+	bcc.s .end
+	addq.b #1,d0
+	move.b d0,(a3)+
+	subq.w #2,d0
+.c:	move.b (a1)+,(a3)+
+	dbra d0,.c
+	move.b #':',(a3)+
+.skip:	move.l d3,a0
+	move.l (a0),d3
+	lsl.l #2,d3
+	bra.s .dev
+.end:	clr.b (a3)
+	moveq #1,d0
+	move.l d0,rt_fib+4(a4)		; dir_is_dir: yes
+	jmp -138(a6)			; Permit
+
+	export dir_path,(s)s		; the whole path of a directory, from the disk's name on
+dir_path:
+	move.l 8(sp),a0
+	clr.b (a0)
+	bsr rt_dos_in
+	move.l 4(sp),a0
+	bsr rt_cstr
+	moveq #-2,d2
+	jsr -84(a6)			; Lock
+	lea rt_cbuf2+255(a4),a3		; the path grows to the front
+	move.l d0,d4
+	beq rt_dos_out
+.up:	move.l d4,d1
+	lea rt_fib(a4),a0
+	move.l a0,d2
+	jsr -102(a6)			; Examine
+	move.l d4,d1
+	jsr -210(a6)			; ParentDir
+	move.l d0,d5
+	move.l d4,d1
+	jsr -90(a6)			; UnLock
+	moveq #'/',d0
+	tst.l d5
+	bne.s .sep
+	moveq #':',d0
+.sep:	move.b d0,-(a3)
+	lea rt_fib+8(a4),a0
+	move.l a0,a1
+.e:	tst.b (a0)+
+	bne.s .e
+	subq.l #1,a0
+.c:	cmp.l a0,a1
+	beq.s .cd
+	move.b -(a0),-(a3)
+	bra.s .c
+.cd:	lea rt_cbuf2+128(a4),a0
+	cmp.l a0,a3
+	bcs.s .long
+	move.l d5,d4
+	bne.s .up
+	move.l 8(sp),a0
+	lea rt_cbuf2+255(a4),a1
+	move.l a1,d0
+	sub.l a3,d0
+	move.b d0,(a0)+
+	subq.w #1,d0
+.w:	move.b (a3)+,(a0)+
+	dbra d0,.w
+	bra rt_dos_out
+.long:	move.l d5,d1
+	beq rt_dos_out
+	jsr -90(a6)
+	bra rt_dos_out
 
 	export program_stack,(l)v	; the next run_program: this memory is the program's stack
 program_stack:

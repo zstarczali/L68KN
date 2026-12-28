@@ -7,6 +7,7 @@ Lua-like language for the Amiga (OCS + AGA). Sister of ../LZ80N.
   the Amiga, `compiler/src/compiler.rs` those for the PC.
 - `selfhost/ide.l68kn`, `l68knc.l68kn`: editor and Shell compiler. Table sizes: `limits.l68kn` (editor, must fit
   an Amiga with 1 MB) and `limits-big.l68kn`.
+- `selfhost/install.l68kn`: the installer for hard disks. `assets/make_icons.py` draws the Workbench icons (`assets/*.info`).
 - `runtime/*.s`: the library, assembled by `compiler/src/asm.rs` (asm blocks use asm68k.l68kn; a test compares the two). `export name,(signature)result`.
   a4 = small data, a5 = frame, the rest is scratch; arguments are longs, the last at 4(sp).
   `L68KN_RUNTIME=runtime` reads it from disk without a rebuild.

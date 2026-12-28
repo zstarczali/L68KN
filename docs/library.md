@@ -190,6 +190,8 @@ Made by tools/docs.py from library.txt.
 | `dir_next() -> string` | The next name, "" at the end. |
 | `dir_is_dir() -> bool` | Is the last name a directory? |
 | `dir_close()` | End the list. |
+| `dir_drives()` | Start listing the drives: dir_next then returns DF0:, DH0:, RAM: ... |
+| `dir_path(name) -> string` | The whole path of a directory, such as Work:games/; "" is the current one. An empty text if there is none. |
 
 ## Memory
 

@@ -6,6 +6,9 @@ include "asm68k.l68kn"
 include "convert.l68kn"
 include "amiga.l68kn"
 
+function progress(string s)
+end
+
 console()
 string line1 = args()
 string source = line1

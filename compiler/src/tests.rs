@@ -276,6 +276,31 @@ free(p)
     assert_eq!(o, "true 100 -1\n50 0 0 49 0\ntrue true true\n7 true true\nram.bin three true\ntrue false -1\n5678 18 true\n");
 }
 
+/// Drives and whole paths; a directory above the current one.
+#[test]
+fn drives_and_paths() {
+    let src = "
+dir_drives()
+string s = dir_next()
+while s ~= \"\" do
+    write(s, dir_is_dir(), \" \")
+    s = dir_next()
+end
+print(dir_next() == \"\", dir_path(\"\"), dir_path(\"/\"), dir_path(\"sub\"), dir_path(\"ram:\"), dir_path(\"none\") == \"\", dir_path(\"df1:\") == \"\")
+print(dir_open(\"/\"), dir_next(), dir_is_dir(), dir_next(), dir_is_dir(), dir_next() == \"\")
+print(make_dir(\"ram:x\"), make_dir(\"ram:x\"), file_exists(\"RAM:x\"), make_dir(\"ram:a/b\"), file_open(\"ram:a/c\", true))
+exit(0)";
+    let mut a = Amiga::new(false);
+    a.cwd = "disk:work/".into();
+    a.drives.insert(1, ("DF1".into(), "".into()));
+    a.files.insert("sub/x".into(), vec![1]);
+    a.files.insert("disk:top".into(), vec![1]);
+    a.start(&build(&format!("console()\n{src}")), "\n");
+    assert_eq!(a.run(100), Some(0));
+    assert_eq!(a.output, "DF0:true DF1:true RAM:true true disk:work/ disk: disk:work/sub/ ram disk: true true\n\
+        true top false work true true\ntrue false true false 0\n");
+}
+
 #[test]
 fn errors() {
     for (src, line, msg) in [
@@ -933,6 +958,10 @@ fn ide(aga: bool, files: &[(&str, &str)], arg: &str) -> Amiga {
     }
     a.start(&exe, &format!("{arg}\n"));
     a.run(100);
+    // the splash screen
+    a.save_png("target/ide-splash.png");
+    a.keys("esc");
+    a.run(100);
     a
 }
 
@@ -1162,6 +1191,180 @@ fn little_memory() {
     assert!(a.output.contains("Not enough"));
     assert_eq!(a.allocated.len(), a.start_hunks);
     assert_eq!(a.bus.wild, None);
+}
+
+/// The file window: up from the current directory, the drives, an empty drive, sorted names.
+#[test]
+fn ide_file_window() {
+    let mut a = ide(false, &[("b.l68kn", "bb"), ("A.l68kn", "aa"), ("b.l68kn.info", "x"), ("sub/s.l68kn", "ss")], "");
+    a.cwd = "disk:work/".into();
+    a.drives.insert(1, ("DF1".into(), "".into()));
+    a.drives.push(("DH0".into(), "Hard".into()));
+    a.devices();
+    a.files.insert("disk:up.l68kn".into(), b"up".to_vec());
+    for i in 0..45 {
+        a.files.insert(format!("Hard:many/f{i:02}.l68kn"), format!("{i}").into_bytes());
+    }
+    let shot = |a: &mut Amiga, n: &str| {
+        settle(a);
+        a.save_png(&format!("target/open-{n}.png"));
+    };
+    // types x in front of the text that was opened and saves it: which one was it?
+    let mark = |a: &mut Amiga, n: &str| {
+        settle(a);
+        a.text("x");
+        a.keys("C-s");
+        settle(a);
+        assert_eq!(a.files[n][0], b'x', "{n}");
+    };
+    a.keys("C-o");
+    shot(&mut a, "current");
+    a.keys("down ret"); // sub/, A, b
+    mark(&mut a, "A.l68kn");
+    a.keys("C-o s ret down ret");
+    settle(&mut a);
+    a.keys("C-o");
+    settle(&mut a);
+    a.keys("esc");
+    mark(&mut a, "sub/s.l68kn");
+    // sub -> work -> disk:
+    a.keys("C-o bs bs");
+    shot(&mut a, "up");
+    a.keys("down ret");
+    mark(&mut a, "disk:up.l68kn");
+    // above the disk are the drives: DF0, DF1 (empty), DH0, RAM
+    a.keys("C-o bs");
+    shot(&mut a, "drives");
+    a.keys("down ret");
+    shot(&mut a, "empty");
+    a.keys("down ret ret");
+    shot(&mut a, "many");
+    a.keys("right right");
+    shot(&mut a, "last");
+    a.keys("ret");
+    mark(&mut a, "Hard:many/f34.l68kn");
+    // the mouse: Drives, then DF0:, then A.l68kn through work/
+    a.keys("C-o");
+    settle(&mut a);
+    let click = |a: &mut Amiga, col: i16, row: i16| {
+        a.events.push_back((2, 0, 0, -2000, -2000));
+        a.events.push_back((2, 0, 0, col * 4, row * 8));
+        a.events.push_back((2, 0x68, 0, 0, 0));
+        a.events.push_back((2, 0xe8, 0, 0, 0));
+        settle(a);
+    };
+    click(&mut a, 40, 24);
+    shot(&mut a, "mouse");
+    let clicked = a.bus.render().2;
+    a.keys("esc C-o tab");
+    settle(&mut a);
+    assert!(clicked[..640 * 240] == a.bus.render().2[..640 * 240], "a click on Drives is the same as Tab");
+    // a click on DF0:, the first line, on work/ in it and on Parent
+    click(&mut a, 24, 6);
+    click(&mut a, 24, 7);
+    click(&mut a, 24, 24);
+    a.keys("u ret");
+    mark(&mut a, "disk:up.l68kn");
+    // DF0: is the disk of the current directory: the text that is open already, not a second one
+    assert_eq!(a.files["disk:up.l68kn"], b"xxup");
+    shot(&mut a, "same");
+    a.keys("esc C-q y y");
+    assert_eq!(a.run(600), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+}
+
+/// The window of the compiler and the splash screen of Help -> About.
+#[test]
+fn ide_windows() {
+    let png = file("examples/assets/ball.png");
+    let mut a = ide(false, &[("t.l68kn", "asset b = image(\"ball.png\")\nprint(1)\n")], "t.l68kn");
+    a.files.insert("ball.png".into(), png);
+    a.keys("C-b");
+    settle(&mut a);
+    a.run(3000);
+    a.save_png("target/ide-build.png");
+    let window = a.bus.render().2;
+    a.keys("esc");
+    settle(&mut a);
+    a.text("z");
+    a.keys("bs");
+    settle(&mut a);
+    a.save_png("target/ide-build-after.png");
+    let text = a.bus.render().2;
+    assert!(window != text);
+    // About leaves nothing behind
+    a.keys("F10 right right right down down down ret");
+    settle(&mut a);
+    a.save_png("target/ide-about.png");
+    a.keys("ret F1 esc");
+    settle(&mut a);
+    assert!(text[640 * 8..640 * 240] == a.bus.render().2[640 * 8..640 * 240]);
+    // no install here
+    a.keys("F10 right right right down down ret");
+    settle(&mut a);
+    a.keys("C-q y");
+    assert_eq!(a.run(600), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+}
+
+/// The installer: a new directory, again without touching the user's files, a full disk, itself.
+#[test]
+fn installer() {
+    let exe = compile(Path::new("../selfhost/install.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    let start = || {
+        let mut a = Amiga::new(false);
+        a.drives = [("DF0", "disk"), ("RAM", "Ram Disk"), ("DH0", "Hard")].map(|(d, v)| (d.into(), v.into())).to_vec();
+        for n in ["l68ide", "l68knc", "l68kn.lib", "l68kn.hlp", "l68ide.info", "examples.info", "drawer.icon", "examples/a.l68kn", "examples/lib/b.l68kn"] {
+            a.files.insert(n.into(), n.repeat(9000).into_bytes());
+        }
+        a.start(&exe, "\n");
+        a.run(30);
+        a
+    };
+    let on = |a: &Amiga, n: &str| a.file(n).map(|k| a.files[&k].clone());
+    let mut a = start();
+    a.save_png("target/install-1.png");
+    a.keys("ret");
+    a.run(60);
+    a.save_png("target/install-2.png");
+    a.keys("ret");
+    a.run(600);
+    a.save_png("target/install-3.png");
+    for n in ["l68ide", "l68knc", "l68kn.lib", "l68kn.hlp", "l68ide.info", "examples.info", "drawer.icon", "examples/a.l68kn", "examples/lib/b.l68kn"] {
+        assert!(on(&a, &format!("DH0:L68KN/{n}")) == Some(a.files[n].clone()), "{n}");
+    }
+    assert!(on(&a, "DH0:L68KN.info") == Some(a.files["drawer.icon"].clone()));
+    a.keys("ret");
+    assert_eq!(a.run(100), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+
+    // an update into Dev/L68, where an example was changed
+    let mut a = start();
+    a.files.insert("Hard:Dev/L68/examples/a.l68kn".into(), b"mine".to_vec());
+    a.files.insert("Hard:Dev/L68/l68ide".into(), b"old".to_vec());
+    a.keys("ret bs bs bs bs bs");
+    a.text("Dev/L68/\n");
+    a.run(700);
+    assert_eq!(on(&a, "DH0:Dev/L68/examples/a.l68kn").unwrap(), b"mine");
+    assert!(on(&a, "DH0:Dev/L68/l68ide") == Some(a.files["l68ide"].clone()));
+    assert!(on(&a, "DH0:Dev/L68.info").is_some());
+
+    // a full disk leaves no half files
+    let mut a = start();
+    a.disk_full = 70_000;
+    a.keys("ret ret");
+    a.run(600);
+    a.save_png("target/install-full.png");
+    assert!(on(&a, "DH0:L68KN/l68kn.lib").is_none());
+    a.keys("esc");
+    assert_eq!(a.run(100), Some(10));
+
+    // onto itself: nothing may be lost
+    let mut a = start();
+    a.keys("up up ret bs bs bs bs bs ret");
+    a.run(300);
+    a.save_png("target/install-itself.png");
+    assert_eq!(a.files["l68ide"].len(), 6 * 9000);
 }
 
 /// Big arrays in several hunks do not run into each other.

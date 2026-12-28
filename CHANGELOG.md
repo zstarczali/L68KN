@@ -1,5 +1,15 @@
 # Changelog
 
+## Next version
+
+- Installer for hard disks: `install` on the floppy, or Help -> Install in the editor
+- Workbench icons for the floppy, the editor, the installer, the examples and the drawer L68KN is installed in
+- Editor: a splash screen, also in Help -> About
+- Editor: the file window goes to the directories above the current one and to other drives; names are sorted, any
+  number of them up to 400, a letter jumps to a name, and it remembers the directory
+- Editor: compiling shows its steps and their times in a window in the middle of the screen, errors too
+- `dir_drives`, `dir_path`
+
 ## 1.2.0
 
 - `plot_list` draws many points in one call, for example the stars of a game

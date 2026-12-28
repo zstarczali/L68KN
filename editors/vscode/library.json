@@ -556,6 +556,14 @@
    "dir_close()",
    "End the list."
   ],
+  "dir_drives": [
+   "dir_drives()",
+   "Start listing the drives: dir_next then returns DF0:, DH0:, RAM: ..."
+  ],
+  "dir_path": [
+   "dir_path(name) -> string",
+   "The whole path of a directory, such as Work:games/; \"\" is the current one. An empty text if there is none."
+  ],
   "alloc": [
    "alloc(bytes) -> long",
    "Memory full of zeros, or 0. It is given back at the end."

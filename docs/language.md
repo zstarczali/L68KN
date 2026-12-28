@@ -10,6 +10,13 @@ place where the word is explained. Every function of the library is described in
 
 **On the Amiga** start from the L68KN floppy. The editor opens; Ctrl O shows the programs on the disk,
 Ctrl R compiles and runs the one in the editor. An Amiga 500 with Kickstart 1.3 and 1 MB of memory is enough.
+In the file window Return opens a file or a directory, Backspace goes to the directory above and Tab to the
+list of the drives; a letter jumps to the next name that begins with it, cursor left and right turn the page.
+
+To have L68KN on a hard disk, choose Install in the Help menu, or start `install` on the floppy from the
+Workbench. It asks for a drive and a directory and copies the editor, the compiler, this manual and the examples there,
+with their icons. An older version is replaced; examples that are there already stay as they are.
+
 In the Shell, `l68knc prog.l68kn` writes the program `prog`.
 
 The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.
@@ -543,7 +550,7 @@ jumps, volume, speed and tempo, and of the E effects fine slides, loops, retrigg
 
 ## 14. Files and memory
 
-<!-- file_load file_save file_open dir_open alloc peek poke run_program args -->
+<!-- file_load file_save file_open dir_open dir_drives dir_path alloc peek poke run_program args -->
 
 ```lua
 byte data[200]
@@ -575,7 +582,18 @@ end
 ```
 
 The system stays alive under a program, so files work at any time, also while a screen is open and music plays. Names
-may have a path: `df0:data/level1`.
+may have a path: `df0:data/level1`. `dir_drives()` lists the drives instead of a directory, and `dir_path("")` is the whole
+path of the current directory:
+
+```lua
+dir_drives()
+string d = dir_next()
+while d ~= "" do
+    print(d)                            -- DF0:, DH0:, RAM: ...
+    d = dir_next()
+end
+print(dir_path(""))                     -- such as Work:games/
+```
 
 Memory from `alloc` is given back at the end of the program, `alloc_chip` is for things the chips have to read.
 

@@ -1,0 +1,321 @@
+-- install.l68kn -- copies L68KN from its floppy (or an unpacked archive) to a hard disk.
+-- Started from the Workbench, the Shell or the editor (Help -> Install). Kickstart 1.3 or newer.
+
+const C_BACK = 0
+const C_TEXT = 1
+const C_BAR = 2
+const C_MARK = 3
+const K_UP = 0x14c
+const K_DOWN = 0x14d
+
+const MAXDRIVE = 14
+const MAXNAME = 150             -- in one directory
+const MAXDIR = 16
+string drive[MAXDRIVE]
+long ndrive
+string name1[MAXNAME]
+bool isdir[MAXNAME]
+string todo[MAXDIR]             -- the directories that are still to be copied
+long ntodo
+long buffer
+long bufsize = 65536
+long ncopied
+long nkept
+string problem                  -- "": all is well
+
+const PROGRAMS = 8
+string programs[PROGRAMS] = {"l68ide", "l68knc", "l68kn.lib", "l68kn.hlp", "l68ide.info", "examples.info", "install", "drawer.icon"}
+
+function clear(long a, long b)
+    fill_rect(0, a * 8, 640, (b - a + 1) * 8, C_BACK)
+end
+
+function line1(long row, string s, long colour1)
+    clear(row, row)
+    ink(colour1)
+    paper(C_BACK)
+    at(row, 4)
+    write(sub(s, 0, 74))
+end
+
+function frame(string foot)
+    cls(C_BACK)
+    fill_rect(0, 0, 640, 24, C_BAR)
+    ink(C_TEXT)
+    paper(C_BAR)
+    at(1, 4)
+    write("L68KN - installation on a hard disk")
+    footer(foot)
+end
+
+function footer(string foot)
+    fill_rect(0, 240, 640, 16, C_BAR)
+    ink(C_TEXT)
+    paper(C_BAR)
+    at(31, 4)
+    write(foot)
+end
+
+-- a key; a click is 1
+function getkey() -> long
+    long k = 0
+    while k == 0 do
+        k = inkey()
+        if mouse_clicks() > 0 then k = 1 end
+    end
+    return k
+end
+
+function driverow(long i, bool marked)
+    ink(C_TEXT)
+    paper(C_BACK)
+    if marked then
+        ink(C_BACK)
+        paper(C_MARK)
+    end
+    at(9 + i, 6)
+    write(" ", drive[i])
+    for j = len(drive[i]), 30 do write(" ") end
+end
+
+-- choose a drive: its number, -1: Esc
+function choosedrive() -> long
+    long sel = 0
+    long k
+    long y
+    string s
+    ndrive = 0
+    dir_drives()
+    while ndrive < MAXDRIVE do
+        s = dir_next()
+        if s == "" then break end
+        drive[ndrive] = s
+        ndrive += 1
+    end
+    dir_close()
+    -- a hard disk is what most people mean
+    for i = ndrive - 1, 0, -1 do
+        s = upper(sub(drive[i], 0, 2))
+        if s ~= "DF" and s ~= "RA" then sel = i end
+    end
+    frame("Cursor keys and Return, or the mouse    Esc: leave")
+    line1(5, "Where do you want to have L68KN?", C_MARK)
+    line1(6, "It needs a little more than 700 KB.", C_TEXT)
+    mouse_clicks()
+    while true do
+        for i = 0, ndrive - 1 do driverow(i, i == sel) end
+        k = getkey()
+        if k == 27 then return -1 end
+        if k == 13 and ndrive > 0 then return sel end
+        if k == K_UP and sel > 0 then sel -= 1 end
+        if k == K_DOWN and sel < ndrive - 1 then sel += 1 end
+        if k == 1 then
+            y = mouse_y() / 8 - 9
+            if y >= 0 and y < ndrive then return y end
+        end
+    end
+    return -1
+end
+
+-- let the user change a text; "" after Esc
+function edit(string s) -> string
+    long k
+    while true do
+        line1(9, "  " .. s .. "_", C_TEXT)
+        k = getkey()
+        if k == 27 then return "" end
+        if (k == 13 or k == 1) and len(s) > 0 then return s end
+        if k == 8 and len(s) > 0 then s = sub(s, 0, len(s) - 1)
+        elseif k >= 32 and k < 127 and len(s) < 60 then s = s .. chr(k) end
+    end
+    return ""
+end
+
+-- make a directory and those above it
+function makedirs(string path) -> bool
+    string part
+    for i = 0, len(path) - 1 do
+        if path[i] == '/' or i == len(path) - 1 then
+            part = path
+            if path[i] == '/' then part = sub(path, 0, i) end
+            if part[len(part) - 1] ~= ':' and not file_exists(part) then
+                if not make_dir(part) then return false end
+            end
+        end
+    end
+    return file_exists(path)
+end
+
+function copyfile(string from, string to) -> bool
+    long f
+    long g
+    long n
+    bool ok = true
+    line1(12, from, C_TEXT)
+    f = file_open(from, false)
+    if f == 0 then
+        problem = "Cannot read " .. from
+        return false
+    end
+    g = file_open(to, true)
+    if g == 0 then
+        file_close(f)
+        problem = "Cannot write " .. to
+        return false
+    end
+    while ok do
+        n = file_read(f, buffer, bufsize)
+        if n == 0 then break end
+        if n < 0 then
+            ok = false
+            problem = "Cannot read " .. from
+        elseif not file_write(g, buffer, n) then
+            ok = false
+            problem = "Cannot write " .. to .. ": is the disk full?"
+        end
+    end
+    file_close(f)
+    file_close(g)
+    if ok then ncopied += 1 else file_delete(to) end        -- no halves
+    return ok
+end
+
+-- Copy a directory with all that is in it. Files that are there already stay as they
+-- are: they may have been changed.
+function copytree(string from, string to) -> bool
+    long n
+    string s
+    string dir
+    todo[0] = ""
+    ntodo = 1
+    while ntodo > 0 do
+        ntodo -= 1
+        dir = todo[ntodo]
+        if not makedirs(to .. dir) then
+            problem = "Cannot make the directory " .. to .. dir
+            return false
+        end
+        if not dir_open(from .. dir) then
+            problem = "Cannot read " .. from .. dir
+            return false
+        end
+        n = 0
+        while true do
+            s = dir_next()
+            if s == "" then break end
+            if n == MAXNAME then
+                dir_close()
+                problem = "Too many files in " .. from .. dir
+                return false
+            end
+            name1[n] = s
+            isdir[n] = dir_is_dir()
+            n += 1
+        end
+        dir_close()
+        for i = 0, n - 1 do
+            s = dir .. "/" .. name1[i]
+            if isdir[i] then
+                if ntodo == MAXDIR then
+                    problem = "Too many directories in " .. from
+                    return false
+                end
+                todo[ntodo] = s
+                ntodo += 1
+            elseif file_exists(to .. s) then
+                nkept += 1
+            elseif not copyfile(from .. s, to .. s) then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+-- everything into the directory to; false: see problem
+function copyall(string to) -> bool
+    string place = to           -- with : or / at the end
+    if not makedirs(to) then
+        problem = "Cannot make the directory " .. to
+        return false
+    end
+    if to[len(to) - 1] ~= ':' then place = to .. "/" end
+    -- opening a file to write empties it: never copy the floppy onto itself
+    if lower(dir_path(to)) == lower(dir_path("")) then
+        problem = "This is where the installation files are: choose another place"
+        return false
+    end
+    for i = 0, PROGRAMS - 1 do
+        if file_exists(programs[i]) then
+            if not copyfile(programs[i], place .. programs[i]) then return false end
+        elseif i < 4 then
+            problem = programs[i] .. " is missing: start from the L68KN floppy"
+            return false
+        end
+    end
+    -- in the archive for the PC the examples are beside this directory
+    if file_exists("examples") then
+        if not copytree("examples", place .. "examples") then return false end
+    elseif file_exists("/examples") then
+        if not copytree("/examples", place .. "examples") then return false end
+    end
+    -- the icon of the drawer
+    if place ~= to and file_exists("drawer.icon") and not file_exists(to .. ".info") then
+        if not copyfile("drawer.icon", to .. ".info") then return false end
+    end
+    return true
+end
+
+if not screen(640, 256, 2) then exit(20) end
+color(C_BACK, 0x101828)
+color(C_TEXT, 0xe0e0e0)
+color(C_BAR, 0x304890)
+color(C_MARK, 0xffe080)
+mouse_show(true)
+buffer = alloc(bufsize)
+if buffer == 0 then
+    bufsize = 8192
+    buffer = alloc(bufsize)
+    if buffer == 0 then exit(103) end
+end
+long d
+long k
+string target
+bool done = false
+while not done do
+    d = choosedrive()
+    if d < 0 then exit(0) end
+    frame("Return: install    Esc: back")
+    line1(5, "L68KN goes to this directory. You can change the name.", C_MARK)
+    line1(6, "Programs of an older version are replaced; your files stay.", C_TEXT)
+    target = edit(drive[d] .. "L68KN")
+    while len(target) > 1 and target[len(target) - 1] == '/' do target = sub(target, 0, len(target) - 1) end
+    if target ~= "" then
+        if find(target, ":") == NOT_FOUND then target = drive[d] .. target end
+        footer("Please wait ...")
+        line1(5, "Copying to " .. target, C_MARK)
+        clear(6, 9)
+        ncopied = 0
+        nkept = 0
+        problem = ""
+        done = copyall(target)
+        clear(5, 12)
+        if done then
+            line1(5, "L68KN is installed in " .. target, C_MARK)
+            line1(7, ncopied .. " files copied, " .. nkept .. " were there already and stay as they are.", C_TEXT)
+            line1(9, "Open this drawer on the Workbench and start l68ide with a double click.", C_TEXT)
+            line1(10, "In the Shell:  cd " .. target, C_TEXT)
+            line1(11, "               l68ide", C_TEXT)
+            footer("Press a key or click")
+        else
+            line1(5, "L68KN is not installed", C_MARK)
+            line1(7, sub(problem, 0, 74), C_TEXT)
+            if len(problem) > 74 then line1(8, sub(problem, 74, 74), C_TEXT) end
+            footer("Press a key or click to choose again    Esc: leave")
+        end
+        mouse_clicks()
+        k = getkey()
+        if not done and k == 27 then exit(10) end
+    end
+end
+exit(0)
