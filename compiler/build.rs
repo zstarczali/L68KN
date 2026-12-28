@@ -511,7 +511,7 @@ fn main() {
     use Ty::*;
     let funcs = HashMap::from([
         ("plat_load".to_string(), f(&[Text, Long], Long)),
-        ("plat_asset".to_string(), f(&[Long, Text, Long], Long)),
+        ("plat_asset".to_string(), f(&[Long, Text, Long, Long], Long)),
         ("plat_open".to_string(), f(&[Text], Bool)),
         ("plat_read".to_string(), f(&[], Long)),
         ("plat_out".to_string(), f(&[Long], Bool)),

@@ -22,7 +22,23 @@
 	var rt_copend,4			; and where it ends
 	var rt_copline,4
 	var rt_oldview,4
-	var rt_sprmem,4			; 9 * 1040 bytes: 8 sprites and an empty one
+	var rt_buf,4			; the start of the buffer drawn into, rt_draw is the layer in it
+	var rt_lay,4			; 0 or where the back layer begins
+	var rt_nplanes,4		; the planes of all layers
+	var rt_vw,4			; what is seen: 320 or 640
+	var rt_vh,4			; at most 256
+	var rt_mode,1			; 0: as big as seen, 1: scrolls with 16-bit fetches, 2: with 32-bit ones
+	var rt_dual,1			; two layers
+	var rt_sx,8			; the place seen in both layers
+	var rt_sy,8
+	var rt_copcon1,4		; the copper's BPLCON1
+	var rt_bobtab,4			; 2 * MAXBOB records: memory.l, its size.l, place.l, modulo.w, BLTSIZE.w
+	var rt_bobn,4			; how many are drawn in both buffers, words
+	var rt_bobon,1			; draw_image saves the background first
+	var rt_bobbad,1			; no memory for it
+	var rt_sprw,4			; bytes in a fetch of a sprite: 2, 4 or 8
+	var rt_sprmem,4			; 9 * 520 * rt_sprw bytes: 8 sprites and an empty one
+	var rt_spratt,8			; not 0: sprites n and n + 1 are one with 15 colours
 	var rt_sprh,16			; the height of each sprite
 	var rt_pal,1024			; the palette, $00RRGGBB
 	var rt_im,48			; draw_image's rectangle
@@ -31,7 +47,7 @@
 	var rt_on,1			; the display is ours
 	var rt_palset,1
 
-SPRSIZE	equ 1040
+MAXBOB	equ 128
 COPSIZE	equ 16384
 
 rt_need_screen:
@@ -69,43 +85,83 @@ screen:
 	blt .bad
 	cmp.l #256,d1
 	bgt .bad
-	movem.l d0-d2,-(sp)
+	moveq #0,d3
+	bra.s rt_open
+.bad:	moveq #0,d0
+	rts
+
+; open a screen: d0 = width, d1 = height, d2 = planes of all layers, d3 = 0, 1: it scrolls, 2: two layers
+rt_open:
+	movem.l d0-d3,-(sp)
 	; new memory first, the old one is freed when it is no longer shown
-	lsr.l #3,d0
+	add.l #63,d0
+	lsr.l #6,d0
+	lsl.l #3,d0			; whole 64-bit fetches
+	move.l d0,d6
 	mulu d1,d0
 	move.l d0,d7
-	mulu d2,d0
-	add.l #16,d0
+	moveq #16,d0
+.sum:	add.l d7,d0
+	subq.l #1,d2
+	bne.s .sum
 	moveq #2,d1			; MEMF_CHIP
 	bsr rt_alloc
-	movem.l (sp)+,d3-d5
+	movem.l (sp)+,d2-d5
 	tst.l d0
-	beq .bad
-	move.l rt_planes(a4),-(sp)
+	bne.s .mem
+	rts
+.mem:	move.l rt_planes(a4),-(sp)
 	move.l rt_planes2(a4),-(sp)
 	move.l rt_cop(a4),-(sp)
 	move.l d0,rt_planes(a4)
 	clr.l rt_planes2(a4)
 	addq.l #8,d0
+	move.l d0,rt_buf(a4)
 	move.l d0,rt_draw(a4)
 	move.l d0,rt_show(a4)
-	move.l d3,rt_w(a4)
-	move.l d4,rt_h(a4)
-	move.l d5,rt_depth(a4)
+	clr.l rt_lay(a4)
+	clr.l rt_sx(a4)
+	clr.l rt_sx+4(a4)
+	clr.l rt_sy(a4)
+	clr.l rt_sy+4(a4)
+	clr.l rt_bobn(a4)
+	move.l d2,rt_w(a4)
+	move.l d3,rt_h(a4)
+	move.l d4,rt_nplanes(a4)
+	clr.b rt_dual(a4)
+	cmp.w #2,d5
+	bne.s .one
+	st rt_dual(a4)
+	lsr.l #1,d4
+	moveq #1,d5
+.one:	move.l d4,rt_depth(a4)
+	tst.b rt_aga(a4)
+	beq.s .narrow
+	tst.w d5
+	beq.s .narrow
+	cmp.l #6,rt_nplanes(a4)
+	ble.s .narrow
+	moveq #2,d5			; 7 or 8 planes need the wide fetches
+.narrow:	move.b d5,rt_mode(a4)
+	beq.s .seen
+	move.l #320,d2
+	cmp.l #256,d3
+	ble.s .seen
+	move.l #256,d3
+.seen:	move.l d2,rt_vw(a4)
+	move.l d3,rt_vh(a4)
 	move.l d7,rt_psize(a4)
+	move.l d6,rt_rowb(a4)
+	lsr.l #3,d2
+	move.l d2,rt_cols(a4)
 	lsr.l #3,d3
-	move.l d3,rt_rowb(a4)
-	move.l d3,rt_cols(a4)
-	lsr.l #3,d4
-	move.l d4,rt_rows(a4)
+	move.l d3,rt_rows(a4)
 	clr.l rt_col(a4)
 	clr.l rt_row(a4)
 	tst.l rt_sprmem(a4)
 	bne.s .spr
-	move.l #9*SPRSIZE,d0
-	moveq #2,d1
-	bsr rt_alloc
-	move.l d0,rt_sprmem(a4)
+	moveq #2,d0
+	bsr rt_sprmake
 .spr:	tst.b rt_palset(a4)
 	bne.s .pal
 	bsr rt_defpal
@@ -130,8 +186,95 @@ screen:
 	bsr rt_free
 	moveq #1,d0
 	rts
-.bad:	moveq #0,d0
+
+	export big_screen,(lll)b	; width 320-960, height 100-1000, bitplanes: more than is seen
+big_screen:
+	move.l 12(sp),d0
+	move.l 8(sp),d1
+	move.l 4(sp),d2
+	ble.s .no
+	moveq #6,d3
+	tst.b rt_aga(a4)
+	beq.s .ocs
+	moveq #8,d3
+.ocs:	cmp.l d3,d2
+	bgt.s .no
+	moveq #1,d3
+	bsr.s rt_bigok
+	bne rt_open
+.no:	moveq #0,d0
 	rts
+; are d0 x d1 a size for a big screen?
+rt_bigok:
+	cmp.l #320,d0
+	blt.s .no
+	cmp.l #960,d0
+	bgt.s .no
+	cmp.l #100,d1
+	blt.s .no
+	cmp.l #1000,d1
+	bgt.s .no
+	moveq #1,d4
+	rts
+.no:	moveq #0,d4
+	rts
+
+	export dual_screen,(ll)b	; two layers of 3 planes each, both this big
+dual_screen:
+	move.l 8(sp),d0
+	move.l 4(sp),d1
+	moveq #6,d2
+	moveq #2,d3
+	bsr.s rt_bigok
+	bne rt_open
+	moveq #0,d0
+	rts
+
+	export layer,(l)v		; draw into and scroll layer 1 (in front) or 2
+layer:	bsr rt_need_screen
+	moveq #0,d0
+	tst.b rt_dual(a4)
+	beq.s .set
+	cmp.l #2,4(sp)
+	bne.s .set
+	move.l rt_psize(a4),d0
+	add.l d0,d0
+	add.l rt_psize(a4),d0
+.set:	move.l d0,rt_lay(a4)
+	add.l rt_buf(a4),d0
+	move.l d0,rt_draw(a4)
+	rts
+
+	export scroll_to,(ll)v		; the point of the layer seen in the left top corner
+scroll_to:
+	bsr rt_need_screen
+	move.l 8(sp),d0
+	move.l rt_w(a4),d1
+	sub.l #320,d1
+	bsr.s .range
+	move.l d0,d2
+	move.l 4(sp),d0
+	move.l rt_h(a4),d1
+	sub.l #256,d1
+	bsr.s .range
+	tst.b rt_mode(a4)
+	beq.s .no
+	lea rt_sx(a4),a0
+	tst.l rt_lay(a4)
+	beq.s .f
+	addq.l #4,a0
+.f:	move.l d2,(a0)
+	move.l d0,8(a0)
+	tst.l rt_planes2(a4)
+	beq rt_setbpl			; with two screens flip does it
+.no:	rts
+.range:	cmp.l d1,d0
+	ble.s .r1
+	move.l d1,d0
+.r1:	tst.l d0
+	bpl.s .r2
+	moveq #0,d0
+.r2:	rts
 
 	export screen_width,()l
 screen_width:
@@ -243,37 +386,46 @@ rt_split:
 rt_buildcop:
 	move.l rt_cop(a4),a0
 	move.w #$01fc,(a0)+		; FMODE: 64-bit bitplane fetches on AGA
-	moveq #0,d0
-	tst.b rt_aga(a4)
-	beq.s .f
-	moveq #3,d0
-.f:	move.w d0,(a0)+
+	bsr rt_fmode
+	move.w d0,(a0)+
 	move.l #$008e2c81,(a0)+		; DIWSTRT
 	move.w #$0090,(a0)+		; DIWSTOP
 	move.l rt_h(a4),d0
-	add.w #$2c,d0
+	cmp.w #256,d0
+	ble.s .all
+	move.w #256,d0
+.all:	add.w #$2c,d0
 	lsl.w #8,d0
 	move.b #$c1,d0
 	move.w d0,(a0)+
-	move.l #$00920038,d0
+	move.l #$00920030,d0		; one word more on the left to scroll with
+	move.l #$009400d0,d1
+	move.b rt_mode(a4),d2
+	subq.b #1,d2
+	beq.s .ddf
+	move.w #$0028,d0		; or two
+	move.w #$00c8,d1
+	subq.b #1,d2
+	beq.s .ddf
+	move.w #$0038,d0
 	tst.b rt_aga(a4)
 	beq.s .ddfocs
 	; 64-bit fetches: the last one starts at DDFSTOP
 	move.l #$009400b8,d1
-	cmp.l #640,rt_w(a4)
+	cmp.l #640,rt_vw(a4)
 	bne.s .ddf
 	move.w #$00c8,d1
 	bra.s .ddf
 .ddfocs:
 	move.l #$009400d0,d1
-	cmp.l #640,rt_w(a4)
+	cmp.l #640,rt_vw(a4)
 	bne.s .ddf
 	move.w #$003c,d0
 	move.w #$00d4,d1
 .ddf:	move.l d0,(a0)+
 	move.l d1,(a0)+
 	move.w #$0100,(a0)+		; BPLCON0
-	move.l rt_depth(a4),d0
+	move.l rt_nplanes(a4),d0
 	move.w #$0210,d1
 	cmp.w #8,d0
 	beq.s .d8
@@ -281,16 +433,35 @@ rt_buildcop:
 	lsl.w #4,d0
 	or.w #$0200,d0
 	move.w d0,d1
-.d8:	cmp.l #640,rt_w(a4)
+.d8:	cmp.l #640,rt_vw(a4)
 	bne.s .lo
 	or.w #$8000,d1
-.lo:	move.w d1,(a0)+
+.lo:	tst.b rt_dual(a4)
+	beq.s .sgl
+	or.w #$0400,d1
+.sgl:	move.w d1,(a0)+
 	move.l #$01020000,(a0)+
+	lea -2(a0),a1
+	move.l a1,rt_copcon1(a4)
 	move.l #$01040024,(a0)+		; sprites in front
+	tst.b rt_aga(a4)
+	beq.s .ehb
+	or.w #$0200,-2(a0)		; AGA has 64 real colours
+.ehb:
 	move.l #$01060c00,(a0)+
 	move.l #$010c0011,(a0)+		; the sprites use colours 16-31
-	move.l #$01080000,(a0)+
-	move.l #$010a0000,(a0)+
+	moveq #0,d0			; the modulo: what is not fetched of a row
+	move.b rt_mode(a4),d1
+	beq.s .nomod
+	move.l rt_rowb(a4),d0
+	sub.w #42,d0
+	subq.b #1,d1
+	beq.s .nomod
+	subq.w #2,d0
+.nomod:	move.w #$0108,(a0)+
+	move.w d0,(a0)+
+	move.w #$010a,(a0)+
+	move.w d0,(a0)+
 	move.l a0,rt_copspr(a4)
 	move.w #$0120,d0
 	moveq #15,d1
@@ -300,7 +471,7 @@ rt_buildcop:
 	dbra d1,.sp
 	move.l a0,rt_copbpl(a4)
 	move.w #$00e0,d0
-	move.l rt_depth(a4),d1
+	move.l rt_nplanes(a4),d1
 	add.w d1,d1
 	subq.w #1,d1
 .bp:	move.w d0,(a0)+
@@ -351,19 +522,100 @@ rt_buildcop:
 	dbra d1,.bl
 	rts
 
-; write the shown buffer's address into the copper list
+; FMODE for this Amiga, screen and width of sprites -> d0
+rt_fmode:
+	moveq #0,d0
+	tst.b rt_aga(a4)
+	beq.s .ok
+	moveq #3,d0			; 64-bit bitplane fetches
+	move.b rt_mode(a4),d1
+	beq.s .spr
+	moveq #0,d0
+	subq.b #1,d1
+	beq.s .spr
+	moveq #1,d0
+.spr:	cmp.l #4,rt_sprw(a4)
+	blt.s .ok
+	beq.s .w32
+	addq.w #8,d0
+.w32:	addq.w #4,d0
+.ok:	rts
+
+; write the shown buffer's address and the place that is seen into the copper list
 rt_setbpl:
 	move.l rt_copbpl(a4),a0
 	move.l rt_show(a4),d0
-	move.l rt_depth(a4),d1
+	move.l rt_nplanes(a4),d1
 	subq.w #1,d1
-.l:	swap d0
+	tst.b rt_mode(a4)
+	bne.s .big
+.l:	bsr.s .ptr
+	add.l rt_psize(a4),d0
+	dbra d1,.l
+	rts
+.ptr:	swap d0
 	move.w d0,2(a0)
 	swap d0
 	move.w d0,6(a0)
 	addq.l #8,a0
+	rts
+.big:	lea rt_sx(a4),a1
+	move.l d0,d5
+	bsr.s .place
+	move.w d3,d4			; the delay of the odd planes
+	tst.b rt_dual(a4)
+	bne.s .two
+	lsl.w #4,d3
+	or.w d3,d4			; and of the even ones
+	move.l rt_copcon1(a4),a1
+	move.w d4,(a1)
+	bra.s .l
+.two:	exg d0,d5
 	add.l rt_psize(a4),d0
-	dbra d1,.l
+	add.l rt_psize(a4),d0
+	add.l rt_psize(a4),d0
+	addq.l #4,a1
+	bsr.s .place
+	lsl.w #4,d3
+	or.w d3,d4
+	move.l rt_copcon1(a4),a1
+	move.w d4,(a1)
+	exg d0,d5
+	moveq #2,d1
+.t:	bsr.s .ptr
+	add.l rt_psize(a4),d0
+	exg d0,d5
+	bsr.s .ptr
+	add.l rt_psize(a4),d0
+	exg d0,d5
+	dbra d1,.t
+	rts
+; d0 = the first plane, a1 = the place: d0 = the first word fetched, d3 = the delay
+.place:	move.l (a1),d2
+	move.w d2,d3
+	neg.w d3
+	cmp.b #2,rt_mode(a4)
+	beq.s .wide
+	and.w #15,d3
+	add.w #15,d2
+	lsr.w #4,d2
+	add.w d2,d2
+	subq.w #2,d2
+	bra.s .add
+.wide:	and.w #31,d3
+	bclr #4,d3
+	beq.s .w1
+	or.w #$0400,d3
+.w1:	add.w #31,d2
+	lsr.w #5,d2
+	add.w d2,d2
+	add.w d2,d2
+	subq.w #4,d2
+.add:	ext.l d2
+	add.l d2,d0
+	move.l 8(a1),d2
+	mulu rt_rowb+2(a4),d2
+	add.l d2,d0
 	rts
 
 ; point the hardware at sprite d0 (the empty one if its height is 0)
@@ -378,12 +630,30 @@ rt_sprptr:
 	tst.w (a1)
 	bne.s .on
 	moveq #8,d0
-.on:	mulu #SPRSIZE,d0
-	add.l rt_sprmem(a4),d0
+.on:	bsr.s rt_spradr
 	move.w d0,6(a0)
 	swap d0
 	move.w d0,2(a0)
 	rts
+; the memory of sprite d0 -> d0
+rt_spradr:
+	mulu #520,d0
+	mulu rt_sprw+2(a4),d0
+	add.l rt_sprmem(a4),d0
+	rts
+
+; memory for sprites that are d0 bytes wide; d0 = 0: there is none
+rt_sprmake:
+	move.l d0,-(sp)
+	mulu #9*520,d0
+	moveq #2,d1
+	bsr rt_alloc
+	move.l (sp)+,d1
+	tst.l d0
+	beq.s .no
+	move.l d0,rt_sprmem(a4)
+	move.l d1,rt_sprw(a4)
+.no:	rts
 
 ; copy colour d0 of the palette into the copper list
 rt_colcop:
@@ -547,6 +817,7 @@ rt_display_off:
 	jsr -228(a6)
 	jsr -462(a6)			; DisownBlitter
 	move.w #0,$dff1fc
+	move.w #0,$dff102
 	move.w #$0c00,$dff106
 	move.w #$0011,$dff10c
 	move.l rt_oldview(a4),a1
@@ -579,14 +850,18 @@ double_buffer:
 	bsr rt_need_screen
 	tst.l rt_planes2(a4)
 	bne.s .ok
-	move.l rt_psize(a4),d0		; at most 20480
-	mulu rt_depth+2(a4),d0
-	add.l #16,d0
+	moveq #16,d0
+	move.l rt_nplanes(a4),d1
+.sum:	add.l rt_psize(a4),d0
+	subq.l #1,d1
+	bne.s .sum
 	moveq #2,d1
 	bsr rt_alloc
 	move.l d0,rt_planes2(a4)
 	beq.s .bad
 	addq.l #8,d0
+	move.l d0,rt_buf(a4)
+	add.l rt_lay(a4),d0
 	move.l d0,rt_draw(a4)
 .ok:	moveq #1,d0
 	rts
@@ -596,11 +871,46 @@ double_buffer:
 	export flip,()v			; show what was drawn, at the next frame
 flip:	bsr rt_need_screen
 	bsr rt_waitblit
-	move.l rt_draw(a4),d0
-	move.l rt_show(a4),rt_draw(a4)
+	move.l rt_buf(a4),d0
+	move.l rt_show(a4),d1
+	move.l d1,rt_buf(a4)
+	add.l rt_lay(a4),d1
+	move.l d1,rt_draw(a4)
 	move.l d0,rt_show(a4)
 	bsr rt_setbpl
 	bra vsync
+
+	export copy_screen,()v		; the picture that is seen -> the hidden screen
+copy_screen:
+	bsr rt_need_screen
+	move.l rt_show(a4),d0
+	move.l rt_buf(a4),d1
+	cmp.l d0,d1
+	beq.s .no
+	lea $dff000,a6
+	bsr rt_waitblit
+	moveq #-1,d2
+	move.l d2,$44(a6)
+	move.l #$09f00000,$40(a6)
+	move.l #0,$64(a6)
+	move.w rt_h+2(a4),d2
+	lsl.w #6,d2
+	move.w rt_rowb+2(a4),d3
+	lsr.w #1,d3
+	or.w d3,d2
+	move.w rt_nplanes+2(a4),d3
+	subq.w #1,d3
+.l:	bsr rt_waitblit
+	move.l d0,$50(a6)
+	move.l d1,$54(a6)
+	move.w d2,$58(a6)
+	add.l rt_psize(a4),d0
+	add.l rt_psize(a4),d1
+	dbra d3,.l
+	; the objects drawn in it are there too, their backgrounds are not
+	bsr rt_boblist
+	clr.w (a0)
+.no:	rts
 
 ; ---- drawing ----
 
@@ -615,7 +925,11 @@ cls:	bsr rt_need_screen
 	move.l 4(sp),d4
 	clr.l rt_col(a4)
 	clr.l rt_row(a4)
-	moveq #0,d0
+	tst.b rt_dual(a4)
+	bne.s .keep
+	bsr rt_boblist
+	clr.w (a0)			; the objects are wiped
+.keep:	moveq #0,d0
 	moveq #0,d1
 	move.l rt_w(a4),d2
 	move.l rt_h(a4),d3
@@ -1557,7 +1871,15 @@ image_palette:
 	moveq #0,d7
 .l:	cmp.w 8(a2),d7
 	bcc.s .no
-	move.l d7,-(sp)
+	move.l d7,d0
+	tst.b rt_dual(a4)
+	beq.s .c
+	cmp.w #8,d7
+	bcc.s .no
+	tst.l rt_lay(a4)
+	beq.s .c
+	addq.w #8,d0			; the back layer has the colours 8 to 15
+.c:	move.l d0,-(sp)
 	move.l (a3)+,-(sp)
 	bsr color
 	addq.l #8,sp
@@ -1747,7 +2069,12 @@ rt_image:
 	move.l rt_im+IMH(a4),d3
 	lsl.w #6,d3
 	or.w d1,d3			; BLTSIZE
-	bsr rt_waitblit
+	tst.b rt_bobon(a4)
+	beq.s .nobob
+	bsr rt_bobsave
+	bne.s .nobob
+	rts
+.nobob:	bsr rt_waitblit
 	move.l d6,$44(a6)
 	move.w d5,$64(a6)
 	move.w d5,$62(a6)
@@ -1775,6 +2102,171 @@ rt_image:
 	add.l rt_psize(a4),d4
 	addq.w #1,d7
 	dbra d5,.pl
+	rts
+
+; ---- moving objects: draw_image that remembers what was behind ----
+
+; the counter of the buffer drawn into -> a0, its records -> a1
+rt_boblist:
+	lea rt_bobn(a4),a0
+	move.l rt_bobtab(a4),a1
+	move.l rt_buf(a4),d3
+	subq.l #8,d3
+	cmp.l rt_planes(a4),d3
+	beq.s .first
+	addq.l #2,a0
+	add.w #MAXBOB*16,a1
+.first:	rts
+
+; save the rectangle d4 (address), d0 (modulo), d3 (BLTSIZE), d1 (words); not zero: done
+rt_bobsave:
+	movem.l d0-d7/a0-a3,-(sp)
+	move.w d3,d5
+	bsr.s rt_boblist
+	move.w (a0),d6
+	cmp.w #MAXBOB,d6
+	bcc.s .bad
+	lsl.w #4,d6
+	add.w d6,a1
+	move.l a0,a2
+	move.l a1,a3
+	move.l d4,8(a3)
+	move.w d0,12(a3)
+	move.w d5,14(a3)
+	move.w d5,d7
+	lsr.w #6,d7
+	move.w d1,d0
+	add.w d0,d0
+	mulu rt_depth+2(a4),d0
+	mulu d7,d0			; bytes in all planes
+	mulu d1,d7
+	add.l d7,d7			; and in one
+	cmp.l 4(a3),d0
+	ble.s .room
+	move.l d0,-(sp)
+	move.l (a3),d0
+	clr.l (a3)
+	clr.l 4(a3)
+	bsr rt_free
+	move.l (sp),d0
+	moveq #2,d1
+	bsr rt_alloc
+	move.l (sp)+,d1
+	tst.l d0
+	beq.s .bad
+	move.l d0,(a3)
+	move.l d1,4(a3)
+.room:	addq.w #1,(a2)
+	move.w 12(a3),d1		; from the screen to the memory
+	swap d1
+	clr.w d1
+	move.l d4,a0
+	move.l (a3),a1
+	move.l rt_psize(a4),d2
+	move.l d7,d3
+	bsr.s rt_bobcopy
+	movem.l (sp)+,d0-d7/a0-a3
+	moveq #1,d7
+	rts
+.bad:	st rt_bobbad(a4)
+	movem.l (sp)+,d0-d7/a0-a3
+	moveq #0,d7
+	rts
+
+; copy rt_depth planes: a0 -> a1, d1 = both modulos, d2, d3 = steps from plane to plane, d5 = BLTSIZE
+rt_bobcopy:
+	lea $dff000,a6
+	bsr rt_waitblit
+	moveq #-1,d0
+	move.l d0,$44(a6)
+	move.l #$09f00000,$40(a6)
+	move.l d1,$64(a6)
+	move.w rt_depth+2(a4),d0
+	subq.w #1,d0
+.l:	bsr rt_waitblit
+	move.l a0,$50(a6)
+	move.l a1,$54(a6)
+	move.w d5,$58(a6)
+	add.l d2,a0
+	add.l d3,a1
+	dbra d0,.l
+	rts
+
+	export bobs_restore,()v		; put back what was behind the objects on this screen
+bobs_restore:
+	bsr rt_need_screen
+	tst.l rt_bobtab(a4)
+	beq.s .no
+	bsr rt_boblist
+	move.w (a0),d6
+	clr.w (a0)
+	move.w d6,d0
+	lsl.w #4,d0
+	add.w d0,a1
+	move.l a1,a3
+	bra.s .in
+.l:	lea -16(a3),a3			; the last one first
+	move.w 14(a3),d5
+	move.w d5,d3
+	lsr.w #6,d3
+	move.w d5,d0
+	and.w #63,d0
+	mulu d0,d3
+	add.l d3,d3
+	moveq #0,d1
+	move.w 12(a3),d1
+	move.l d3,d2
+	move.l rt_psize(a4),d3
+	move.l (a3),a0
+	move.l 8(a3),a1
+	bsr rt_bobcopy
+.in:	dbra d6,.l
+.no:	rts
+
+; ready for objects? not zero: yes
+rt_bobinit:
+	bsr rt_need_screen
+	clr.b rt_bobbad(a4)
+	tst.l rt_bobtab(a4)
+	bne.s .ok
+	move.l #2*MAXBOB*16,d0
+	moveq #0,d1
+	bsr rt_alloc
+	move.l d0,rt_bobtab(a4)
+.ok:	rts
+rt_bobend:
+	clr.b rt_bobon(a4)
+	moveq #1,d0
+	tst.b rt_bobbad(a4)
+	beq.s .ok
+	moveq #0,d0
+.ok:	rts
+
+	export bob,(pll)b		; draw a picture that bobs_restore() takes away again
+bob:	bsr.s rt_bobinit
+	beq.s .no
+	st rt_bobon(a4)
+	move.l 12(sp),-(sp)
+	move.l 12(sp),-(sp)
+	move.l 12(sp),-(sp)
+	bsr draw_image
+	lea 12(sp),sp
+	bra.s rt_bobend
+.no:	moveq #0,d0
+	rts
+
+	export bob_part,(plllllll)b	; picture, x, y, from x, from y, width, height, flip
+bob_part:
+	bsr.s rt_bobinit
+	beq.s .no
+	st rt_bobon(a4)
+	moveq #7,d0
+.p:	move.l 32(sp),-(sp)
+	dbra d0,.p
+	bsr draw_image_part_flip
+	lea 32(sp),sp
+	bra.s rt_bobend
+.no:	moveq #0,d0
 	rts
 
 	const FLIP_X,1
@@ -1892,58 +2384,162 @@ rt_mirror:
 rt_nibbles:	dc.b 0,8,4,12,2,10,6,14,1,9,5,13,3,11,7,15
 
 ; ---- hardware sprites ----
-; A sprite asset: height.w frames.w, 3 colours as longs, then for every frame
-; height * 2 words.
+; A sprite asset: height.w frames.w width.w (in bytes: 2, 4 or 8) colours.w (3 or 15),
+; 15 colours as longs, then for every frame the rows: plane 0, plane 1. A frame with 15
+; colours has the rows of the first sprite and then those of the second one.
+; In memory each row is filled up to rt_sprw bytes, and so are SPRxPOS and SPRxCTL.
 
-	export sprite_set,(lpl)v	; sprite 0-7, asset, frame
+	export sprite_width,(l)b	; all sprites are up to 16, 32 or 64 pixels wide; more than 16: AGA
+sprite_width:
+	bsr rt_need_screen
+	move.l 4(sp),d4
+	lsr.l #3,d4
+	cmp.l #2,d4
+	beq.s .ok
+	tst.b rt_aga(a4)
+	beq.s .bad
+	cmp.l #4,d4
+	beq.s .ok
+	cmp.l #8,d4
+	bne.s .bad
+.ok:	move.l rt_sprmem(a4),d5
+	move.l d4,d0
+	bsr rt_sprmake
+	tst.l d0
+	beq.s .bad
+	lea rt_sprh(a4),a0
+	moveq #3,d0
+.c:	clr.l (a0)+
+	dbra d0,.c
+	clr.l rt_spratt(a4)
+	clr.l rt_spratt+4(a4)
+	moveq #7,d7
+.p:	move.w d7,d0
+	bsr rt_sprptr
+	dbra d7,.p
+	bsr rt_fmode
+	move.l rt_cop(a4),a0
+	move.w d0,2(a0)
+	bsr vsync
+	bsr vsync
+	move.l d5,d0
+	bsr rt_free
+	tst.b rt_ptron(a4)
+	beq.s .done
+	bsr rt_ptrset
+.done:	moveq #1,d0
+	rts
+.bad:	moveq #0,d0
+	rts
+
+	export sprite_set,(lpl)b	; sprite 0-7, asset, frame
 sprite_set:
 	bsr rt_need_screen
 	move.l 12(sp),d5
 	and.l #7,d5
 	move.l 8(sp),a2
-	move.w d5,d0
-	mulu #SPRSIZE,d0
-	add.l rt_sprmem(a4),d0
-	move.l d0,a1
-	addq.l #4,a1
-	move.w (a2),d1
+	move.w 4(a2),d4
+	cmp.w rt_sprw+2(a4),d4
+	bgt .bad
+	moveq #1,d7			; sprites to fill
+	cmp.w #3,6(a2)
+	beq.s .three
+	and.w #6,d5
+	moveq #2,d7
+.three:	lea rt_spratt(a4),a0
+	add.w d5,a0
+	cmp.b (a0),d7
+	beq.s .as			; as before
+	tst.b (a0)
+	beq.s .as
+	cmp.b #2,(a0)
+	bne.s .as
+	movem.l d5/d7/a0/a2,-(sp)	; it had 15 colours: the second one goes
+	addq.w #1,d5
+	move.l d5,d0
+	bsr rt_sproff
+	movem.l (sp)+,d5/d7/a0/a2
+.as:	move.b d7,(a0)
 	move.l 4(sp),d2
 	cmp.w 2(a2),d2
 	bcs.s .fok
 	moveq #0,d2
-.fok:	mulu d1,d2
-	lsl.l #2,d2
-	lea 16(a2),a0
+.fok:	move.w (a2),d1
+	mulu d1,d2
+	mulu d7,d2
+	mulu d4,d2
+	add.l d2,d2
+	lea 68(a2),a0
 	add.l d2,a0
-	move.w d1,d2
-	bra.s .in
-.l:	move.l (a0)+,(a1)+
-.in:	dbra d2,.l
-	clr.l (a1)
+	move.w d5,d6
+	; one hardware sprite
+.spr:	move.w d6,d0
+	bsr rt_spradr
+	move.l d0,a1
+	add.w rt_sprw+2(a4),a1
+	add.w rt_sprw+2(a4),a1
+	move.w (a2),d2
+	add.w d2,d2			; rows of one plane
+	bra.s .rin
+.row:	move.w d4,d3
+	lsr.w #1,d3
+	subq.w #1,d3
+.wd:	move.w (a0)+,(a1)+
+	dbra d3,.wd
+	move.w rt_sprw+2(a4),d3
+	sub.w d4,d3
+	lsr.w #1,d3
+	bra.s .fin
+.fl:	clr.w (a1)+
+.fin:	dbra d3,.fl
+.rin:	dbra d2,.row
+	move.w rt_sprw+2(a4),d3		; the end
+	subq.w #1,d3
+.e:	clr.w (a1)+
+	dbra d3,.e
+	addq.w #1,d6
+	subq.w #1,d7
+	bne.s .spr
 	lea rt_sprh(a4),a0
 	add.w d5,a0
 	add.w d5,a0
 	move.w (a0),d3
-	move.w d1,(a0)
-	tst.w d3
+	move.w (a2),(a0)
+	cmp.w #3,6(a2)
+	beq.s .h1
+	move.w (a2),2(a0)
+.h1:	tst.w d3
 	bne.s .same
 	; the first time: colours and pointer
+	moveq #17,d4
+	moveq #14,d6
+	cmp.w #3,6(a2)
+	bne.s .cols
 	move.w d5,d4
 	lsr.w #1,d4
 	lsl.w #2,d4
 	add.w #17,d4
-	lea 4(a2),a3
 	moveq #2,d6
-.c:	move.l d4,-(sp)
+.cols:	lea 8(a2),a3
+.c:	movem.l d4-d6/a2,-(sp)
+	move.l d4,-(sp)
 	move.l (a3)+,-(sp)
 	bsr color
-	move.l (sp)+,d0
-	move.l (sp)+,d4
+	addq.l #8,sp
+	movem.l (sp)+,d4-d6/a2
 	addq.l #1,d4
 	dbra d6,.c
 	move.w d5,d0
-	bra rt_sprptr
-.same:	rts
+	bsr rt_sprptr
+	cmp.w #3,6(a2)
+	beq.s .same
+	move.w d5,d0
+	addq.w #1,d0
+	bsr rt_sprptr
+.same:	moveq #1,d0
+	rts
+.bad:	moveq #0,d0
+	rts
 
 	export sprite_move,(lll)v	; sprite, x, y in low resolution pixels
 sprite_move:
@@ -1954,12 +2550,22 @@ sprite_move:
 	move.l 4(sp),d2
 ; d0 = sprite, d1 = x, d2 = y
 rt_sprmove:
-	lea rt_sprh(a4),a0
+	lea rt_spratt(a4),a0
+	cmp.b #2,0(a0,d0.w)
+	bne.s .one
+	movem.l d0-d2,-(sp)
+	bsr.s .one
+	movem.l (sp)+,d0-d2
+	addq.w #1,d0
+	bsr.s .one
+	bset #7,1(a1)			; the second one belongs to the first
+	rts
+.one:	lea rt_sprh(a4),a0
 	add.w d0,a0
 	add.w d0,a0
 	move.w (a0),d3			; height
-	mulu #SPRSIZE,d0
-	add.l rt_sprmem(a4),d0
+	ext.l d0
+	bsr rt_spradr
 	move.l d0,a0
 	add.w #$80,d1
 	add.w #$2c,d2
@@ -1981,96 +2587,164 @@ rt_sprmove:
 .c:	lsl.w #8,d2
 	lsr.w #1,d1
 	move.b d1,d2			; SPRxPOS
-	swap d2
-	move.w d0,d2
-	move.l d2,(a0)
+	move.w d2,(a0)
+	move.w rt_sprw+2(a4),d1
+	lea 0(a0,d1.w),a1
+	move.w d0,(a1)
 	rts
 
 	export sprite_collision,(ll)b	; do two sprites touch, pixel by pixel?
 sprite_collision:
 	bsr rt_need_screen
 	move.l 8(sp),d0
-	bsr.s .get
+	bsr .get
 	move.w d1,d4
 	move.w d2,d5
 	move.w d3,d6
-	move.l a0,a1
+	move.l a0,a2
+	move.l a1,a3
 	move.l 4(sp),d0
-	bsr.s .get
+	bsr .get
+	move.w rt_sprw+2(a4),d7
+	add.w d7,d7			; bytes in a row
 	sub.w d4,d1			; the second one is so far to the right
-	cmp.w #16,d1
-	bge.s .no
-	cmp.w #-16,d1
-	ble.s .no
+	cmp.w #64,d1
+	bge .no
+	cmp.w #-64,d1
+	ble .no
 	sub.w d5,d2			; and down
 	bmi.s .above
 	sub.w d2,d6
-	add.w d2,d2
-	add.w d2,d2
-	add.w d2,a1
+	mulu d7,d2
+	add.l d2,a2
+	add.l d2,a3
 	bra.s .rows
 .above:	add.w d2,d3
-	add.w d2,d2
-	add.w d2,d2
-	sub.w d2,a0
+	neg.w d2
+	mulu d7,d2
+	add.l d2,a0
+	add.l d2,a1
 .rows:	cmp.w d3,d6
 	ble.s .m
 	move.w d3,d6
 .m:	subq.w #1,d6
-	bmi.s .no
-.l:	move.l (a1)+,d0
-	move.l d0,d3
-	swap d3
-	or.l d3,d0
-	clr.w d0
-	move.l (a0)+,d2
-	move.l d2,d3
-	swap d3
-	or.l d3,d2
-	clr.w d2
-	move.w d1,d3
-	bmi.s .left
-	lsr.l d3,d2
-	bra.s .t
-.left:	neg.w d3
+	bmi .no
+	move.w d1,a6			; the distance
+	; a0, a1 = the rows of the second one, a2, a3 of the first one
+.l:	exg a0,a2
+	exg a1,a3
+	bsr.s .mask
+	exg a0,a2
+	exg a1,a3
+	add.w d7,a2
+	add.w d7,a3
+	move.l d0,d4
+	move.l d1,d5
+	bsr.s .mask
+	add.w d7,a0
+	add.w d7,a1
+	move.w a6,d3
+	bpl.s .right
+	neg.w d3			; the first one is on the right
+	exg d0,d4
+	exg d1,d5
+.right:	cmp.w #32,d3
+	bcs.s .near
+	sub.w #32,d3
+	move.l d0,d1
+	lsr.l d3,d1
+	moveq #0,d0
+	bra.s .test
+.near:	lsr.l d3,d1
+	move.l d0,d2
 	lsr.l d3,d0
-.t:	and.l d0,d2
+	neg.w d3
+	add.w #32,d3
+	lsl.l d3,d2
+	or.l d2,d1
+.test:	and.l d4,d0
+	bne.s .yes
+	and.l d5,d1
 	bne.s .yes
 	dbra d6,.l
 .no:	moveq #0,d0
 	rts
 .yes:	moveq #1,d0
 	rts
-; sprite d0 -> d1 = x, d2 = y, d3 = height, a0 = its rows
-.get:	and.w #7,d0
+; the pixels of a row at a0 and a1 -> 64 bits in d0, d1
+.mask:	moveq #0,d1
+	cmp.w #8,d7
+	beq.s .m32
+	bgt.s .m64
+	move.w (a0),d0
+	or.w 2(a0),d0
+	or.w (a1),d0
+	or.w 2(a1),d0
+	swap d0
+	clr.w d0
+	rts
+.m64:	move.l 4(a0),d1
+	or.l 12(a0),d1
+	or.l 4(a1),d1
+	or.l 12(a1),d1
+	move.l (a0),d0
+	or.l 8(a0),d0
+	or.l (a1),d0
+	or.l 8(a1),d0
+	rts
+.m32:	move.l (a0),d0
+	or.l 4(a0),d0
+	or.l (a1),d0
+	or.l 4(a1),d0
+	rts
+; sprite d0 -> d1 = x, d2 = y, d3 = height, a0 = its rows, a1 = those of its second half or a0
+.get:	and.l #7,d0
+	lea rt_spratt(a4),a1
+	add.w d0,a1
 	lea rt_sprh(a4),a0
 	add.w d0,a0
 	add.w d0,a0
 	move.w (a0),d3
-	mulu #SPRSIZE,d0
-	add.l rt_sprmem(a4),d0
+	bsr rt_spradr
 	move.l d0,a0
 	moveq #0,d1
 	move.b 1(a0),d1
 	add.w d1,d1
 	moveq #0,d2
 	move.b (a0),d2
-	move.b 3(a0),d0
+	add.w rt_sprw+2(a4),a0
+	move.b 1(a0),d0
 	btst #0,d0
 	beq.s .g1
 	addq.w #1,d1
 .g1:	btst #2,d0
 	beq.s .g2
 	add.w #256,d2
-.g2:	addq.l #4,a0
-	rts
+.g2:	add.w rt_sprw+2(a4),a0
+	cmp.b #2,(a1)
+	move.l a0,a1
+	bne.s .g3
+	move.l #520,d0
+	mulu rt_sprw+2(a4),d0
+	add.l d0,a1
+.g3:	rts
 
 	export sprite_hide,(l)v
 sprite_hide:
 	bsr rt_need_screen
 	move.l 4(sp),d0
-	and.w #7,d0
-	lea rt_sprh(a4),a0
+	and.l #7,d0
+rt_sproff:
+	lea rt_spratt(a4),a0
+	add.w d0,a0
+	cmp.b #2,(a0)
+	bne.s .one
+	clr.b (a0)
+	move.l d0,-(sp)
+	addq.l #1,d0
+	bsr.s .one
+	move.l (sp)+,d0
+.one:	lea rt_sprh(a4),a0
 	add.w d0,a0
 	add.w d0,a0
 	clr.w (a0)

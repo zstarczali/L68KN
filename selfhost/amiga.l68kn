@@ -1,6 +1,6 @@
 -- amiga.l68kn -- what compiler.l68kn needs from the machine it runs on
 
-byte libfile[20000]     -- the runtime library, l68kn.lib
+byte libfile[24000]     -- the runtime library, l68kn.lib
 long libsize
 string srcdir           -- the directory of the program, "" or ending with / or :
 
@@ -10,8 +10,8 @@ long outfile
 bool outfail
 
 function loadlib() -> bool
-    libsize = file_load("l68kn.lib", libfile, 20000)
-    if libsize < 100 then libsize = file_load("s:l68kn.lib", libfile, 20000) end
+    libsize = file_load("l68kn.lib", libfile, 24000)
+    if libsize < 100 then libsize = file_load("s:l68kn.lib", libfile, 24000) end
     if libsize < 100 or libsize == 20000 then return false end
     return libfile[0] == 'L' and libfile[3] == 'K'
 end
@@ -41,9 +41,10 @@ function plat_load(string name, long at_end) -> long
 end
 
 -- Pictures and sounds. Converting takes a while, so the result is kept in a file
--- beside the source: ship.png -> ship.l68i (image), .l68s (sprite),
+-- beside the source: ship.png -> ship.l68i (image), .l68s (sprite,
+-- .l68s1 to 5 if it is wide or has 15 colours),
 -- .l68w (sample) or .l68m (music).
--- It starts with "L68A", kind, size and filesum() of the source.
+-- It starts with "L68B", kind, size and filesum() of the source.
 const MAXASSET = 60
 const CACHEHEAD = 16
 long assetat[MAXASSET]      -- where the name is in src
@@ -79,13 +80,17 @@ end
 
 function cachename(string name, long kind) -> string
     string s = srcdir .. stem(name)
+    string e = sub(name, len(stem(name)), 127)
+    -- ship.iff may stand beside ship.png: ship.iff.l68i
+    if e ~= ".png" and e ~= ".wav" and e ~= ".mod" then s = srcdir .. name end
     if kind == K_IMAGE then return s .. ".l68i" end
     if kind == K_SPRITE then return s .. ".l68s" end
+    if kind > 8 then return s .. ".l68s" .. chr('0' + (kind >> 3)) end
     if kind == K_MUSIC then return s .. ".l68m" end
     return s .. ".l68w"
 end
 
-function plat_asset(long kind, string name, long to) -> long
+function plat_asset(long kind, string name, long to, long at1) -> long
     string cache = cachename(name, kind)
     long n = file_size(cache)
     long f
@@ -96,7 +101,7 @@ function plat_asset(long kind, string name, long to) -> long
         err("too many assets")
         return 0
     end
-    assetat[nasset] = tpos + 1
+    assetat[nasset] = at1 + 1
     assetlen[nasset] = len(name)
     assetkind[nasset] = kind
     nasset += 1
@@ -109,14 +114,14 @@ function plat_asset(long kind, string name, long to) -> long
             good = file_read(f, head, CACHEHEAD) == CACHEHEAD
             file_close(f)
         end
-        good = good and head[0] == 0x4C363841 and head[1] == kind
+        good = good and head[0] == 0x4C363842 and head[1] == kind
         if size >= 0 and (head[2] ~= size or head[3] ~= sum) then good = false end
     end
     if not good then
         convbuf = 0
         n = convert(kind, name)
         if n > 0 then
-            pokel(convbuf, 0x4C363841)
+            pokel(convbuf, 0x4C363842)
             pokel(convbuf + 4, kind)
             pokel(convbuf + 8, size)
             pokel(convbuf + 12, sum)

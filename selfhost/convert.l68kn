@@ -1,4 +1,4 @@
--- convert.l68kn -- PNG and WAV files -> the data the runtime expects, a part of
+-- convert.l68kn -- PNG, WAV, MOD and the Amiga's IFF files -> the data the runtime expects, a part of
 -- the compiler (PC and Amiga; keeps to the subset of build.rs).
 --
 -- The platform supplies plat_open(name), plat_read() (the next bytes into inbuf,
@@ -48,7 +48,14 @@ long rown
 long prowy
 bool pdone
 
+bool iffpic                 -- an ILBM picture instead of a PNG
+long iffplanes
+long iffmask                -- 1: a mask after the bitplanes of each row, 2: one colour is transparent
+bool iffpacked
+
 long cvkind
+long cvwide                 -- bytes in a row of a sprite: 2, 4 or 8
+long cvsprcol               -- colours of a sprite: 3 or 15
 long cvpass
 long cvlevel                -- 0 all colours, 1: 4 bits, 2: 3 bits of each part
 bool cvmany
@@ -304,6 +311,11 @@ function getpixels()
                 end
             end
         end
+        if iffpic and iffmask == 1 then
+            for x = 0, pw - 1 do
+                if code[window + x] == 0 then labpos[x] = -1 end
+            end
+        end
         return
     end
     for x = 0, pw - 1 do
@@ -351,18 +363,27 @@ function rowout(long y)
     long m
     long v
     if cvkind == K_SPRITE then
-        for f = 0, pw / 16 - 1 do
-            a = 0
-            b = 0
-            for x = f * 16, f * 16 + 15 do
-                v = labpos[x]
-                if v < 0 then v = 0 end
-                a = (a << 1) | (v & 1)
-                b = (b << 1) | (v >> 1)
+        long pair = 1
+        if cvsprcol == 15 then pair = 2 end
+        for f = 0, pw / (cvwide * 8) - 1 do
+            at1 = cvhead + (f * ph * pair + y) * cvwide * 2
+            for i = 0, cvwide - 1 do
+                a = 0
+                b = 0
+                for x = (f * cvwide + i) * 8, (f * cvwide + i) * 8 + 7 do
+                    v = labpos[x]
+                    if v < 0 then v = 0 end
+                    a = (a << 1) | (v & 1) | ((v & 2) << 7)
+                    b = (b << 1) | ((v >> 2) & 1) | ((v & 8) << 5)
+                end
+                plat_put(at1 + i, a & 255)
+                plat_put(at1 + i + cvwide, (a >> 8) & 255)
+                if pair == 2 then
+                    -- the second one of the two sprites
+                    plat_put(at1 + i + ph * cvwide * 2, b & 255)
+                    plat_put(at1 + i + ph * cvwide * 2 + cvwide, (b >> 8) & 255)
+                end
             end
-            at1 = cvhead + (f * ph + y) * 4
-            put16(at1, a)
-            put16(at1 + 2, b)
         end
         return
     end
@@ -467,7 +488,7 @@ end
 
 -- count a value of a picture with a palette (in cpal for now)
 function hused(long v)
-    cpal[v] = cpal[v] + 1
+    if v >= 0 then cpal[v] = cpal[v] + 1 end
 end
 
 ---------------------------------------------------------------- inflate
@@ -676,6 +697,132 @@ end
 ---------------------------------------------------------------- PNG
 
 -- open the file and read up to the pixels
+-- a row of an ILBM picture after the other: its bitplanes, each packed on its own
+function iffrows()
+    long bytes1 = (pw + 15) / 16 * 2
+    long planes1 = iffplanes
+    long at1
+    long n
+    long v
+    long bit1
+    if iffmask == 1 then planes1 += 1 end
+    while not pdone and not failed do
+        for x = 0, pw + 15 do
+            code[rowa + x] = 0
+            code[window + x] = 0
+        end
+        for i = 0, planes1 - 1 do
+            at1 = 0
+            while at1 < bytes1 and not failed do
+                n = 1
+                v = -1
+                if iffpacked then
+                    n = inbyte()
+                    if n < 128 then
+                        n += 1
+                    elseif n == 128 then
+                        n = 0
+                    else
+                        n = 257 - n
+                        v = inbyte()
+                    end
+                end
+                while n > 0 and at1 < bytes1 and not failed do
+                    bit1 = v
+                    if v < 0 then bit1 = inbyte() end
+                    for x = 0, 7 do
+                        if (bit1 & (128 >> x)) ~= 0 and at1 * 8 + x < pw then
+                            if i == iffplanes then
+                                code[window + at1 * 8 + x] = 1
+                            else
+                                code[rowa + 1 + at1 * 8 + x] = code[rowa + 1 + at1 * 8 + x] | (1 << i)
+                            end
+                        end
+                    end
+                    at1 += 1
+                    n -= 1
+                end
+            end
+        end
+        if not failed then rowready() end
+    end
+end
+
+-- an IFF file is open, FORM is read: everything up to the pixels
+function iffstart()
+    long n
+    long t
+    long c
+    long clear1 = 0
+    in32()
+    if in32() ~= 0x494C424D then
+        err("this IFF file is not a picture (ILBM)")
+        return
+    end
+    pcols = 0
+    iffplanes = 0
+    for i = 0, 255 do
+        pmap[i] = i
+        ppal[i] = 0
+    end
+    while not failed do
+        t = in32()
+        n = in32()
+        c = n & 1
+        if t == 0x424D4844 then             -- BMHD
+            pw = in16()
+            ph = in16()
+            in32()
+            iffplanes = inbyte()
+            iffmask = inbyte()
+            iffpacked = inbyte() == 1
+            inbyte()
+            clear1 = in16()
+            n -= 14
+            if pw < 1 or ph < 1 or pw > 1024 or ph > 1024 then err("a picture can be at most 1024 x 1024") end
+            if iffplanes < 1 or iffplanes > 8 then err("an IFF picture needs 1 to 8 bitplanes") end
+        elseif t == 0x434D4150 then         -- CMAP
+            pcols = n / 3
+            if pcols > 256 then pcols = 256 end
+            for i = 0, pcols - 1 do
+                t = in16()
+                ppal[i] = (t << 8) | inbyte()
+            end
+            n -= pcols * 3
+        elseif t == 0x43414D47 and n >= 4 then      -- CAMG: how the Amiga shows it
+            t = in32()
+            n -= 4
+            if (t & 0x800) ~= 0 then err("HAM pictures cannot be used, save it with a palette") end
+        elseif t == 0x424F4459 then         -- BODY
+            break
+        end
+        cvskip(n + c)
+    end
+    if failed then return end
+    if iffplanes == 0 then
+        err("this picture is damaged")
+        return
+    end
+    if iffplanes == 6 and pcols <= 32 then
+        -- half-brite: the second half is the first one, darker
+        for i = 0, 31 do ppal[32 + i] = (ppal[i] >> 1) & 0x7F7F7F end
+        pcols = 64
+    end
+    if pcols == 0 then
+        for i = 0, (1 << iffplanes) - 1 do ppal[i] = i * 255 / ((1 << iffplanes) - 1) * 0x10101 end
+        pcols = 1 << iffplanes
+    end
+    -- without a mask colour 0 of a sprite is transparent, as the hardware wants it
+    if iffmask == 2 and clear1 < 256 then pmap[clear1] = -1 end
+    if iffmask == 0 and cvkind == K_SPRITE then pmap[0] = -1 end
+    ptype1 = 3
+    pdepth = 8
+    pbpp = 1
+    prow = pw
+    pkey = false
+    ptabled = true
+end
+
 function pngstart(string name)
     long n
     long t
@@ -686,8 +833,14 @@ function pngstart(string name)
         err("cannot read " .. name)
         return
     end
-    if in32() ~= 0x89504E47 or in32() ~= 0x0D0A1A0A then
-        err("this is not a PNG picture")
+    n = in32()
+    iffpic = n == 0x464F524D                -- FORM
+    if iffpic then
+        iffstart()
+        return
+    end
+    if n ~= 0x89504E47 or in32() ~= 0x0D0A1A0A then
+        err("this is not a PNG or IFF picture")
         return
     end
     pcols = 0
@@ -765,7 +918,7 @@ function pngrows()
     rown = 0
     prowy = 0
     pdone = false
-    inflate()
+    if iffpic then iffrows() else inflate() end
 end
 
 function clearcolours()
@@ -779,15 +932,15 @@ function picture(string name) -> long
     long top = 0
     long most = 31
     long c
-    if cvkind == K_SPRITE then most = 3 end
+    if cvkind == K_SPRITE then most = cvsprcol end
     cvlevel = 0
     cvpass = 1
     repeat
         cvmany = false
         pngstart(name)
         if failed then return 0 end
-        if cvkind == K_SPRITE and ((pw & 15) ~= 0 or ph > 256) then
-            err("a sprite picture is a row of frames 16 pixels wide, at most 256 high")
+        if cvkind == K_SPRITE and (pw % (cvwide * 8) ~= 0 or ph > 256) then
+            err("a sprite picture is a row of frames as wide as a sprite, at most 256 high")
             return 0
         end
         clearcolours()
@@ -841,15 +994,18 @@ function picture(string name) -> long
     end
     -- the head
     if cvkind == K_SPRITE then
-        cvhead = 16
-        size = 16 + pw / 16 * ph * 4
+        cvhead = 68
+        size = 68 + pw / 8 * ph * 2
+        if cvsprcol == 15 then size += pw / 8 * ph * 2 end
         if not plat_out(size) then return 0 end
         put16(0, ph)
-        put16(2, pw / 16)
-        for i = 1, 3 do
+        put16(2, pw / (cvwide * 8))
+        put16(4, cvwide)
+        put16(6, cvsprcol)
+        for i = 1, cvsprcol do
             c = 0
             if i < npal then c = cpal[i] end
-            put32(i * 4, c)
+            put32(4 + i * 4, c)
         end
     else
         cvplanes = 1
@@ -892,10 +1048,33 @@ function little32() -> long
     return v | (little16() << 16)
 end
 
+-- the difference that 4 bits of a packed 8SVX sound stand for (Fibonacci)
+function fibstep(long n) -> long
+    long a = 0
+    long b = 1
+    long t
+    long i = n - 8
+    if n < 8 then i = 8 - n end
+    if n == 8 then return 0 end
+    while i > 0 do
+        t = a + b
+        a = b
+        b = t
+        i -= 1
+    end
+    if n < 8 then return -b end
+    return b
+end
+
 function sound(string name) -> long
     long n
     long t
-    long format = 0
+    long format = 0             -- 1: WAV, 2: 8SVX, 3: packed 8SVX
+    long pcm = 0
+    long c
+    long first = 0
+    long octaves = 1
+    long pack1 = -1
     long channels = 1
     long rate = 0
     long bits1 = 0
@@ -915,16 +1094,47 @@ function sound(string name) -> long
     end
     t = in32()
     little32()
-    if t ~= 0x52494646 or in32() ~= 0x57415645 then
-        err("this is not a .wav file")
+    c = in32()
+    if t == 0x464F524D and c == 0x38535658 then     -- FORM, 8SVX
+        format = 2
+        while not failed do
+            t = in32()
+            n = in32()
+            if t == 0x424F4459 then break end       -- BODY
+            v = n & 1
+            if t == 0x56484452 then                 -- VHDR
+                first = in32()
+                first += in32()
+                in32()
+                rate = in16()
+                octaves = inbyte()
+                if inbyte() == 1 then format = 3 end
+                n -= 16
+            end
+            cvskip(n + v)
+        end
+        bits1 = 8
+        if format == 3 and not failed then
+            inbyte()
+            sum = inbyte()
+            if sum > 127 then sum -= 256 end
+            n = (n - 2) * 2
+        end
+        -- an instrument has the highest octave first: only this one is used
+        if octaves > 1 and first > 0 and first < n then n = first end
+    elseif t ~= 0x52494646 or c ~= 0x57415645 then
+        err("this is not a .wav or IFF sound")
         return 0
     end
-    while not failed do
+    while not failed and format == 0 do
         t = in32()
         n = little32()
-        if t == 0x64617461 then break end   -- data
+        if t == 0x64617461 then             -- data
+            format = 1
+            break
+        end
         if t == 0x666D7420 then             -- fmt
-            format = little16()
+            pcm = little16()
             channels = little16()
             rate = little32()
             little32()
@@ -935,7 +1145,7 @@ function sound(string name) -> long
         cvskip(n + (n & 1))
     end
     if failed then return 0 end
-    if format ~= 1 or (bits1 ~= 8 and bits1 ~= 16) or channels < 1 or channels > 8 or rate < 100 then
+    if (format == 1 and pcm ~= 1) or (bits1 ~= 8 and bits1 ~= 16) or channels < 1 or channels > 8 or rate < 100 then
         err("only .wav files with 8 or 16 bit PCM sound can be used")
         return 0
     end
@@ -957,9 +1167,25 @@ function sound(string name) -> long
     for i = 0, total - 1 do
         -- output i is frame i * rate / to
         while read < due and read < n - 1 do
-            sum = 0
-            for c = 1, channels do
-                if bits1 == 16 then
+            if format == 3 then
+                if pack1 < 0 then
+                    pack1 = inbyte()
+                    sum += fibstep(pack1 >> 4)
+                else
+                    sum += fibstep(pack1 & 15)
+                    pack1 = -1
+                end
+                sum = ((sum + 128) & 255) - 128
+            else
+                sum = 0
+            end
+            for k = 1, channels do
+                if format == 3 then
+                    v = 0
+                elseif format == 2 then
+                    v = inbyte()
+                    if v > 127 then v -= 256 end
+                elseif bits1 == 16 then
                     inbyte()
                     v = inbyte()
                     if v > 127 then v -= 256 end
@@ -1016,7 +1242,11 @@ end
 
 -- convert a file; the size of the result, 0 after an error
 function convert(long kind, string name) -> long
-    cvkind = kind
+    -- a sprite: 2 + 8 * (0 to 2: 16, 32, 64 pixels wide; 3 more: 15 colours)
+    cvkind = kind & 7
+    cvwide = 2 << ((kind >> 3) % 3)
+    cvsprcol = 3
+    if kind > 24 then cvsprcol = 15 end
     if kind == K_SAMPLE then return sound(name) end
     if kind == K_MUSIC then return module(name) end
     return picture(name)

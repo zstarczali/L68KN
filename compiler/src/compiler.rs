@@ -105,7 +105,7 @@ unsafe fn plat_out_(size: i32) -> bool {
 unsafe fn plat_put_(at: i32, v: i32) {
     conv().out[at as usize] = v as u8;
 }
-unsafe fn plat_asset_(kind: i32, name: &str, _at: i32) -> i32 {
+unsafe fn plat_asset_(kind: i32, name: &str, _to: i32, _at: i32) -> i32 {
     let n = unsafe { convert_(kind, name) };
     if n > 0 {
         host().chip.append(&mut conv().out);
@@ -115,7 +115,7 @@ unsafe fn plat_asset_(kind: i32, name: &str, _at: i32) -> i32 {
     n
 }
 
-/// Convert a picture or sound (kind 1 image, 2 sprite, 3 sample, 4 music) to the file the
+/// Convert a picture or sound (kind 1 image, 2 sprite, 3 sample, 4 music, see convert()) to the file the
 /// compiler on the Amiga keeps beside it.
 pub fn convert(kind: i32, path: &Path) -> Result<Vec<u8>, String> {
     let _lock = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -129,7 +129,7 @@ pub fn convert(kind: i32, path: &Path) -> Result<Vec<u8>, String> {
             return Err((*&raw const G_errmsg).clone());
         }
         let out = std::mem::take(&mut conv().out);
-        let mut f = b"L68A".to_vec();
+        let mut f = b"L68B".to_vec();
         for v in [kind, conv().input.len() as i32, filesum_(&name)] {
             f.extend(v.to_be_bytes());
         }

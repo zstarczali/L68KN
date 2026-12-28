@@ -197,27 +197,65 @@ impl Bus {
                 break;
             }
             let depth = (r[0x80] >> 12 & 7 | (r[0x80] & 16) >> 1) as usize;
+            // what is fetched of a row, and where its first pixel is
+            let (start, stop) = (r[0x49] as i32, r[0x4a] as i32);
+            let unit = if self.aga { [1, 2, 2, 4][(r[0xfe] & 3) as usize] } else { 1 };
+            let (first, words) = if w == 640 { (0, 40) } else { ((start - 0x38) * 2, ((stop - start) / (8 * unit) + 1) * unit) };
+            let stride = [0x84, 0x85].map(|m| words * 2 + r[m] as i16 as i32);
+            let delay = [0, 4].map(|k| ((r[0x81] >> k & 15) | if self.aga { (r[0x81] >> (10 + k) & 1) << 4 } else { 0 }) as i32);
+            let dual = r[0x80] & 0x400 != 0;
+            let sprites = ((start - 0x14) / 4).clamp(0, 8) as usize;
+            let wide = if self.aga { [2, 4, 4, 8][(r[0xfe] >> 2 & 3) as usize] } else { 2u32 };
             for x in 0..w {
                 let mut c = 0;
                 for d in 0..depth {
-                    let p = (r[0x70 + d * 2] as usize) << 16 | r[0x71 + d * 2] as usize;
-                    c |= (self.ram[p + y * w / 8 + x / 8] as usize >> (7 - x % 8) & 1) << d;
+                    let p = (r[0x70 + d * 2] as i32) << 16 | r[0x71 + d * 2] as i32;
+                    let i = x as i32 - first - delay[d % 2];
+                    if (0..words * 16).contains(&i) {
+                        let b = self.ram[(p + y as i32 * stride[d % 2] + i / 8) as usize] as usize >> (7 - i % 8) & 1;
+                        c |= b << if dual { d / 2 + d % 2 * 3 } else { d };
+                    }
                 }
+                if dual {
+                    c = if c & 7 != 0 { c & 7 } else if c != 0 { 8 + (c >> 3) } else { 0 };
+                }
+                let half = !self.aga && !dual && depth == 6 && c > 31;
+                if half {
+                    c -= 32;
+                }
+                let mut sprite = 0;
                 // sprites, in front of everything, sprite 0 on top
-                for s in (0..8usize).rev() {
+                for s in (0..sprites).rev() {
                     let p = (r[0x90 + s * 2] as u32) << 16 | r[0x91 + s * 2] as u32;
-                    let (pos, ctl) = (self.w16(p), self.w16(p + 2));
+                    let (pos, ctl) = (self.w16(p), self.w16(p + wide));
                     let top = (pos >> 8 | (ctl & 4) << 6) as usize;
                     let end = (ctl >> 8 | (ctl & 2) << 7) as usize;
                     let sx = ((pos & 255) << 1 | ctl & 1) as i32 - 0x80;
                     let (l, px) = (y + 0x2c, (x * 320 / w) as i32 - sx);
-                    if l >= top && l < end && (0..16).contains(&px) {
-                        let q = p + 4 + (l - top) as u32 * 4;
-                        let v = self.w16(q) >> (15 - px) & 1 | (self.w16(q + 2) >> (15 - px) & 1) << 1;
-                        if v != 0 {
-                            c = 16 + s / 2 * 4 + v as usize;
-                        }
+                    let mut v = 0;
+                    if l >= top && l < end && (0..wide as i32 * 8).contains(&px) {
+                        let q = p + (2 + 2 * (l - top) as u32) * wide + px as u32 / 8;
+                        let bit = |a: u32| (self.ram[a as usize] >> (7 - px % 8) & 1) as usize;
+                        v = bit(q) | bit(q + wide) << 1;
                     }
+                    let other = (r[0x90 + (s | 1) * 2] as u32) << 16 | r[0x91 + (s | 1) * 2] as u32;
+                    if self.w16(other + wide) & 0x80 != 0 && self.w16(other) != 0 {
+                        // two sprites are one with 15 colours
+                        if s % 2 == 1 {
+                            sprite = sprite & 0xfff | (v << 2) << 12;
+                        } else {
+                            let both = v | sprite >> 12 & 15;
+                            sprite = if both != 0 { 16 + both } else { sprite & 0xfff };
+                        }
+                    } else if v != 0 {
+                        sprite = 16 + s / 2 * 4 + v;
+                    }
+                }
+                if sprite & 0xfff != 0 {
+                    c = sprite & 0xfff;
+                } else if half {
+                    out.push(pal[c].map(|v| (v >> 4) / 2 * 17));
+                    continue;
                 }
                 out.push(pal[c]);
             }
