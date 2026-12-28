@@ -1,29 +1,29 @@
--- world.l68kn -- a world of 960 x 600 pixels, drawn once; the hardware moves the window
+-- world.l68kn -- a world of 640 x 512 pixels, drawn once; the hardware moves the window
 -- Cursor keys fly, Esc ends. Until you press one, the window finds its own way.
-const W = 960
-const H = 600
+const W = 640
+const H = 512
 asset ship = sprite("assets/ship.png")
 
-if not big_screen(W, H, 4) then
+if not big_screen(W, H, 3) then
     print("not enough chip memory")
     exit(5)
 end
 seed(7)
 color(0, $001020)
-for i = 0, 199 do plot(random(W), random(H), 1 + random(15)) end
+for i = 0, 199 do plot(random(W), random(H), 1 + random(7)) end
 for i = 0, 39 do
     long x = random(W)
     long y = random(H)
     long r = 12 + random(40)
-    long c = 1 + random(14)
+    long c = 1 + random(6)
     fill_circle(x, y, r, c)
-    circle(x, y, r + 4, 15)
+    circle(x, y, r + 4, 7)
 end
-rect(0, 0, W, H, 15)
-rect(3, 3, W - 6, H - 6, 9)
+rect(0, 0, W, H, 7)
+rect(3, 3, W - 6, H - 6, 1)
 
-long px = 480
-long py = 300
+long px = 320
+long py = 256
 long t = 0
 bool own = true
 while not key(KEY_ESC) do
@@ -31,8 +31,8 @@ while not key(KEY_ESC) do
     t += 1
     if key(KEY_LEFT) or key(KEY_RIGHT) or key(KEY_UP) or key(KEY_DOWN) then own = false end
     if own then
-        px = 480 + round(sin(t) * 440)
-        py = 300 + round(sin(t * 2) * 270)
+        px = 320 + round(sin(t) * 300)
+        py = 256 + round(sin(t * 2) * 235)
     end
     if key(KEY_LEFT) then px -= 4 end
     if key(KEY_RIGHT) then px += 4 end

@@ -904,8 +904,8 @@ fn ide_help() {
     a.text("repeat");
     a.keys("F1");
     let page = shot(&mut a);
-    a.text(" npp");
-    assert!(shot(&mut a) == page, "Space, N, P, P come back to the page");
+    a.text(" pnp");
+    assert!(shot(&mut a) == page, "Space, P, N, P come back to the page");
     a.keys("up down");
     assert!(shot(&mut a) == page);
     a.keys("esc ret");
@@ -973,6 +973,108 @@ fn ide_clipboard_find_and_scroll() {
     settle(&mut a);
     let after = a.bus.render().2;
     assert!(before[640 * 8..640 * 240] == after[640 * 8..640 * 240], "the screen is not up to date");
+}
+
+/// Replace, several texts at once and the list of functions.
+#[test]
+fn ide_replace_tabs_and_functions() {
+    let one = "print(1) Print(2)\nfunction alpha()\n    print(3)\nend\nclass Two\n    function beta() end\nend\nprint(4)\n";
+    let mut a = ide(false, &[("one.l68kn", one)], "one.l68kn");
+    // from the second line on, round the end: yes, no, all; then undo it and do it all at once
+    a.keys("down C-e");
+    a.text("print\nwrite\n");
+    a.text("yna");
+    a.keys("C-s");
+    settle(&mut a);
+    let got = |a: &Amiga, n: &str| String::from_utf8_lossy(&a.files[n]).into_owned();
+    assert_eq!(got(&a, "one.l68kn"), one.replace("print(3)", "write(3)").replace("print(1)", "write(1)").replace("Print(2)", "write(2)"));
+    a.keys("C-z C-z C-z C-z C-s");
+    settle(&mut a);
+    assert_eq!(got(&a, "one.l68kn"), one);
+    a.keys("C-e");
+    a.text("PRINT(\n");
+    a.keys("esc C-s");
+    settle(&mut a);
+    assert_eq!(got(&a, "one.l68kn"), one);
+    // the list: b jumps to beta
+    a.keys("F2");
+    settle(&mut a);
+    a.save_png("target/ide-functions.png");
+    a.text("b\nzz");
+    a.keys("C-s");
+    settle(&mut a);
+    assert_eq!(got(&a, "one.l68kn"), one.replace("    function beta", "zz    function beta"));
+    // a second text; the first one keeps its place and its undo
+    a.keys("C-n");
+    a.text("print(\"two\")\n");
+    a.keys("C-a");
+    a.text("two.l68kn\n");
+    a.keys("F4 C-z C-z up");
+    a.text("yy");
+    a.keys("F4");
+    a.text("-- end");
+    settle(&mut a);
+    a.save_png("target/ide-tabs.png");
+    // building saves both
+    a.keys("C-b");
+    settle(&mut a);
+    a.run(2500);
+    assert_eq!(got(&a, "two.l68kn"), "print(\"two\")\n-- end");
+    assert_eq!(got(&a, "one.l68kn"), one.replace("class Two", "yyclass Two"));
+    assert!(a.files.contains_key("two"));
+    // close one, the other one is there; then leave
+    a.keys("F4");
+    a.text("x");
+    a.keys("C-w n C-w y");
+    a.text("three");
+    a.keys("C-s");
+    settle(&mut a);
+    assert_eq!(got(&a, "two.l68kn"), "print(\"two\")\n-- endthree");
+    let before = a.bus.render().2;
+    a.keys("F1 esc");
+    settle(&mut a);
+    assert!(before[640 * 8..640 * 240] == a.bus.render().2[640 * 8..640 * 240], "the screen is not up to date");
+    a.keys("C-q");
+    assert_eq!(a.run(300), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+}
+
+#[test]
+fn no_file() {
+    assert_eq!(out("byte b[4]\nprint(file_write(0, b, 4), file_read(0, b, 4), file_getc(0), file_seek(0, 1), file_pos(0))\nfile_close(0)"), "false 0 -1 false 0\n");
+}
+
+/// An Amiga with little memory: the editor makes room for the program, and nothing is drawn into nowhere.
+#[test]
+fn little_memory() {
+    let src = "print(\"x\")\nlong n = free_memory()\nfile_save(\"n\", str(n), 9)\nexit(7)\n";
+    let mut a = ide(false, &[("m.l68kn", src), ("w.l68kn", "exit(3)\n")], "m.l68kn");
+    let used: u32 = a.allocated.values().sum();
+    a.limit = used + 60000;
+    for name in ["m", "w"] {
+        a.keys("C-r");
+        settle(&mut a);
+        a.run(1500);
+        assert_eq!(a.allocated.values().sum::<u32>(), used, "{name}");
+        a.keys("C-o");
+        a.keys("down ret");
+        settle(&mut a);
+        a.keys("C-w");
+        settle(&mut a);
+    }
+    let n = String::from_utf8_lossy(&a.files["n"][1..][..a.files["n"][0] as usize]).parse::<u32>().unwrap();
+    assert!((20_000..100_000).contains(&n), "{n}");
+    a.keys("C-q");
+    assert_eq!(a.run(300), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+
+    let mut a = Amiga::new(false);
+    a.limit = 100_000;
+    a.start(&build("double_buffer()\nfill_circle(100, 100, 50, 1)\nbig_screen(960, 1000, 5)\nplot(1, 1, 1)"), "\n");
+    assert_eq!(a.run(100), Some(103));
+    assert!(a.output.contains("Not enough"));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+    assert_eq!(a.bus.wild, None);
 }
 
 /// Big arrays in several hunks do not run into each other.

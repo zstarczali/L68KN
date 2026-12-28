@@ -7,7 +7,7 @@
 <p align="center"><em>The simplicity of Lua. The power of the 68000.</em></p>
 
 <p align="center">
-  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.0.0" src="https://img.shields.io/badge/version-1.0.0-brightgreen"></a>
+  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.1.0" src="https://img.shields.io/badge/version-1.1.0-brightgreen"></a>
   <a href="https://github.com/zstarczali/L68KN/actions/workflows/ci.yml"><img alt="build" src="https://img.shields.io/github/actions/workflow/status/zstarczali/L68KN/ci.yml?label=build"></a>
   <a href="https://github.com/zstarczali/L68KN/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/zstarczali/L68KN?color=blue"></a>
 </p>
@@ -29,16 +29,17 @@
 <p align="center">
   <a href="docs/language.md"><img alt="manual: English" src="https://img.shields.io/badge/manual-English-0a7bbb"></a>
   <a href="docs/library.md"><img alt="library: all functions" src="https://img.shields.io/badge/library-all%20functions-0a7bbb"></a>
-  <a href="examples/"><img alt="examples: 33 programs" src="https://img.shields.io/badge/examples-33%20programs-2ea44f"></a>
+  <a href="examples/"><img alt="examples: 39 programs" src="https://img.shields.io/badge/examples-39%20programs-2ea44f"></a>
 </p>
 
 A statically typed, Lua-like language that compiles to native 68000 machine code for the Commodore Amiga.
 No VM, no garbage collector. One program runs on an A500 (OCS, Kickstart 1.3) and on an A1200 (AGA).
 
-Status: **1.0.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
+Status: **1.1.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
 32-bit `long`, 16.16 `fixed`, strings, multi-dimensional arrays with initialisers, structs and classes with
-inheritance, screens with up to 32 colours on OCS and 256 on AGA, blitter graphics (lines, circles, ellipses,
-triangles, PNG pictures, mirrored too), hardware sprites, copper colours, a frame interrupt, samples and
+inheritance and virtual methods, screens with up to 32 colours on OCS and 256 on AGA, hardware scrolling in one or two
+layers, blitter graphics (lines, circles, ellipses,
+triangles, PNG and IFF pictures, moving objects over a background), hardware sprites with 3 or 15 colours, copper colours, a frame interrupt, samples and
 ProTracker music, files, inline `asm`, and a test suite that runs the compiled programs and the editor in a
 built-in Amiga emulator. The compiler is written in L68KN and compiles itself. See the [changelog](CHANGELOG.md).
 
@@ -47,7 +48,7 @@ L68KN is the sister of [LZ80N](https://github.com/zstarczali/LZ80N) for the ZX S
 ## Layout
 
 ```
-selfhost/        the compiler, the assembler, the PNG/WAV/MOD converter and the editor, all in L68KN
+selfhost/        the compiler, the assembler, the PNG/IFF/WAV/MOD converter and the editor, all in L68KN
 compiler/        l68knc for the PC: Rust around the same compiler source; the linker, the test Amiga, the tests
 runtime/         the library in 68000 assembly
 docs/            the manual and the list of library functions; the editor's help is made from them
@@ -73,12 +74,14 @@ Start from the floppy `l68kn.adf`, in a [release](https://github.com/zstarczali/
 | Key | |
 |---|---|
 | Ctrl O, S, N, A, Q | open, save, new, save as, quit |
+| F4, Ctrl W | the next of up to 6 texts, close this one |
+| F2 | list of functions |
 | Ctrl R or F5 | save, compile and run; a key or click ends a finished program |
 | Ctrl B or F7 | save and compile; an error puts the cursor on its place |
 | Ctrl X, C, V, Z | cut, copy, paste, undo; without a selection X and C take the line |
 | Shift + cursor keys, mouse | select |
 | Ctrl + cursor keys | page up and down, start and end of the line |
-| Ctrl F, F3, Ctrl G | find, find next, go to line |
+| Ctrl F, F3, Ctrl E, Ctrl G | find, find next, replace, go to line |
 | F1 or Help | the manual at the word under the cursor; C: contents, N P: pages, F: find |
 | F10 or mouse | menus |
 
@@ -98,8 +101,8 @@ dist/l68knc --convert image ship.png               # optional: saves the Amiga c
 python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in build/uae.png
 ```
 
-`--convert` knows `image`, `sprite`, `sample` (.wav) and `music` (ProTracker .mod). The VS Code extension is
-`dist/l68kn-1.0.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
+`--convert` knows `image` and `sprite` (PNG, IFF ILBM; `sprite32`, `sprite16x15` ... for wide ones and 15 colours), `sample` (WAV, IFF 8SVX) and `music` (ProTracker .mod). The VS Code extension is
+`dist/l68kn-1.1.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
 
 ## Examples
 
@@ -112,6 +115,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `tables.l68kn` | arrays that start with values: a menu and a bar chart |
 | `classes.l68kn` | structs, classes, inheritance |
 | `inherit.l68kn` | `class B extends A`, `super`, objects in fields |
+| `virtual.l68kn` | `enum`, `continue`, starting values, methods that are replaced |
 | `recursion.l68kn` | a fractal tree, the Towers of Hanoi |
 | `modules.l68kn` | a program in several files with `include` |
 | `math.l68kn` | `sin`, `cos`, `atan2` and `fixed` speeds |
@@ -124,11 +128,16 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `raster.l68kn` | colours by screen line with the copper, `interrupt frame` |
 | `layers.l68kn` | hardware sprites, bitplanes and copper colours over each other |
 | `images.l68kn` | PNG pictures drawn by the blitter on two screens in turn |
+| `iff.l68kn` | a Deluxe Paint picture and an 8SVX sound |
+| `objects.l68kn` | balls over a picture: `bob`, `bobs_restore` |
 | `flip.l68kn` | mirrored pictures (`draw_image_flip` with `FLIP_X`, `FLIP_Y`) |
 | `tiles.l68kn` | a map drawn from the tiles of one picture (`draw_image_part`) |
 | `bigmap.l68kn` | a big array: a cave of 720 x 22 cells made by chance |
 | `scroll.l68kn` | a landscape that scrolls 2 pixels in every frame |
+| `world.l68kn` | a world of 640 x 512 pixels: `big_screen`, `scroll_to` |
+| `parallax.l68kn` | two layers that scroll without end: `dual_screen` |
 | `sprites.l68kn` | hardware sprites, moved with the joystick |
+| `saucers.l68kn` | sprites with 15 colours, 32 pixels wide on AGA |
 | `shooter.l68kn` | a little space shooter |
 | `sound.l68kn` | a tune on two channels and a sampled drum |
 | `samples.l68kn` | `.wav` samples on four channels |

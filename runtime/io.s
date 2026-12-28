@@ -1126,6 +1126,11 @@ dir_close:
 	bra rt_dos_out
 .no:	rts
 
+	export program_stack,(l)v	; the next run_program: this memory is the program's stack
+program_stack:
+	move.l 4(sp),rt_give(a4)
+	rts
+
 	export run_program,(s)l		; run an L68KN program and come back: its exit code, -1: not loaded
 run_program:
 	bsr rt_dos_in
@@ -1147,6 +1152,10 @@ run_program:
 	movem.l a4/a5,-(sp)
 	move.l #'L68C',d6
 	move.l #'HILD',d7
+	move.l rt_give(a4),d5
+	beq.s .ownst
+	move.l #'STCK',d4
+.ownst:	clr.l rt_give(a4)
 	lea rt_nl(pc),a0
 	moveq #1,d0
 	jsr 4(a3)
@@ -1210,9 +1219,10 @@ file_append:
 	export file_seek,(ll)b		; file, position from the start
 file_seek:
 	bsr rt_dos_in
-	move.l 8(sp),d1
 	move.l 4(sp),d2
 	moveq #-1,d3
+	move.l 8(sp),d1
+	beq rt_nofile
 	jsr -66(a6)
 	addq.l #1,d0			; -1 is an error
 	beq rt_dos_out
@@ -1221,24 +1231,26 @@ file_seek:
 	export file_pos,(l)l
 file_pos:
 	bsr rt_dos_in
-	move.l 4(sp),d1
 	moveq #0,d2
 	moveq #0,d3
+	move.l 4(sp),d1
+	beq rt_nofile
 	jsr -66(a6)
 	bra rt_dos_out
 	export file_getc,(l)l		; the next byte, -1 at the end
 file_getc:
 	bsr rt_dos_in
-	move.l 4(sp),d1
 	lea rt_cbuf(a4),a0
 	move.l a0,d2
 	moveq #1,d3
+	move.l 4(sp),d1
+	beq.s .none
 	jsr -42(a6)
 	moveq #0,d1
 	move.b rt_cbuf(a4),d1
 	subq.l #1,d0
 	beq.s .ok
-	moveq #-1,d1
+.none:	moveq #-1,d1
 .ok:	move.l d1,d0
 	bra rt_dos_out
 	export file_exists,(s)b		; a file or directory
@@ -1253,6 +1265,10 @@ file_exists:
 	jsr -90(a6)			; UnLock
 	moveq #1,d0
 	bra rt_dos_out
+; a file that could not be opened: AmigaDOS would crash
+rt_nofile:
+	moveq #0,d0
+	bra rt_dos_out
 	export file_close,(l)v
 file_close:
 	bsr rt_dos_in
@@ -1266,6 +1282,7 @@ file_read:
 	movem.l 4(sp),d3/a0/a1		; length, where, file
 	move.l a0,d2
 	move.l a1,d1
+	beq rt_nofile
 	jsr -42(a6)
 	bra rt_dos_out
 	export file_write,(lpl)b
@@ -1274,6 +1291,7 @@ file_write:
 	movem.l 4(sp),d3/a0/a1
 	move.l a0,d2
 	move.l a1,d1
+	beq rt_nofile
 	jsr -48(a6)
 	cmp.l 4(sp),d0
 	seq d0

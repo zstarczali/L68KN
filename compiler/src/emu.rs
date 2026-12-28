@@ -340,6 +340,8 @@ pub struct Amiga {
     pub instructions: u64,
     /// Hunks of the program started first.
     pub start_hunks: usize,
+    /// Memory for programs, to see what happens when there is little.
+    pub limit: u32,
     pub frames: u32,
     dir: Vec<String>,
 }
@@ -418,6 +420,7 @@ impl Amiga {
             events: VecDeque::new(),
             instructions: 0,
             start_hunks: 0,
+            limit: MEM as u32,
             frames: 0,
             dir: vec![],
         }
@@ -441,6 +444,10 @@ impl Amiga {
         self.freed.entry(n).or_default().push(a);
     }
 
+    fn available(&self) -> u32 {
+        self.limit.saturating_sub(self.allocated.values().sum())
+    }
+
     /// LoadSeg: the address of the first hunk's code.
     fn load(&mut self, exe: &[u8]) -> Option<u32> {
         let l = |i: usize| exe.get(i * 4..i * 4 + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()));
@@ -450,6 +457,9 @@ impl Amiga {
         let n = l(2)? as usize;
         let mut p = 5 + n;
         let sizes: Vec<u32> = (0..n).map(|i| (l(5 + i).unwrap() & 0x3fffffff) * 4).collect();
+        if sizes.iter().map(|s| s + 16).sum::<u32>() > self.available() {
+            return None;
+        }
         let at: Vec<u32> = sizes.iter().map(|s| self.alloc(s + 8) + 8).collect();
         for i in 0..n {
             self.bus.put(at[i] - 8, sizes[i] + 8);
@@ -513,13 +523,13 @@ impl Amiga {
         match (base, off) {
             (EXEC, 198) => {
                 let (n, f) = (d(0), d(1));
-                r = self.alloc(n);
-                if f & 0x10000 != 0 {
+                r = if n > self.available() { 0 } else { self.alloc(n) };
+                if r != 0 && f & 0x10000 != 0 {
                     self.bus.ram[r as usize..(r + n) as usize].fill(0);
                 }
             }
             (EXEC, 210) => self.free(a(1), d(0)),
-            (EXEC, 216) => r = 1 << 20,
+            (EXEC, 216) => r = self.available(),
             (EXEC, 294) => r = TASK,
             (EXEC, 552) => {
                 let n = self.cstr(a(1));

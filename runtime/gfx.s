@@ -59,8 +59,16 @@ rt_need_screen:
 	pea 5.w
 	bsr screen
 	lea 12(sp),sp
+	tst.b d0
+	beq.s .none
 	movem.l (sp)+,d0/d6/d7/a0
 .ok:	rts
+.none:	lea rt_nomem(pc),a0		; drawing into nothing would destroy the system
+	bsr rt_conout
+	pea 103				; what AmigaDOS calls "no free store"
+	bsr exit
+rt_nomem:	dc.b 32,"Not enough chip memory for this.",10
+	even
 
 	export screen,(lll)b		; width, height, bitplanes: false if this Amiga cannot show it
 screen:
@@ -106,11 +114,31 @@ rt_open:
 	bne.s .sum
 	moveq #2,d1			; MEMF_CHIP
 	bsr rt_alloc
-	movem.l (sp)+,d2-d5
+	move.l d0,a3
 	tst.l d0
+	beq.s .fail
+	move.l #COPSIZE,d0
+	moveq #2,d1
+	bsr rt_alloc
+	move.l d0,a2
+	tst.l d0
+	beq.s .fail1
+	tst.l rt_sprmem(a4)
 	bne.s .mem
+	moveq #2,d0
+	bsr rt_sprmake
+	tst.l rt_sprmem(a4)
+	bne.s .mem
+	move.l a2,d0
+	bsr rt_free
+.fail1:	move.l a3,d0
+	bsr rt_free
+.fail:	lea 16(sp),sp
+	moveq #0,d0
 	rts
-.mem:	move.l rt_planes(a4),-(sp)
+.mem:	movem.l (sp)+,d2-d5
+	move.l a3,d0
+	move.l rt_planes(a4),-(sp)
 	move.l rt_planes2(a4),-(sp)
 	move.l rt_cop(a4),-(sp)
 	move.l d0,rt_planes(a4)
@@ -158,17 +186,11 @@ rt_open:
 	move.l d3,rt_rows(a4)
 	clr.l rt_col(a4)
 	clr.l rt_row(a4)
-	tst.l rt_sprmem(a4)
-	bne.s .spr
-	moveq #2,d0
-	bsr rt_sprmake
-.spr:	tst.b rt_palset(a4)
+	move.l a2,-(sp)
+	tst.b rt_palset(a4)
 	bne.s .pal
 	bsr rt_defpal
-.pal:	move.l #COPSIZE,d0
-	moveq #2,d1
-	bsr rt_alloc
-	move.l d0,rt_cop(a4)
+.pal:	move.l (sp)+,rt_cop(a4)
 	bsr rt_buildcop
 	tst.b rt_on(a4)
 	bne.s .on
@@ -186,6 +208,39 @@ rt_open:
 	bsr rt_free
 	moveq #1,d0
 	rts
+
+	export screen_close,()v		; give the memory of the screen back
+screen_close:
+	tst.l rt_planes(a4)
+	beq.s .no
+	bsr rt_display_off
+	clr.b rt_ptron(a4)
+	lea rt_planes(a4),a2
+	bsr.s .free
+	lea rt_planes2(a4),a2
+	bsr.s .free
+	lea rt_cop(a4),a2
+	bsr.s .free
+	lea rt_sprmem(a4),a2
+	bsr.s .free
+	lea rt_sprh(a4),a0
+	moveq #3,d0
+.h:	clr.l (a0)+
+	dbra d0,.h
+	clr.l rt_spratt(a4)
+	clr.l rt_spratt+4(a4)
+	move.l rt_bobtab(a4),d0
+	beq.s .no
+	move.l d0,a2
+	move.w #2*MAXBOB-1,d3
+.b:	bsr.s .free
+	clr.l 4(a2)
+	lea 16(a2),a2
+	dbra d3,.b
+.no:	rts
+.free:	move.l (a2),d0
+	clr.l (a2)
+	bra rt_free
 
 	export big_screen,(lll)b	; width 320-960, height 100-1000, bitplanes: more than is seen
 big_screen:

@@ -52,8 +52,8 @@ while not key(KEY_ESC) do
     t += 1
     layer(1)
     scroll_to(t * 2 % LOOP, 0)
-    -- the column that is seen next
-    if t % 4 == 0 then column((t * 2 + 328) % LOOP) end
+    -- the column that is seen next; the picture still shows the place of one frame ago
+    if t % 4 == 1 then column((t * 2 + 326) % LOOP) end
     layer(2)
     scroll_to(t / 2 % LOOP, 0)
 end

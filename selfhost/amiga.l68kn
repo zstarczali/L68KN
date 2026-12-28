@@ -172,12 +172,15 @@ function plat_chip(long total)
             outfail = true
         else
             n = file_read(f, outbuf, CACHEHEAD)
+            -- the machine code is written already, so there is room in code;
+            -- big pieces, or the floppy drive goes back and forth all the time
             repeat
-                n = file_read(f, outbuf, 2048)
-                outn = max(n, 0)
-                done += outn
-                outflush()
-            until n < 2048
+                n = max(file_read(f, code, 65536), 0)
+                if n > 0 then
+                    if not file_write(outfile, code, n) then outfail = true end
+                end
+                done += n
+            until n < 65536
             file_close(f)
         end
         while (done & 7) ~= 0 do

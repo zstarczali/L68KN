@@ -15,6 +15,10 @@ rm -f examples/assets/*.l68*
 for f in ball:image hills:image ships:image tiles:image ship:sprite; do $c --convert ${f#*:} examples/assets/${f%:*}.png; done
 for f in drum boom zap hum; do $c --convert sample examples/assets/$f.wav; done
 $c --convert music examples/assets/tune.mod
+$c --convert image examples/assets/lake.iff
+$c --convert sample examples/assets/bell.8svx
+$c --convert sprite16x15 examples/assets/saucer.png
+$c --convert sprite32x15 examples/assets/saucer.png
 set -- 
 for f in examples/*.l68kn; do set -- "$@" "$f=$f"; done
 for f in examples/lib/* examples/assets/*; do set -- "$@" "$f=$f"; done

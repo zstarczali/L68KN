@@ -170,7 +170,9 @@ for y in range(h):
         px[x, y] = c
 q = im.quantize(32, dither=Image.Dither.NONE)
 p = (q.getpalette() + [0] * 96)[:96]
-ilbm(f"{out}/lake.iff", w, h, 5, list(q.getdata()), [tuple(p[i:i + 3]) for i in range(0, 96, 3)])
+p = [tuple(p[i:i + 3]) for i in range(0, 96, 3)]
+dark = sorted(range(32), key=lambda i: sum(p[i]))       # colour 0 is the border: the darkest one
+ilbm(f"{out}/lake.iff", w, h, 5, [dark.index(v) for v in q.getdata()], [p[i] for i in dark])
 
 # a bell as an 8SVX sound
 rate = 11000

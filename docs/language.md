@@ -12,6 +12,9 @@ place where the word is explained. Every function of the library is described in
 Ctrl R compiles and runs the one in the editor. An Amiga 500 with Kickstart 1.3 and 1 MB of memory is enough.
 In the Shell, `l68knc prog.l68kn` writes the program `prog`.
 
+The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.
+Ctrl F finds, Ctrl E replaces, F2 lists the functions of the text; type a letter there to jump to a name.
+
 **On a PC** `l68knc prog.l68kn` does the same, and `l68knc prog.l68kn --adf prog.adf` also makes a floppy image that
 starts the program.
 
@@ -60,7 +63,7 @@ constants and variables of all the files are then known everywhere.
 
 ## 3. Types, variables, constants
 
-<!-- bool byte sbyte word sword long fixed string var const true false round -->
+<!-- bool byte sbyte word sword long fixed string var const true false round enum -->
 
 | Type | Bytes | Values |
 |---|---|---|
@@ -96,6 +99,15 @@ number by itself, you have to write `long` or `round`.
 The library has constants for the first 16 colours: BLACK WHITE RED GREEN BLUE YELLOW CYAN MAGENTA GREY
 DARK_RED DARK_GREEN DARK_BLUE ORANGE PINK BROWN LIGHT_GREY, and names for keys (KEY_ESC) and the joystick
 (JOY_LEFT). A program may use such a name for something of its own.
+
+`enum` gives names to numbers that count up from 0, or from a value you write:
+
+```lua
+enum UP, DOWN, LEFT, RIGHT end          -- 0 1 2 3
+enum RED_KEY = 10, BLUE_KEY end         -- 10 11
+long way = LEFT
+if way == LEFT then print("left", BLUE_KEY) end
+```
 
 ## 4. Arrays
 
@@ -167,7 +179,7 @@ small error.
 
 ## 6. Decisions and loops
 
-<!-- if then else elseif end while do for repeat until break -->
+<!-- if then else elseif end while do for repeat until break continue -->
 
 ```lua
 long x = 3
@@ -192,7 +204,14 @@ until x == 5
 The counter of a `for` is a new `long` that is known only in the loop. The end is calculated once, before the
 loop. If it is already passed, the loop does not run at all: `for i = 3, 1 do`.
 
-`break` leaves the innermost loop.
+`break` leaves the innermost loop. `continue` goes on with its next round:
+
+```lua
+for i = 1, 20 do
+    if i % 3 ~= 0 then continue end
+    print(i)                                -- 3, 6, 9 ...
+end
+```
 
 ## 7. Functions
 
@@ -230,7 +249,7 @@ up.
 
 ## 8. Structs and classes
 
-<!-- struct class extends self super init -->
+<!-- struct class extends self super init virtual -->
 
 A `struct` keeps several values together, a `class` also has functions of its own, its methods.
 
@@ -255,7 +274,7 @@ class Shape
 end
 
 class Disc extends Shape        -- has all of Shape, and more
-    long radius
+    long radius = 10            -- every new Disc begins with this
     function init(long x, long y, long c, long r)
         super.init(x, y, c)     -- the method of Shape
         self.radius = r
@@ -279,12 +298,34 @@ end
 `self` is the object the method was called for, and has to be written. `super` is the same object seen as
 its parent class.
 
-A new object is full of zeros; `init` is a method like any other, call it yourself. Fields have no starting
-values. `a = b` copies a whole struct. A function can take objects as parameters, also those of a child class, but
+A field can have a starting value, a constant or a text in quotes; the others begin as 0, `false` or "". `init` is a method like
+any other, call it yourself. `a = b` copies a whole struct. A function can take objects as parameters, also those of a child class, but
 cannot return them.
 
-Which method a call means is decided when the program is compiled, by the type of the variable. If `Shape` had a
-method that calls `self.draw()`, it would get the `draw` of `Shape`, never that of `Disc`.
+**Methods that are replaced.** A child class may have a method with the same name, parameters and result as its
+parent. Then every object uses its own one, also where the program only knows that it is some kind of `Shape`:
+
+```lua
+class Shape
+    string name = "shape"
+    function area() -> long return 0 end
+    function tell() print(self.name, self.area()) end
+end
+
+class Square extends Shape
+    long side = 5
+    function area() -> long return self.side * self.side end
+end
+
+function show(Shape s) s.tell() end     -- takes every kind of Shape
+
+Square q
+q.name = "square"
+show(q)                                 -- square 25
+```
+
+Such a call takes a little longer than a direct one. An array holds objects of one class only, and `a = b` copies what both
+have: a `Shape` stays a `Shape`.
 
 ## 9. Texts
 
@@ -328,18 +369,60 @@ print(screen_width(), aga())
 n planes give 2 to the power of n colours. Every plane more costs 10,240 bytes of chip memory and drawing time, so use
 as few as you can: 3 or 4 planes are good for a game on an A500. `screen` returns `false` if this Amiga cannot do it.
 Colour 0 is the background and the border around the picture. With 6 planes on OCS the colours 32 to 63
-are 0 to 31 at half brightness.
+are 0 to 31 at half brightness; AGA has 64 real colours then.
 
 **Drawing without flicker.** After `double_buffer()` everything is drawn on a hidden second screen, `flip()` shows it at the
 next frame. Then the other screen is hidden, and it still has the picture of *two* frames ago. So either draw everything
-again each time (`cls`, then the picture), or remember for both screens what has to be wiped, as
-`images.l68kn` and `shooter.l68kn` do.
+again each time (`cls`, then the picture), or draw what moves with `bob` (chapter 11). `copy_screen()` makes both screens the
+same.
 
 `scroll_lines` and `scroll_pixels` move a part of the picture; the new lines or columns at the edge are yours to draw.
 
+**Scrolling by hardware.** `big_screen` opens a screen that is bigger than what is seen. `scroll_to(x, y)` chooses the part, to the
+pixel and without drawing anything.
+
+```lua
+if not big_screen(960, 512, 4) then exit(5) end
+for i = 1, 60 do
+    fill_circle(random(960), random(512), 20, 1 + random(15))
+end
+for x = 0, 640, 2 do
+    vsync()
+    scroll_to(x, x / 3)
+end
+exit(0)
+```
+
+A world without end needs only two screens' width: draw each new column at x and at x + 336, just outside the seen part, and go back to 0
+after 336 pixels. `parallax.l68kn` does it.
+
+**Two layers.** `dual_screen` gives two screens over each other, each with 8 colours and its own place:
+
+```lua
+if not dual_screen(640, 256) then exit(5) end
+layer(2)                                -- behind: its colour 1 is number 9
+color(9, $4060c0)
+for i = 0, 20 do fill_circle(i * 32, 130, 15, 1) end
+layer(1)                                -- in front; 0 is transparent
+color(1, $40c040)
+fill_rect(0, 200, 640, 56, 1)
+for i = 0, 10 do fill_rect(i * 64, 60, 8, 140, 1) end
+for x = 0, 320 do
+    vsync()
+    scroll_to(x, 0)
+    layer(2)
+    scroll_to(x / 2, 0)
+    layer(1)
+end
+exit(0)
+```
+
+You draw with 0 to 7 in both layers; for `color` the back one has 8 to 15. While a screen scrolls there is less time
+for sprites: number 7 cannot be used, on AGA with 7 or 8 planes 5 to 7.
+
 ## 11. Pictures and sprites
 
-<!-- asset image sprite draw_image sprite_set FLIP_X FLIP_Y PNG TRANSPARENT -->
+<!-- asset image sprite draw_image sprite_set FLIP_X FLIP_Y PNG IFF ILBM bob TRANSPARENT -->
 
 An `asset` puts a file into the program when it is compiled. The path starts at the directory of the program.
 
@@ -355,17 +438,55 @@ sprite_set(2, ship, 0)                  -- sprite 2, frame 0 of the picture
 sprite_move(2, 160, 128)
 ```
 
-**image** takes a PNG of up to 1024 x 1024 pixels, not interlaced. With a palette it keeps its colour numbers, so several pictures
+**image** takes a PNG (not interlaced) or an IFF ILBM picture, as Deluxe Paint writes it, of up to 1024 x 1024 pixels. HAM pictures cannot be used. With a palette it keeps its colour numbers, so several pictures
 can share one palette. Other pictures get up to 31 colours from number 1 on. Transparent pixels are not drawn.
 The blitter draws pictures anywhere and clips them at the edges.
+
+**bob** draws a picture and remembers what was behind it. `bobs_restore()` puts that back, so objects can move over
+any background:
+
+```lua
+asset hills = image("assets/hills.png")
+asset ball = image("assets/ball.png")
+screen(320, 256, 5)
+image_palette(hills)
+double_buffer()
+draw_image(hills, 0, 0)
+flip()
+copy_screen()                           -- both screens show the hills
+for x = 0, 280, 2 do
+    bobs_restore()                      -- first take all away
+    bob(ball, x, 100)                   -- then draw all again
+    bob(ball, 280 - x, 150)
+    flip()
+end
+exit(0)
+```
+
+If you draw something else into the background, do it after `bobs_restore` and before the first `bob`.
 
 **sprite** is for hardware sprites: a row of frames, each 16 pixels wide, with 3 colours and transparent. There are 8, they
 move over the picture without drawing anything. Sprites 0 and 1 share colours 17 to 19, 2 and 3 have 21 to 23,
 4 and 5 have 25 to 27, 6 and 7 have 29 to 31. Sprite 0 is also the mouse pointer. `sprite_collision(a, b)`
 looks at the pixels.
 
+`sprite("x.png", 16, 15)` makes sprites with 15 colours, 17 to 31. Each one takes a pair: use the numbers 0, 2, 4 and 6. On AGA sprites can be
+wider: `sprite("x.png", 32)` or `64`, with 3 or 15 colours. Call `sprite_width(32)` before; it returns `false` on
+OCS. An IFF picture without a mask is transparent where it has colour 0.
+
+```lua
+asset wide = sprite("assets/saucer.png", 32, 15)
+screen(320, 256, 3)
+if sprite_width(32) then
+    sprite_set(0, wide, 0)
+    sprite_move(0, 100, 80)
+else
+    print("this needs AGA")
+end
+```
+
 The compiler on the Amiga converts the files itself. A picture that fills the screen takes about a minute on a 68000, but only once: the
-result is kept beside it (`ball.l68i`, `ship.l68s`, for sounds `.l68w`, for music `.l68m`) until the source changes.
+result is kept beside it (`ball.l68i`, `ship.l68s`, `.l68s1` to `.l68s5` for wide sprites or 15 colours, for sounds `.l68w`, for music `.l68m`) until the source changes.
 
 ## 12. Letters and input
 
@@ -393,7 +514,7 @@ Only what is asked for takes part: `mouse_show(true)` shows the pointer, `mouse_
 
 ## 13. Sound and music
 
-<!-- play beep tone noise sample music sample_play music_play MOD WAV -->
+<!-- play beep tone noise sample music sample_play music_play MOD WAV 8SVX -->
 
 Paula has four channels, 0 to 3; 0 and 3 are on the left, 1 and 2 on the right. Volumes go from 0 to 64. All sounds go on by
 themselves while the program runs.
@@ -416,7 +537,7 @@ wait_key()
 In a text of notes `c d e f g a b` are notes, `+` or `#` behind one is sharp, `-` flat, a number is its length in frames
 (1/50 second), `r` a rest, `o4` the octave, `>` and `<` one octave up and down, `l10` the usual length, `v64` the volume.
 
-**sample** takes `.wav` files with 8 or 16 bit PCM; they become 8 bit mono with at most 28 kHz. **music** takes ProTracker modules
+**sample** takes `.wav` files with 8 or 16 bit PCM; they become 8 bit mono with at most 28 kHz. It takes IFF 8SVX sounds too, also packed ones. **music** takes ProTracker modules
 with 4 channels. The player knows all the usual effects: arpeggio, slides, vibrato, tremolo, sample offset,
 jumps, volume, speed and tempo, and of the E effects fine slides, loops, retrigger, cut and delay.
 
@@ -551,6 +672,7 @@ The compiler stops at the first error and says where it is; in the editor the cu
 | this does nothing | a value stands alone; perhaps `=` or `()` is missing |
 | this name is already used | also by a function of the library; choose another one |
 | this name is not known | a spelling mistake, or a variable of a block that has ended |
+| a sprite picture is a row of frames as wide as a sprite ... | its width must be a multiple of 16, 32 or 64 pixels |
 | save this picture without interlacing | an option in the paint program |
 
 If a program **crashes or shows rubbish**, look first for an index outside its array, then for a wrong length in `mem_copy`,
@@ -569,6 +691,8 @@ If **nothing is seen**, the colour may be 0 or black, or `flip()` is missing aft
 | program in the editor (1 MB) | 90,000 characters with all files, 90,000 bytes of code |
 | program for `l68knc` in the Shell | 200,000 characters, 160,000 bytes of code |
 | picture | 1024 x 1024; sample 131,070 bytes |
+| screen | seen: 640 x 256; `big_screen` 960 x 1000 |
+| texts in the editor | 6, each up to 59,000 characters |
 
 Programs for LZ80N, the sister on the ZX Spectrum Next, need these changes:
 
@@ -587,7 +711,7 @@ Programs for LZ80N, the sister on the ZX Spectrum Next, need these changes:
 | `tone(channel, period)` | `tone(channel, hertz, volume)`; `note_hertz(n)` |
 | `.pt3` music | `music("tune.mod")`: ProTracker modules |
 | `interrupt raster(line)` | `copper_color` for colours |
-| `Vec(1, 2)`, struct results, field values | set the fields, or a method `init` |
+| `Vec(1, 2)`, struct results | set the fields, or a method `init` |
 | `byte + byte` in 8 or 16 bits | everything is calculated with 32 bits |
 | `fixed` 8.8, `fixed16` | `fixed` is 16.16 |
 | `cpu_speed`, `nextreg`, `port`, `ay_write`, `far` | not needed or not there |
