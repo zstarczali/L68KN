@@ -16,9 +16,10 @@ const SOURCES: [(&str, &str); 5] = [
     ("tables.s", include_str!("../../runtime/tables.s")),
 ];
 
-const KEYWORDS: [&str; 27] = [
+const KEYWORDS: [&str; 29] = [
     "and", "or", "not", "true", "false", "if", "then", "elseif", "else", "end", "while", "do", "for", "break", "return",
     "function", "struct", "class", "extends", "interrupt", "asm", "const", "var", "asset", "repeat", "until", "chipset",
+    "continue", "enum",
 ];
 const TYPES: [&str; 8] = ["bool", "byte", "sbyte", "word", "sword", "long", "fixed", "string"];
 const SPECIAL: [&str; 6] = ["print", "write", "len", "str", "addr", "round"];

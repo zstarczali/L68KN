@@ -1,0 +1,40 @@
+-- virtual.l68kn -- enum, starting values, continue and methods that are replaced
+enum CIRCLE, BOX, STAR = 10, LAST end
+
+class Shape
+    long size = 10                  -- every new object starts with this
+    string name = "shape"
+    function area() -> long return 0 end
+    function tell()
+        -- this calls area() of the object's own class
+        print(self.name, "of size", self.size, "has the area", self.area())
+    end
+end
+
+class Circle extends Shape
+    function area() -> long return self.size * self.size * 355 / 113 end
+end
+
+class Box extends Shape
+    long height = 4
+    function area() -> long return self.size * self.height end
+end
+
+-- takes every kind of Shape
+function bigger(Shape a, Shape b) -> bool return a.area() > b.area() end
+
+Shape s
+Circle c
+Box b
+c.name = "circle"
+b.name = "box"
+s.tell()
+c.tell()
+b.tell()
+print("circle bigger than box:", bigger(c, b))
+print(CIRCLE, BOX, STAR, LAST)
+
+for i = 1, 20 do
+    if i % 3 ~= 0 then continue end
+    print(i, "can be divided by 3")
+end

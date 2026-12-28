@@ -19,9 +19,10 @@ const HELP: &str = "l68knc - the L68KN compiler for the Amiga (OCS and AGA)
       only look for errors
   l68knc --lib l68kn.lib
       write the runtime library for the compiler that runs on the Amiga
-  l68knc --convert image|sprite|sample file
+  l68knc --convert image|sprite|sample|music file
       do in advance what the Amiga compiler does at the first use (file.png -> file.l68i,
-      .l68s, .l68w or .l68m)
+      .l68s, .l68w or .l68m); sprite32 and sprite64 are wider, sprite16x15,
+      sprite32x15 and sprite64x15 have 15 colours
   l68knc --functions
       list the library
   l68knc --disk out.adf [--boot command] [name-on-disk=file]...
@@ -73,11 +74,24 @@ fn run(args: &[String]) -> Result<(), String> {
                 "sprite" => 2,
                 "sample" => 3,
                 "music" => 4,
-                _ => return Err("image, sprite or sample is expected after --convert".into()),
+                "sprite32" => 10,
+                "sprite64" => 18,
+                "sprite16x15" => 26,
+                "sprite32x15" => 34,
+                "sprite64x15" => 42,
+                _ => return Err("image, sprite, sprite32, sprite16x15 ..., sample or music is expected after --convert".into()),
             };
             let p = Path::new(file);
-            let ext = format!("l68{}", &kind[..1].replace('s', if k == 2 { "s" } else { "w" }));
-            write(&p.with_extension(ext), &compiler::convert(k, p).map_err(|e| format!("{file}: {e}"))?)
+            let ext: String = match k {
+                1 => "l68i".into(),
+                2 => "l68s".into(),
+                3 => "l68w".into(),
+                4 => "l68m".into(),
+                _ => format!("l68s{}", k >> 3),
+            };
+            let old = p.extension().unwrap_or_default().to_string_lossy();
+            let to = if ["png", "wav", "mod"].contains(&&*old) { p.with_extension(ext) } else { format!("{file}.{ext}").into() };
+            write(&to, &compiler::convert(k, p).map_err(|e| format!("{file}: {e}"))?)
         }
         ["--disk", out, rest @ ..] => {
             let mut d = adf::Disk::new("L68KN");

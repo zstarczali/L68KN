@@ -1,0 +1,15 @@
+-- iff.l68kn -- a picture and a sound in the Amiga's own formats
+-- image() takes IFF ILBM (Deluxe Paint), sample() takes IFF 8SVX as they are.
+-- Space rings the bell, Esc ends
+asset lake = image("assets/lake.iff")
+asset bell = sample("assets/bell.8svx")
+
+screen(320, 256, 5)
+image_palette(lake)
+draw_image(lake, 0, 28)
+sample_play(0, bell, 64)
+while not key(KEY_ESC) do
+    vsync()
+    if inkey() == ' ' then sample_play(0, bell, 64) end
+end
+exit(0)

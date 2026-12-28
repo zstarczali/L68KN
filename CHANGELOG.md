@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.1.0
+
+- Hardware scrolling: `big_screen`, `scroll_to`; two layers with `dual_screen`, `layer`; `copy_screen`
+- Moving objects that restore the background: `bob`, `bob_part`, `bobs_restore`
+- Sprites with 15 colours, on AGA 32 and 64 pixels wide: `sprite("x.png", 32, 15)`, `sprite_width`
+- IFF files: ILBM pictures for `image` and `sprite`, 8SVX sounds for `sample`
+- `continue`, `enum`, starting values of fields; a method of a child class replaces the one of its parent for every
+  caller. Until now a method of the parent kept calling its own version
+- Editor: up to 6 texts, replace (Ctrl E), a list of functions (F2)
+- A program started from the editor has much more memory, 180 KB instead of 60 on an Amiga with 1 MB, and is written
+  to the floppy faster; `screen_close`, `program_stack`
+- Fixed: without memory for its screen a program crashed the Amiga, now it ends with a message; reading or writing a
+  file that could not be opened is harmless
+- 6 more examples, 39 in all
+- 6 planes on AGA are 64 real colours, not half-brite
+
 ## 1.0.0
 
 - ProTracker modules: `asset tune = music("tune.mod")`, `music_play`, `music_once`, `music_stop`, `music_playing`,

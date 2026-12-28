@@ -1,0 +1,50 @@
+-- world.l68kn -- a world of 640 x 512 pixels, drawn once; the hardware moves the window
+-- Cursor keys fly, Esc ends. Until you press one, the window finds its own way.
+const W = 640
+const H = 512
+asset ship = sprite("assets/ship.png")
+
+if not big_screen(W, H, 3) then
+    print("not enough chip memory")
+    exit(5)
+end
+seed(7)
+color(0, $001020)
+for i = 0, 199 do plot(random(W), random(H), 1 + random(7)) end
+for i = 0, 39 do
+    long x = random(W)
+    long y = random(H)
+    long r = 12 + random(40)
+    long c = 1 + random(6)
+    fill_circle(x, y, r, c)
+    circle(x, y, r + 4, 7)
+end
+rect(0, 0, W, H, 7)
+rect(3, 3, W - 6, H - 6, 1)
+
+long px = 320
+long py = 256
+long t = 0
+bool own = true
+while not key(KEY_ESC) do
+    vsync()
+    t += 1
+    if key(KEY_LEFT) or key(KEY_RIGHT) or key(KEY_UP) or key(KEY_DOWN) then own = false end
+    if own then
+        px = 320 + round(sin(t) * 300)
+        py = 256 + round(sin(t * 2) * 235)
+    end
+    if key(KEY_LEFT) then px -= 4 end
+    if key(KEY_RIGHT) then px += 4 end
+    if key(KEY_UP) then py -= 4 end
+    if key(KEY_DOWN) then py += 4 end
+    px = clamp(px, 8, W - 8)
+    py = clamp(py, 8, H - 8)
+    -- the window follows, but not over the edge of the world
+    long wx = clamp(px - 160, 0, W - 320)
+    long wy = clamp(py - 128, 0, H - 256)
+    scroll_to(wx, wy)
+    sprite_set(0, ship, t / 4 & 3)
+    sprite_move(0, px - wx - 8, py - wy - 8)
+end
+exit(0)

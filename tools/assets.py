@@ -133,3 +133,50 @@ for i in range(31):
     mod += name.encode().ljust(22, b"\0") + struct.pack(">HBBHH", len(data) // 2, 0, vol, 0, len(data) // 2 if loop else 1)
 mod += bytes([len(order), 127]) + bytes(order).ljust(128, b"\0") + b"M.K." + b"".join(patterns) + b"".join(s[1] for s in samples)
 open(f"{out}/tune.mod", "wb").write(mod)
+
+# a flying saucer of 32 x 20 in 4 frames with 15 colours: the lamps go round
+im = Image.new("RGBA", (128, 20))
+d = ImageDraw.Draw(im)
+metal = [(60, 60, 90), (90, 90, 125), (125, 125, 160), (165, 165, 195), (205, 205, 230)]
+for f in range(4):
+    x = f * 32
+    for k, c in enumerate([(20, 60, 110), (40, 110, 170), (90, 170, 220), (190, 235, 255)]):
+        d.ellipse((x + 9 + k * 2, k, x + 22 - k, 12 - k), c + (255,))
+    for k, c in enumerate(metal):
+        d.ellipse((x + k * 2, 7 + k // 2, x + 31 - k * 2, 16 - k), c + (255,))
+    for k in range(5):
+        c = [(255, 60, 40), (255, 160, 0), (255, 240, 60), (60, 230, 90)][(k + f) % 4]
+        d.rectangle((x + 4 + k * 5, 12, x + 5 + k * 5, 13), c + (255,))
+    d.polygon([(x + 13, 17), (x + 18, 17), (x + 20, 19), (x + 11, 19)], (110, 40, 160, 255))
+im.save(f"{out}/saucer.png")
+
+# a picture as Deluxe Paint writes it: a lake at night in 32 colours
+from iff import chunk, ilbm
+w, h = 320, 200
+im = Image.new("RGB", (w, h))
+px = im.load()
+stars = {(random.randrange(w), random.randrange(90)) for _ in range(90)}
+for y in range(h):
+    for x in range(w):
+        m = 2 * 118 - y if y > 118 else y           # the lake mirrors the sky
+        k = m / 118
+        c = (int(10 + 120 * k ** 3), int(10 + 50 * k * k), int(50 + 70 * k))
+        if (x, m) in stars and y < 118: c = (255, 255, 220)
+        sx = x + (round(2 * math.sin(y * 1.7)) if y > 118 else 0)
+        if (sx - 235) ** 2 + (m - 42) ** 2 < 24 ** 2: c = (250, 240, 200) if (sx - 226) ** 2 + (m - 36) ** 2 > 6 ** 2 else (215, 200, 165)
+        ridge = 88 - 26 * abs(math.sin(sx / 41)) - 9 * abs(math.sin(sx / 13 + 1))
+        if m > ridge: c = (14, 20, 44) if m > ridge + 3 else (60, 70, 110)
+        if y > 118: c = tuple(v * 3 // 4 for v in c[:2]) + (min(255, c[2] * 3 // 4 + 26),)
+        px[x, y] = c
+q = im.quantize(32, dither=Image.Dither.NONE)
+p = (q.getpalette() + [0] * 96)[:96]
+p = [tuple(p[i:i + 3]) for i in range(0, 96, 3)]
+dark = sorted(range(32), key=lambda i: sum(p[i]))       # colour 0 is the border: the darkest one
+ilbm(f"{out}/lake.iff", w, h, 5, [dark.index(v) for v in q.getdata()], [p[i] for i in dark])
+
+# a bell as an 8SVX sound
+rate = 11000
+data = bytes(int(100 * sum(a * math.sin(2 * math.pi * f * i / rate) * math.exp(-i / rate * z) for f, a, z in
+             [(523, .4, 3), (1254, .25, 5), (1568, .2, 6), (2813, .1, 9)])) & 255 for i in range(rate))
+vhdr = struct.pack(">IIIHBBI", len(data), 0, 0, rate, 1, 0, 65536)
+open(f"{out}/bell.8svx", "wb").write(chunk(b"FORM", b"8SVX" + chunk(b"VHDR", vhdr) + chunk(b"BODY", data)))

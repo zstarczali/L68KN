@@ -129,23 +129,23 @@ rt_handler:
 	ext.l d3
 	move.w 12(a0),d4
 	ext.l d4
-	cmp.l #640,rt_w(a4)
+	cmp.l #640,rt_vw(a4)
 	bne.s .lo
 	add.l d3,d3
 .lo:	add.l rt_mx(a4),d3
 	bpl.s .x0
 	moveq #0,d3
-.x0:	cmp.l rt_w(a4),d3
+.x0:	cmp.l rt_vw(a4),d3
 	blt.s .x1
-	move.l rt_w(a4),d3
+	move.l rt_vw(a4),d3
 	subq.l #1,d3
 .x1:	move.l d3,rt_mx(a4)
 	add.l rt_my(a4),d4
 	bpl.s .y0
 	moveq #0,d4
-.y0:	cmp.l rt_h(a4),d4
+.y0:	cmp.l rt_vh(a4),d4
 	blt.s .y1
-	move.l rt_h(a4),d4
+	move.l rt_vh(a4),d4
 	subq.l #1,d4
 .y1:	move.l d4,rt_my(a4)
 	bra.s .skip
@@ -410,18 +410,19 @@ mouse_show:
 	bsr rt_need_screen
 	move.b 7(sp),rt_ptron(a4)
 	bne.s .on
-	clr.w rt_sprh(a4)
 	moveq #0,d0
-	bra rt_sprptr
-.on:	clr.l -(sp)
+	bra rt_sproff
+.on:
+rt_ptrset:
+	clr.l -(sp)
 	pea rt_pointer(pc)
 	clr.l -(sp)
 	bsr sprite_set
 	lea 12(sp),sp
 	rts
 rt_pointer:
-	dc.w 11,1
-	dc.l $ffffff,$000000,$ff8800
+	dc.w 11,1,2,3
+	dc.l $ffffff,$000000,$ff8800,0,0,0,0,0,0,0,0,0,0,0,0
 	dc.w $c000,$0000,$a000,$4000,$9000,$6000,$8800,$7000,$8400,$7800,$8200,$7c00
 	dc.w $8700,$7800,$9400,$6800,$a200,$4400,$c200,$0400,$0100,$0000
 
@@ -432,7 +433,7 @@ rt_ptrtick:
 	tst.b rt_on(a4)
 	beq.s .no
 	move.l rt_mx(a4),d1
-	cmp.l #640,rt_w(a4)
+	cmp.l #640,rt_vw(a4)
 	bne.s .lo
 	lsr.l #1,d1
 .lo:	move.l rt_my(a4),d2
@@ -1125,6 +1126,11 @@ dir_close:
 	bra rt_dos_out
 .no:	rts
 
+	export program_stack,(l)v	; the next run_program: this memory is the program's stack
+program_stack:
+	move.l 4(sp),rt_give(a4)
+	rts
+
 	export run_program,(s)l		; run an L68KN program and come back: its exit code, -1: not loaded
 run_program:
 	bsr rt_dos_in
@@ -1146,6 +1152,10 @@ run_program:
 	movem.l a4/a5,-(sp)
 	move.l #'L68C',d6
 	move.l #'HILD',d7
+	move.l rt_give(a4),d5
+	beq.s .ownst
+	move.l #'STCK',d4
+.ownst:	clr.l rt_give(a4)
 	lea rt_nl(pc),a0
 	moveq #1,d0
 	jsr 4(a3)
@@ -1209,9 +1219,10 @@ file_append:
 	export file_seek,(ll)b		; file, position from the start
 file_seek:
 	bsr rt_dos_in
-	move.l 8(sp),d1
 	move.l 4(sp),d2
 	moveq #-1,d3
+	move.l 8(sp),d1
+	beq rt_nofile
 	jsr -66(a6)
 	addq.l #1,d0			; -1 is an error
 	beq rt_dos_out
@@ -1220,24 +1231,26 @@ file_seek:
 	export file_pos,(l)l
 file_pos:
 	bsr rt_dos_in
-	move.l 4(sp),d1
 	moveq #0,d2
 	moveq #0,d3
+	move.l 4(sp),d1
+	beq rt_nofile
 	jsr -66(a6)
 	bra rt_dos_out
 	export file_getc,(l)l		; the next byte, -1 at the end
 file_getc:
 	bsr rt_dos_in
-	move.l 4(sp),d1
 	lea rt_cbuf(a4),a0
 	move.l a0,d2
 	moveq #1,d3
+	move.l 4(sp),d1
+	beq.s .none
 	jsr -42(a6)
 	moveq #0,d1
 	move.b rt_cbuf(a4),d1
 	subq.l #1,d0
 	beq.s .ok
-	moveq #-1,d1
+.none:	moveq #-1,d1
 .ok:	move.l d1,d0
 	bra rt_dos_out
 	export file_exists,(s)b		; a file or directory
@@ -1252,6 +1265,10 @@ file_exists:
 	jsr -90(a6)			; UnLock
 	moveq #1,d0
 	bra rt_dos_out
+; a file that could not be opened: AmigaDOS would crash
+rt_nofile:
+	moveq #0,d0
+	bra rt_dos_out
 	export file_close,(l)v
 file_close:
 	bsr rt_dos_in
@@ -1265,6 +1282,7 @@ file_read:
 	movem.l 4(sp),d3/a0/a1		; length, where, file
 	move.l a0,d2
 	move.l a1,d1
+	beq rt_nofile
 	jsr -42(a6)
 	bra rt_dos_out
 	export file_write,(lpl)b
@@ -1273,6 +1291,7 @@ file_write:
 	movem.l 4(sp),d3/a0/a1
 	move.l a0,d2
 	move.l a1,d1
+	beq rt_nofile
 	jsr -48(a6)
 	cmp.l 4(sp),d0
 	seq d0

@@ -64,6 +64,8 @@ long hi
 bool tail               -- the last row too
 string message
 string lastfind
+string lastnew          -- what replaces it
+bool esc                -- ask() was left with Esc
 bool redraw             -- everything has to be drawn again
 
 ---------------------------------------------------------------- the text
@@ -207,6 +209,119 @@ function cleartext()
     redraw = true
 end
 
+---------------------------------------------------------------- several texts
+
+-- The text being edited is in tx. The others wait in memory of their own, each
+-- with its undo list behind it.
+const MAXTAB = 6
+const TABS = 30             -- the first column of their names in the menu bar
+long tab                    -- the one being edited
+long ntab
+long tabmem[MAXTAB]
+long tabsize[MAXTAB]
+long tabundo[MAXTAB]
+long tabcur[MAXTAB]
+long tabcurline[MAXTAB]
+long tabtop[MAXTAB]
+long tablines[MAXTAB]
+bool tabchanged[MAXTAB]
+string tabname[MAXTAB]
+
+function storetab() -> bool
+    long n = size()
+    long u = (n + 1) & ~1
+    long b = alloc(u + nundo * 6 + 2)
+    if b == 0 then
+        message = "Not enough memory for another text"
+        return false
+    end
+    movegap(n)
+    mem_copy(tx, b, n)
+    mem_copy(upos, b + u, nundo * 4)
+    mem_copy(uch, b + u + nundo * 4, nundo)
+    mem_copy(ukind, b + u + nundo * 5, nundo)
+    tabmem[tab] = b
+    tabsize[tab] = n
+    tabundo[tab] = nundo
+    tabcur[tab] = cur
+    tabcurline[tab] = curline
+    tabtop[tab] = topline
+    tablines[tab] = lines
+    tabchanged[tab] = changed
+    tabname[tab] = filename
+    return true
+end
+
+function loadtab(long t)
+    long b = tabmem[t]
+    long u = (tabsize[t] + 1) & ~1
+    cleartext()
+    tab = t
+    gs = tabsize[t]
+    mem_copy(b, tx, gs)
+    nundo = tabundo[t]
+    mem_copy(b + u, upos, nundo * 4)
+    mem_copy(b + u + nundo * 4, uch, nundo)
+    mem_copy(b + u + nundo * 5, ukind, nundo)
+    free(b)
+    cur = tabcur[t]
+    curline = tabcurline[t]
+    topline = tabtop[t]
+    lines = tablines[t]
+    changed = tabchanged[t]
+    filename = tabname[t]
+    goal = cur - linestart(cur)
+end
+
+function switchtab(long t)
+    if t ~= tab and t >= 0 and t < ntab then
+        if storetab() then loadtab(t) end
+    end
+    drawmenubar()
+end
+
+-- an empty text to work with; one that has never been used is taken again
+function newtab() -> bool
+    if size() == 0 and filename == "" then return true end
+    if ntab == MAXTAB then
+        message = "There are " .. MAXTAB .. " texts already: close one with Ctrl W"
+        return false
+    end
+    if not storetab() then return false end
+    tab = ntab
+    ntab += 1
+    cleartext()
+    filename = ""
+    drawmenubar()
+    return true
+end
+
+function closetab()
+    if ntab == 1 then
+        cleartext()
+        filename = ""
+    else
+        ntab -= 1
+        for i = tab, ntab - 1 do
+            tabmem[i] = tabmem[i + 1]
+            tabsize[i] = tabsize[i + 1]
+            tabundo[i] = tabundo[i + 1]
+            tabcur[i] = tabcur[i + 1]
+            tabcurline[i] = tabcurline[i + 1]
+            tabtop[i] = tabtop[i + 1]
+            tablines[i] = tablines[i + 1]
+            tabchanged[i] = tabchanged[i + 1]
+            tabname[i] = tabname[i + 1]
+        end
+        loadtab(min(tab, ntab - 1))
+    end
+    drawmenubar()
+end
+
+function tabwidth() -> long
+    return min((WIDTH - TABS) / ntab, 16)
+end
+
 ---------------------------------------------------------------- the screen
 
 -- something else was drawn over the text: draw everything again
@@ -273,7 +388,27 @@ function drawstatus()
 end
 
 function drawmenubar()
-    bar(0, " File   Edit   Build   Help                               L68KN 1.0  F10: menu")
+    string name
+    long w1 = tabwidth()
+    long a
+    mem_fill(rowtext, WIDTH, 32)
+    mem_fill(rowcol, WIDTH, C_TEXT + 16 * C_BAR)
+    name = " File   Edit   Build   Help"
+    mem_copy(addr(name) + 1, rowtext, len(name))
+    if ntab == 1 then
+        name = "L68KN 1.1  F10: menu"
+        mem_copy(addr(name) + 1, addr(rowtext) + 59, len(name))
+    else
+        for i = 0, ntab - 1 do
+            if i == tab then name = filename else name = tabname[i] end
+            name = stem(sub(name, len(dirof(name)), 60))
+            if name == "" then name = "(no name)" end
+            a = TABS + i * w1
+            mem_copy(addr(name) + 1, addr(rowtext) + a + 1, min(len(name), w1 - 2))
+            if i == tab then mem_fill(addr(rowcol) + a, w1, C_BACK + 16 * C_MARK) end
+        end
+    end
+    cells(0, 0)
 end
 
 -- the colours of the line in rowtext[0 .. n-1]
@@ -433,7 +568,8 @@ function ask(string question, string start) -> string
     while true do
         bar(STATUS, " " .. question .. " " .. s .. "_")
         k = wait_key()
-        if k == 27 then return "" end
+        esc = k == 27
+        if esc then return "" end
         if k == 13 then return s end
         if k == 8 and len(s) > 0 then s = sub(s, 0, len(s) - 1)
         elseif k >= 32 and k < 127 and len(s) < 60 then s = s .. chr(k) end
@@ -467,6 +603,7 @@ function savetext() -> bool
     if ok then
         changed = false
         message = "Saved"
+        drawmenubar()
     else
         message = "Cannot write " .. filename
     end
@@ -475,8 +612,54 @@ end
 
 function keepchanges() -> bool
     if not changed then return true end
-    if confirm("The text is not saved. Throw the changes away?") then return true end
-    return false
+    return confirm("The text is not saved. Throw the changes away?")
+end
+
+-- the same for the texts that wait
+function keepothers() -> bool
+    for i = 0, ntab - 1 do
+        if i ~= tab and tabchanged[i] then
+            if not confirm(tabname[i] .. " is not saved. Throw its changes away?") then return false end
+        end
+    end
+    return true
+end
+
+-- save the waiting texts: the program may include them
+function saveothers() -> bool
+    long f
+    bool ok
+    for i = 0, ntab - 1 do
+        if i ~= tab and tabchanged[i] and tabname[i] ~= "" then
+            f = file_open(tabname[i], true)
+            ok = f ~= 0
+            if ok then
+                ok = file_write(f, tabmem[i], tabsize[i])
+                file_close(f)
+            end
+            if not ok then
+                message = "Cannot write " .. tabname[i]
+                return false
+            end
+            tabchanged[i] = false
+        end
+    end
+    return true
+end
+
+-- open a file beside the others
+function openbeside(string name)
+    long old = ntab
+    for i = 0, ntab - 1 do
+        if i ~= tab and lower(tabname[i]) == lower(name) then
+            switchtab(i)
+            return
+        end
+    end
+    if lower(name) == lower(filename) then return end
+    if not newtab() then return end
+    opentext(name)
+    if filename == "" and ntab > old then closetab() else drawmenubar() end
 end
 
 function opentext(string name)
@@ -656,9 +839,10 @@ function opensblock(long a, long b) -> bool
         if first == 0 and c ~= 32 and h == 0 then first = 1 end
     end
     c = lookupword(h)
+    if c == T_END then return false end
     if c == T_THEN or c == T_DO or c == T_ELSE or c == T_REPEAT then return true end
     c = lookupword(first)
-    return c == T_FUNCTION or c == T_CLASS or c == T_STRUCT or c == T_INTERRUPT
+    return c == T_FUNCTION or c == T_CLASS or c == T_STRUCT or c == T_INTERRUPT or c == T_ENUM
 end
 
 function lookupword(long h) -> long
@@ -682,32 +866,210 @@ function newline()
     end
 end
 
+-- is lastfind (small letters) at p?
+function matches(long p) -> bool
+    long c
+    for k = 0, len(lastfind) - 1 do
+        c = ch(p + k)
+        if c >= 'A' and c <= 'Z' then c += 32 end
+        if c ~= lastfind[k] then return false end
+    end
+    return true
+end
+
 function findnext()
     long n = size()
-    long l = len(lastfind)
-    long c
-    long p
-    long k
-    if l == 0 then return end
+    long p = cur
+    if len(lastfind) == 0 then return end
     lastfind = lower(lastfind)
     bar(STATUS, " Searching")
     for i = 1, n do
-        p = cur + i
-        if p >= n then p -= n end
-        k = 0
-        while k < l do
-            c = ch(p + k)
-            if c >= 'A' and c <= 'Z' then c += 32 end
-            if c ~= lastfind[k] then break end
-            k += 1
-        end
-        if k == l then
+        p += 1
+        if p >= n then p = 0 end
+        if matches(p) then
             setcursor(p)
             redraw = true
             return
         end
     end
     message = "\"" .. lastfind .. "\" is not in the text"
+end
+
+-- from the cursor to the end, then from the start to where it began
+function replace()
+    string s = ask("Replace:", lastfind)
+    long l
+    long stop
+    long p
+    long count = 0
+    long k = 0
+    bool second = false
+    if s == "" then return end
+    lastfind = lower(s)
+    s = ask("Replace \"" .. sub(s, 0, 30) .. "\" with:", lastnew)
+    if esc then return end
+    lastnew = s
+    l = len(lastfind)
+    stop = cur
+    p = cur
+    mark = -1
+    while true do
+        if second and p + l > stop then break end
+        if p + l > size() then
+            if second then break end
+            second = true
+            p = 0
+        elseif matches(p) then
+            if k ~= 'a' then
+                setcursor(p + l)
+                mark = p
+                redraw = true
+                show()
+                bar(STATUS, " Replace this?  Y: yes   N: no   A: all   Esc: stop")
+                repeat k = wait_key() | 32 until k == 'y' or k == 'n' or k == 'a' or k == 59
+                mark = -1
+                newgroup = true
+                if k == 59 then break end       -- Esc | 32
+                if k == 'a' then bar(STATUS, " Replacing") end
+            end
+            if k == 'n' then
+                p += l
+            else
+                setcursor(p)
+                for i = 1, l do delete() end
+                for i = 0, len(lastnew) - 1 do
+                    if not insert(lastnew[i]) then break end
+                end
+                p = cur
+                if second then stop += len(lastnew) - l end
+                count += 1
+                if message ~= "" then break end
+            end
+        else
+            p += 1
+        end
+    end
+    redraw = true
+    if message == "" then message = count .. " replaced" end
+end
+
+---------------------------------------------------------------- the list of functions
+
+const MAXLIST = 400
+long listpos[MAXLIST]
+
+-- fill listpos with the lines that begin a function, class ...; how many
+function listfunctions() -> long
+    long n = 0
+    long p = 0
+    long i
+    long h
+    long total = size()
+    while p < total and n < MAXLIST do
+        while ch(p) == 32 do p += 1 end
+        i = p
+        h = 0
+        while isname(ch(i)) do
+            h = hashadd(h, ch(i))
+            i += 1
+        end
+        if h ~= 0 then
+            h = lookupword(h)
+            if h == T_FUNCTION or h == T_CLASS or h == T_STRUCT or h == T_INTERRUPT or h == T_ENUM then
+                listpos[n] = linestart(p)
+                n += 1
+            end
+        end
+        p = lineend(i) + 1
+    end
+    return n
+end
+
+function functionlist()
+    long n = listfunctions()
+    long sel = 0
+    long first = 0
+    long old = -1
+    long k
+    long p
+    long c
+    if n == 0 then
+        message = "There is no function in this text"
+        return
+    end
+    for i = 0, n - 1 do
+        if listpos[i] <= cur then sel = i end
+    end
+    fill_rect(104, 24, 432, 192, C_BAR)
+    rect(106, 26, 428, 188, C_TEXT)
+    mouse_clicks()
+    while true do
+        if sel < first or sel >= first + 22 then
+            first = clamp(sel - 10, 0, max(n - 22, 0))
+            old = -1
+        end
+        for i = 0, 21 do
+            if first + i < n and (old < 0 or first + i == old or first + i == sel) then
+                p = listpos[first + i]
+                c = 0
+                while c < 50 do
+                    k = 32
+                    if ch(p) ~= 10 and p < size() then
+                        k = ch(p)
+                        p += 1
+                    end
+                    rowtext[c] = k
+                    c += 1
+                end
+                ink(C_TEXT)
+                paper(C_BAR)
+                if first + i == sel then
+                    ink(C_BACK)
+                    paper(C_MARK)
+                end
+                at(4 + i, 15)
+                write_mem(rowtext, 50)
+            end
+        end
+        old = sel
+        k = 0
+        while k == 0 do
+            k = inkey()
+            if mouse_clicks() > 0 then
+                k = 27
+                c = mouse_y() / 8 - 4
+                if c >= 0 and c < 22 and first + c < n and mouse_x() >= 104 and mouse_x() < 536 then
+                    sel = first + c
+                    k = 13
+                end
+            end
+        end
+        if k == 27 or k == 0x151 then break end
+        if k == 13 then
+            setcursor(listpos[sel])
+            topline = max(0, curline - 3)
+            break
+        end
+        if k == K_UP and sel > 0 then sel -= 1 end
+        if k == K_DOWN and sel < n - 1 then sel += 1 end
+        if k == 32 then sel = min(sel + 21, n - 1) end
+        if k == 8 then sel = max(sel - 21, 0) end
+        if k > 32 and k < 127 then
+            -- the next one with this letter
+            for i = 1, n do
+                c = (sel + i) % n
+                p = listpos[c]
+                while ch(p) == 32 do p += 1 end
+                while isname(ch(p)) do p += 1 end
+                while ch(p) == 32 do p += 1 end
+                if (ch(p) | 32) == (k | 32) then
+                    sel = c
+                    break
+                end
+            end
+        end
+    end
+    forget()
 end
 
 function gotoline(long n)
@@ -727,7 +1089,7 @@ end
 function buildprogram() -> bool
     long t
     string where
-    if not savetext() then return false end
+    if not savetext() or not saveothers() then return false end
     if stem(filename) == filename then
         message = "The file name needs an ending, such as .l68kn"
         return false
@@ -759,11 +1121,21 @@ function buildprogram() -> bool
     return true
 end
 
+function openscreen()
+    if not screen(640, 256, 3) then exit(20) end
+end
+
 function runprogram()
     long r
     if not buildprogram() then return end
+    -- with 1 MB there is little room for a program beside the editor: it gets the
+    -- memory of the screen, and code[] for its stack
+    screen_close()
+    program_stack(addr(code))
     r = run_program(stem(filename))
-    if r == -1 then
+    openscreen()
+    mouse_show(true)
+    if r == -1 or r == 103 then
         message = "Not enough memory to run the program"
     else
         message = "The program ended with code " .. r
@@ -985,19 +1357,19 @@ end
 ---------------------------------------------------------------- menus
 
 -- the key each entry stands for
-word menukey[4][8] = {
-    {14, 15, 19, 1, 17},
-    {26, 24, 3, 22, 6, 0x152, 7},
+word menukey[4][9] = {
+    {14, 15, 19, 1, 23, 0x153, 17},
+    {26, 24, 3, 22, 6, 0x152, 5, 7, 0x151},
     {2, 18},
     {0x150, 0x402, 0x401}
 }
-string menutext[4][7] = {
-    {"New          Ctrl N", "Open...      Ctrl O", "Save         Ctrl S", "Save as...   Ctrl A", "Quit         Ctrl Q"},
-    {"Undo         Ctrl Z", "Cut          Ctrl X", "Copy         Ctrl C", "Paste        Ctrl V", "Find...      Ctrl F", "Find next    F3", "Go to line   Ctrl G"},
+string menutext[4][9] = {
+    {"New          Ctrl N", "Open...      Ctrl O", "Save         Ctrl S", "Save as...   Ctrl A", "Close        Ctrl W", "Next text    F4", "Quit         Ctrl Q"},
+    {"Undo         Ctrl Z", "Cut          Ctrl X", "Copy         Ctrl C", "Paste        Ctrl V", "Find...      Ctrl F", "Find next    F3", "Replace...   Ctrl E", "Go to line   Ctrl G", "Functions    F2"},
     {"Build        Ctrl B", "Run          Ctrl R"},
     {"Help         F1", "Contents", "About"}
 }
-byte menulen[] = {5, 7, 2, 3}
+byte menulen[] = {7, 9, 2, 3}
 byte menux[] = {0, 7, 14, 22}
 
 function menu(long m, bool bymouse) -> long
@@ -1048,8 +1420,8 @@ function menu(long m, bool bymouse) -> long
                 end
             end
         end
-        mem_fill(addr(scol), 10 * WIDTH, 255)
-        drawrows(0, 8)
+        mem_fill(addr(scol), 12 * WIDTH, 255)
+        drawrows(0, 10)
         if k == 27 or k == 0x159 or (k == 13 and sel >= 0) then
             drawmenubar()
             if k == 13 then return menukey[m][sel] end
@@ -1161,16 +1533,15 @@ function command(long k) -> bool
     newgroup = true
     message = ""
     if k == 14 then
-        if keepchanges() then
-            cleartext()
-            filename = ""
-        end
+        newtab()
     elseif k == 15 then
-        if keepchanges() then
-            s = choosefile()
-            if s ~= "" then opentext(s) end
-            forget()
-        end
+        s = choosefile()
+        forget()
+        if s ~= "" then openbeside(s) end
+    elseif k == 23 then
+        if keepchanges() then closetab() end
+    elseif k == 0x153 then
+        switchtab((tab + 1) % ntab)
     elseif k == 19 then
         if savetext() then changed = false end
     elseif k == 1 then
@@ -1180,7 +1551,9 @@ function command(long k) -> bool
             if savetext() then changed = false end
         end
     elseif k == 17 then
-        if keepchanges() then return false end
+        if keepchanges() then
+            if keepothers() then return false end
+        end
     elseif k == 26 then
         undo()
     elseif k == 24 or k == 3 then
@@ -1202,6 +1575,10 @@ function command(long k) -> bool
         end
     elseif k == 0x152 then
         findnext()
+    elseif k == 5 then
+        replace()
+    elseif k == 0x151 then
+        functionlist()
     elseif k == 7 then
         gotoline(val(ask("Go to line:", "")))
     elseif k == 2 or k == 0x156 then
@@ -1213,7 +1590,7 @@ function command(long k) -> bool
     elseif k == 0x402 then
         help(true)
     elseif k == 0x401 then
-        message = "L68KN 1.0.0, a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
+        message = "L68KN 1.1.0, a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
     elseif k == K_UP or k == K_DOWN then
         vertical = true
         if key_ctrl() then total = ROWS - 1 else total = 1 end
@@ -1256,7 +1633,7 @@ function command(long k) -> bool
     return true
 end
 
-if not screen(640, 256, 3) then exit(20) end
+openscreen()
 color(C_BACK, 0x101828)
 color(C_TEXT, 0xe0e0e0)
 color(C_WORD, 0x60b0ff)
@@ -1266,6 +1643,7 @@ color(C_NUMBER, 0xffb060)
 color(C_BAR, 0x304890)
 color(C_MARK, 0xffe080)
 filename = ""
+ntab = 1
 cleartext()
 if not loadlib() then
     print("l68kn.lib is missing")
@@ -1289,7 +1667,11 @@ go = true
 while go do
     k = inkey()
     if mouse_clicks() > 0 then
-        if mouse_y() < 8 then
+        if mouse_y() < 8 and ntab > 1 and mouse_x() / 8 >= TABS then
+            message = ""
+            switchtab((mouse_x() / 8 - TABS) / tabwidth())
+            show()
+        elseif mouse_y() < 8 then
             k = 0
             while k < 3 and mouse_x() / 8 >= menux[k + 1] do k += 1 end
             k = menu(k, true)

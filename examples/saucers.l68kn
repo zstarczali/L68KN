@@ -1,0 +1,35 @@
+-- saucers.l68kn -- hardware sprites with 15 colours
+--
+-- Such a sprite is made of two: number 0 takes 0 and 1, number 2 takes 2 and 3 ...
+-- On AGA a sprite can be 32 or 64 pixels wide. OCS puts two of 16 beside each other.
+-- Esc ends
+asset wide = sprite("assets/saucer.png", 32, 15)
+asset half = sprite("assets/saucer.png", 16, 15)    -- the same picture: 8 frames of 16
+
+screen(320, 256, 3)
+bool big = sprite_width(32)
+for i = 0, 200 do plot(random(320), random(256), 1 + random(7)) end
+at(1, 1)
+if big then write("AGA: 4 sprites of 32 pixels") else write("OCS: 2 x 2 sprites of 16 pixels") end
+
+function show(long n, long x, long y, long frame)
+    if big then
+        sprite_set(n * 2, wide, frame)
+        sprite_move(n * 2, x, y)
+    elseif n < 2 then
+        sprite_set(n * 4, half, frame * 2)
+        sprite_move(n * 4, x, y)
+        sprite_set(n * 4 + 2, half, frame * 2 + 1)
+        sprite_move(n * 4 + 2, x + 16, y)
+    end
+end
+
+long t = 0
+while not key(KEY_ESC) do
+    vsync()
+    t += 1
+    for i = 0, 3 do
+        show(i, 144 + round(sin(t + i * 64) * 130), 118 + round(sin(t * 2 + i * 40) * 90), t / 6 + i & 3)
+    end
+end
+exit(0)

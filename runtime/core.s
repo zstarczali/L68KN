@@ -38,6 +38,9 @@
 	var rt_ink,4
 	var rt_paper,4
 
+	var rt_lent,4			; the stack belongs to the program that started this one
+	var rt_give,4			; and this is for the one started next
+
 STACKSIZE	equ 65536
 
 rt_start:
@@ -51,6 +54,9 @@ rt_start:
 	cmp.l #'HILD',d7
 	bne.s .nochild
 	st rt_child(a4)
+	cmp.l #'STCK',d4
+	bne.s .nochild
+	move.l d5,rt_lent(a4)		; the parent has memory for the stack
 .nochild:
 	moveq #1,d0
 	move.l d0,rt_ink(a4)
@@ -105,11 +111,15 @@ rt_start:
 	move.l $dff004,d0
 	add.l d0,rt_seed(a4)
 	move.l 4.w,a6
+	move.l rt_lent(a4),d0
+	bne.s .lent
 	move.l #STACKSIZE,d0
 	moveq #0,d1
 	jsr -198(a6)			; AllocMem
+.lent:	move.l #103,rt_code(a4)		; no free store
 	move.l d0,rt_stack(a4)
 	beq rt_leave
+	move.l #20,rt_code(a4)
 	lea rt_vbi(a4),a1
 	move.b #2,8(a1)			; NT_INTERRUPT
 	lea rt_gfxname(pc),a0
@@ -168,6 +178,8 @@ rt_leave:
 .fdone:
 	move.l rt_stack(a4),d0
 	beq.s .nost
+	tst.l rt_lent(a4)
+	bne.s .nost
 	move.l d0,a1
 	move.l #STACKSIZE,d0
 	jsr -210(a6)

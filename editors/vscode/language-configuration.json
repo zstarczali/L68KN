@@ -4,7 +4,7 @@
   "autoClosingPairs": [["{", "}"], ["[", "]"], ["(", ")"], { "open": "\"", "close": "\"", "notIn": ["string", "comment"] }],
   "surroundingPairs": [["{", "}"], ["[", "]"], ["(", ")"], ["\"", "\""]],
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*((function|class|struct|interrupt|else|elseif|repeat|asm)\\b((?!\\bend\\b).)*|.*\\b(then|do)\\s*(--.*)?)$",
+    "increaseIndentPattern": "^\\s*((function|class|struct|enum|interrupt|else|elseif|repeat|asm)\\b((?!\\bend\\b).)*|.*\\b(then|do)\\s*(--.*)?)$",
     "decreaseIndentPattern": "^\\s*(end|else|elseif|until)\\b"
   }
 }

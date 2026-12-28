@@ -1,0 +1,60 @@
+-- parallax.l68kn -- two layers that scroll without end at different speeds
+--
+-- Both layers are 672 pixels wide: twice 336. What is drawn at x is also drawn at
+-- x + 336, so after 336 steps the picture is the same as at 0 and starts again.
+-- In front the ground is made anew all the time, just outside the seen part.
+-- Esc ends
+const LOOP = 336
+
+function both(long x, long y, long w, long h, long c)
+    fill_rect(x, y, w, h, c)
+    fill_rect(x + LOOP, y, w, h, c)
+end
+
+-- one column of 8 pixels in front: ground, grass and now and then a post
+long ground = 200
+function column(long x)
+    ground = clamp(ground + random(9) - 4, 170, 230)
+    both(x, 100, 8, ground - 100, 0)
+    both(x, ground, 8, 256 - ground, 1)
+    both(x, ground, 8, 3, 2)
+    if random(9) == 0 then
+        both(x + 2, ground - 40, 3, 40, 3)
+        both(x, ground - 44, 8, 6, 4)
+    end
+end
+
+if not dual_screen(LOOP * 2, 256) then
+    print("not enough chip memory")
+    exit(5)
+end
+-- colours 1 to 7 are for layer 1, 9 to 15 for layer 2
+color(1, $604020) color(2, $40c040) color(3, $a0a0a0) color(4, $ff4040)
+color(9, $303868) color(10, $485090) color(11, $ffffff)
+for i = 0, 63 do copper_color(i * 4, 0, rgb(20 + i * 2, 20 + i, 90 + i)) end
+
+layer(2)
+for i = 0, 40 do
+    long sx = random(LOOP - 2)
+    both(sx, random(90), 1, 1, 3)
+end
+for x = 0, LOOP - 1 do
+    long top = 130 - abs(x % 112 - 56) / 2 - abs(x % 48 - 24)
+    both(x, top, 1, 256 - top, 1)
+    both(x, top, 1, 6, 2)
+end
+layer(1)
+for x = 0, LOOP - 1, 8 do column(x) end
+
+long t = 0
+while not key(KEY_ESC) do
+    vsync()
+    t += 1
+    layer(1)
+    scroll_to(t * 2 % LOOP, 0)
+    -- the column that is seen next; the picture still shows the place of one frame ago
+    if t % 4 == 1 then column((t * 2 + 326) % LOOP) end
+    layer(2)
+    scroll_to(t / 2 % LOOP, 0)
+end
+exit(0)

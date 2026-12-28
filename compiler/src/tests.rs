@@ -350,6 +350,91 @@ print(c.name())
     assert_eq!(o, "0 32 64 96 128 192 224 0\n0 440\ntrue\ntrue 8 true 101 4 false\n33 -1\ntrue false 4\nA9BC\n");
 }
 
+/// continue, enum, starting values of fields, and methods that are chosen by the object's class.
+#[test]
+fn classes_enums_and_continue() {
+    let o = out("
+enum UP, DOWN, LEFT = 10, RIGHT, end
+enum ALPHA = RIGHT * 2, BETA end
+class Shape
+    long x = 5
+    string name = \"shape\"
+    byte kind = 200
+    fixed f = 1.5
+    bool on = true
+    function area() -> long return 0 end
+    function set(long v) self.x = v end
+    function tell() print(self.name, self.area(), self.x) end
+end
+class Square extends Shape
+    long side = 3
+    function area() -> long return self.side * self.side end
+end
+class Box extends Square
+    function area() -> long return super.area() * 6 end
+    function set(long v, long w) self.x = v + w end
+end
+struct Pair
+    long before
+    Shape s
+    Box many[3]
+    long after = 77
+end
+function show(Shape s, long n) s.tell() end
+function late() -> long return g.area() end
+Shape a
+Square b
+Box c
+Box g
+Pair p
+Shape list[4]
+print(late())
+show(a, 1) show(b, 1) show(c, 1)
+c.set(9, 0)
+c.tell()
+c.set(4, 4)
+a = c                           -- the fields of Shape, but it stays a Shape
+a.tell()
+print(a.kind, a.f, a.on, p.after, p.before, list[3].x)
+p.many[2].tell() p.s.tell()
+function locals()
+    Box z
+    Box zz[2]
+    Shape y = z
+    Pair q
+    show(z, 0) show(zz[1], 0) show(y, 0) show(q.many[1], 0)
+    print(q.after)
+end
+locals()
+long n = 0
+for i = 1, 10 do
+    if i % 2 == 0 then continue end
+    n += i
+end
+long k = 0
+while k < 10 do
+    k += 1
+    if k > 5 then continue end
+    n += 100
+end
+repeat
+    k -= 1
+    if k > 2 then continue end
+    n += 1000
+until k == 0
+for i = 0, 3 do
+    enum IN, OUT end
+    for j = 0, 3 do
+        if j == OUT then continue end
+        n += 1
+    end
+end
+print(n, UP, DOWN, LEFT, RIGHT, ALPHA, BETA)
+");
+    assert_eq!(o, "54\nshape 0 5\nshape 9 5\nshape 54 5\nshape 54 9\nshape 0 8\n200 1.5 true 77 0 5\nshape 54 5\nshape 0 5\n\
+        shape 54 5\nshape 54 5\nshape 0 5\nshape 54 5\n77\n3537 0 1 10 11 22 23\n");
+}
+
 /// Every program in the manual compiles, and the ones that end by themselves run.
 #[test]
 fn manual() {
@@ -563,6 +648,122 @@ if point(34, 13) == 2 and point(32, 13) == 1 and point(400, 0) == 0 then plot(0,
     }
 }
 
+/// Screens bigger than what is seen: the right pixels at every place, in one and in two layers.
+#[test]
+fn big_screens() {
+    let run = |aga: bool, src: &str| {
+        let mut a = Amiga::new(aga);
+        a.start(&build(src), "\n");
+        a.run(250);
+        assert_eq!(a.bus.wild, None);
+        a.bus.render()
+    };
+    let pattern = "function pattern(long c)
+    for i = 0, screen_width() / 7 do fill_rect(i * 7, 0, 7, screen_height(), i % 3 + c) end
+    for j = 0, screen_height() / 11 do fill_rect(0, j * 11, screen_width(), 1, 0) end
+end
+";
+    let cols = "for i = 0, 15 do color(i, i * 0x111111) end\n";
+    let want = |x: usize, y: usize, c: usize| if y % 11 == 0 { 0 } else { x / 7 % 3 + c };
+    for (aga, planes) in [(false, 5), (true, 5), (true, 8)] {
+        for (x, y, buffers) in [(0, 0, false), (1, 0, false), (15, 3, false), (16, 9, true), (17, 1, false), (31, 0, true), (47, 100, false), (640, 144, false)] {
+            let b = if buffers { "double_buffer()" } else { "" };
+            let go = if buffers { "copy_screen() flip()" } else { "" };
+            let first = if buffers { "flip()" } else { "" };
+            let (w, h, p) = run(aga, &format!("{pattern}big_screen(960, 400, {planes})\n{cols}{b}\npattern(1)\n{first} {go}\nscroll_to({x}, {y}) {go}\nwhile true do end"));
+            assert_eq!((w, h), (320, 256));
+            for i in (0..w * h).step_by(3) {
+                assert_eq!(p[i][0] as usize, want(i % w + x, i / w + y, 1) * 17, "{aga} {planes} {x},{y} at {},{}", i % w, i / w);
+            }
+        }
+    }
+    for aga in [false, true] {
+        for (x, y, x2, y2) in [(0, 0, 0, 0), (5, 10, 77, 3), (320, 100, 16, 44)] {
+            let (w, h, p) = run(aga, &format!("{pattern}dual_screen(640, 356)\n{cols}pattern(1)\nfill_rect(100, 0, 200, 356, 0)
+layer(2) pattern(4) scroll_to({x2}, {y2}) layer(1) scroll_to({x}, {y})\nwhile true do end"));
+            for i in 0..w * h {
+                let (px, py) = (i % w, i / w);
+                let front = if (100..300).contains(&(px + x)) { 0 } else { want(px + x, py + y, 1) };
+                let back = want(px + x2, py + y2, 4);
+                let c = if front != 0 { front } else if back != 0 { back + 8 } else { 0 };
+                assert_eq!(p[i][0] as usize, c * 17, "{aga} {x},{y} {x2},{y2} at {px},{py}");
+            }
+        }
+    }
+}
+
+/// Moving objects leave the picture as it was; sprites with 15 colours and wide ones.
+#[test]
+fn objects_and_wide_sprites() {
+    let dir = Path::new("target/objects");
+    std::fs::create_dir_all(dir).unwrap();
+    for f in ["sprite_same.png", "same2.png"] {
+        std::fs::copy(Path::new("testdata").join(f), dir.join(f)).unwrap();
+    }
+    let run = |aga: bool, src: &str| {
+        let exe = compile(&dir.join("p.l68kn"), Some(src)).unwrap_or_else(|e| panic!("{e:?}")).exe;
+        let mut a = Amiga::new(aga);
+        a.start(&exe, "\n");
+        a.run(300);
+        assert_eq!(a.bus.wild, None);
+        a.bus.render()
+    };
+    let back = "asset p = image(\"same2.png\")
+screen(320, 256, 5)
+image_palette(p)
+double_buffer()
+for i = 0, 40 do fill_circle(random(320), random(256), 20, i % 31 + 1) end
+copy_screen()
+";
+    let clean = run(false, &format!("{back}flip()\nwhile true do end"));
+    let moved = "for f = 0, 20 do
+    bobs_restore()
+    for i = 0, 15 do bob(p, i * 21 + f * 3 - 20, i * 17 - 10) end
+    bob_part(p, 300, 100 + f, 5, 3, 20, 10, FLIP_X)
+    flip()
+end
+";
+    let dirty = run(false, &format!("{back}{moved}while true do end"));
+    let after = run(false, &format!("{back}{moved}bobs_restore() flip() bobs_restore() flip()\nwhile true do end"));
+    assert!(clean.2 != dirty.2);
+    assert!(clean.2 == after.2);
+    let after = run(false, &format!("{back}{moved}bobs_restore() flip() bobs_restore()\nwhile true do end"));
+    assert!(clean.2 == after.2);
+
+    let spr = "asset s = sprite(\"sprite_same.png\", 16, 15)
+asset w = sprite(\"sprite_same.png\", 32, 15)
+asset n = sprite(\"sprite_same.png\")
+screen(320, 256, 5)
+";
+    let (w, _, p) = run(false, &format!("{spr}sprite_set(4, n, 0) sprite_set(6, n, 0)
+sprite_set(2, s, 1) sprite_move(2, 100, 50) sprite_set(0, w, 0) sprite_move(4, 10, 10) sprite_move(6, 24, 20)
+if not sprite_width(32) and sprite_collision(4, 6) and not sprite_collision(2, 4) then fill_rect(0, 0, 4, 4, 1) end\nwhile true do end"));
+    let colour = |x: usize, y: usize| (x / 4 + y) % 16;
+    let pal = |i: usize, aga: bool| [i * 8, 255 - i * 7, i * 53 % 256].map(|v| if aga { v as u8 } else { (v >> 4) as u8 * 17 });
+    for y in 0..12 {
+        for x in 0..16 {
+            let c = colour(x + 16, y);
+            // the colours are sorted when a sprite is made, so only they themselves are the same
+            assert_eq!(p[(50 + y) * w + 100 + x], if c == 0 { [0; 3] } else { pal(c, false) }, "{x},{y}");
+        }
+    }
+    assert_ne!(p[0], [0; 3], "collisions");
+    let (w, _, p) = run(true, &format!("{spr}if sprite_width(32) and sprite_set(0, w, 2) and sprite_set(2, s, 0) then fill_rect(0, 0, 4, 4, 1) end
+sprite_move(0, 201, 101) sprite_move(2, 240, 30)
+if sprite_collision(0, 2) then cls(1) end sprite_move(2, 230, 105) if not sprite_collision(0, 2) then cls(1) end
+sprite_move(2, 240, 30)\nwhile true do end"));
+    assert_ne!(p[0], [0; 3]);
+    assert_eq!(p[20], [0; 3]);
+    for y in 0..12 {
+        for x in 0..32 {
+            let c = colour(x + 64, y);
+            assert_eq!(p[(101 + y) * w + 201 + x], if c == 0 { [0; 3] } else { pal(c, true) }, "{x},{y}");
+            let c = if x < 16 { colour(x, y) } else { 0 };
+            assert_eq!(p[(30 + y) * w + 240 + x], if c == 0 { [0; 3] } else { pal(c, true) }, "small {x},{y}");
+        }
+    }
+}
+
 #[test]
 fn screens_by_chipset() {
     let exe = build("
@@ -703,8 +904,8 @@ fn ide_help() {
     a.text("repeat");
     a.keys("F1");
     let page = shot(&mut a);
-    a.text(" npp");
-    assert!(shot(&mut a) == page, "Space, N, P, P come back to the page");
+    a.text(" pnp");
+    assert!(shot(&mut a) == page, "Space, P, N, P come back to the page");
     a.keys("up down");
     assert!(shot(&mut a) == page);
     a.keys("esc ret");
@@ -772,6 +973,108 @@ fn ide_clipboard_find_and_scroll() {
     settle(&mut a);
     let after = a.bus.render().2;
     assert!(before[640 * 8..640 * 240] == after[640 * 8..640 * 240], "the screen is not up to date");
+}
+
+/// Replace, several texts at once and the list of functions.
+#[test]
+fn ide_replace_tabs_and_functions() {
+    let one = "print(1) Print(2)\nfunction alpha()\n    print(3)\nend\nclass Two\n    function beta() end\nend\nprint(4)\n";
+    let mut a = ide(false, &[("one.l68kn", one)], "one.l68kn");
+    // from the second line on, round the end: yes, no, all; then undo it and do it all at once
+    a.keys("down C-e");
+    a.text("print\nwrite\n");
+    a.text("yna");
+    a.keys("C-s");
+    settle(&mut a);
+    let got = |a: &Amiga, n: &str| String::from_utf8_lossy(&a.files[n]).into_owned();
+    assert_eq!(got(&a, "one.l68kn"), one.replace("print(3)", "write(3)").replace("print(1)", "write(1)").replace("Print(2)", "write(2)"));
+    a.keys("C-z C-z C-z C-z C-s");
+    settle(&mut a);
+    assert_eq!(got(&a, "one.l68kn"), one);
+    a.keys("C-e");
+    a.text("PRINT(\n");
+    a.keys("esc C-s");
+    settle(&mut a);
+    assert_eq!(got(&a, "one.l68kn"), one);
+    // the list: b jumps to beta
+    a.keys("F2");
+    settle(&mut a);
+    a.save_png("target/ide-functions.png");
+    a.text("b\nzz");
+    a.keys("C-s");
+    settle(&mut a);
+    assert_eq!(got(&a, "one.l68kn"), one.replace("    function beta", "zz    function beta"));
+    // a second text; the first one keeps its place and its undo
+    a.keys("C-n");
+    a.text("print(\"two\")\n");
+    a.keys("C-a");
+    a.text("two.l68kn\n");
+    a.keys("F4 C-z C-z up");
+    a.text("yy");
+    a.keys("F4");
+    a.text("-- end");
+    settle(&mut a);
+    a.save_png("target/ide-tabs.png");
+    // building saves both
+    a.keys("C-b");
+    settle(&mut a);
+    a.run(2500);
+    assert_eq!(got(&a, "two.l68kn"), "print(\"two\")\n-- end");
+    assert_eq!(got(&a, "one.l68kn"), one.replace("class Two", "yyclass Two"));
+    assert!(a.files.contains_key("two"));
+    // close one, the other one is there; then leave
+    a.keys("F4");
+    a.text("x");
+    a.keys("C-w n C-w y");
+    a.text("three");
+    a.keys("C-s");
+    settle(&mut a);
+    assert_eq!(got(&a, "two.l68kn"), "print(\"two\")\n-- endthree");
+    let before = a.bus.render().2;
+    a.keys("F1 esc");
+    settle(&mut a);
+    assert!(before[640 * 8..640 * 240] == a.bus.render().2[640 * 8..640 * 240], "the screen is not up to date");
+    a.keys("C-q");
+    assert_eq!(a.run(300), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+}
+
+#[test]
+fn no_file() {
+    assert_eq!(out("byte b[4]\nprint(file_write(0, b, 4), file_read(0, b, 4), file_getc(0), file_seek(0, 1), file_pos(0))\nfile_close(0)"), "false 0 -1 false 0\n");
+}
+
+/// An Amiga with little memory: the editor makes room for the program, and nothing is drawn into nowhere.
+#[test]
+fn little_memory() {
+    let src = "print(\"x\")\nlong n = free_memory()\nfile_save(\"n\", str(n), 9)\nexit(7)\n";
+    let mut a = ide(false, &[("m.l68kn", src), ("w.l68kn", "exit(3)\n")], "m.l68kn");
+    let used: u32 = a.allocated.values().sum();
+    a.limit = used + 60000;
+    for name in ["m", "w"] {
+        a.keys("C-r");
+        settle(&mut a);
+        a.run(1500);
+        assert_eq!(a.allocated.values().sum::<u32>(), used, "{name}");
+        a.keys("C-o");
+        a.keys("down ret");
+        settle(&mut a);
+        a.keys("C-w");
+        settle(&mut a);
+    }
+    let n = String::from_utf8_lossy(&a.files["n"][1..][..a.files["n"][0] as usize]).parse::<u32>().unwrap();
+    assert!((20_000..100_000).contains(&n), "{n}");
+    a.keys("C-q");
+    assert_eq!(a.run(300), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+
+    let mut a = Amiga::new(false);
+    a.limit = 100_000;
+    a.start(&build("double_buffer()\nfill_circle(100, 100, 50, 1)\nbig_screen(960, 1000, 5)\nplot(1, 1, 1)"), "\n");
+    assert_eq!(a.run(100), Some(103));
+    assert!(a.output.contains("Not enough"));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+    assert_eq!(a.bus.wild, None);
 }
 
 /// Big arrays in several hunks do not run into each other.
@@ -934,6 +1237,21 @@ end
     assert_eq!(out(src), "later 21\n10 42\n");
 }
 
+/// An IFF file gives the same as a PNG or WAV with the same contents.
+#[test]
+fn iff_files() {
+    let get = |k, n: &str| crate::compiler::convert(k, &Path::new("testdata").join(n)).unwrap_or_else(|e| panic!("{n}: {e}"))[16..].to_vec();
+    for i in 1..4 {
+        assert!(get(1, &format!("same{i}.iff")) == get(1, &format!("same{i}.png")), "picture {i}");
+    }
+    assert!(get(1, "mask.iff") != get(1, "same1.iff"));
+    for k in [10, 18 - 8 + 24] {
+        assert!(get(k, "sprite_iff.iff") == get(k, "sprite_same.png"), "sprite {k}");
+    }
+    assert!(get(3, "snd1.8svx") == get(3, "snd.wav"));
+    assert!(get(3, "snd2.8svx") == get(3, "snd.wav"));
+}
+
 /// Pictures of every kind, converted by the PC and by the compiler on the Amiga.
 #[test]
 fn assets_on_both_machines() {
@@ -942,8 +1260,9 @@ fn assets_on_both_machines() {
     for e in std::fs::read_dir("testdata").unwrap() {
         let p = e.unwrap().path();
         let n = p.file_name().unwrap().to_string_lossy().into_owned();
-        let kind = if n.ends_with("wav") { "sample" } else if n.starts_with("sprite") { "sprite" } else { "image" };
-        src += &format!("asset a{} = {kind}(\"{n}\")\nprint(peekl(a{}))\n", files.len(), files.len());
+        let kind = if n.ends_with("wav") || n.ends_with("svx") { "sample" } else if n.starts_with("sprite") { "sprite" } else { "image" };
+        let more = if n.starts_with("sprite_") { ", 32, 15" } else { "" };
+        src += &format!("asset a{} = {kind}(\"{n}\"{more})\nprint(peekl(a{}))\n", files.len(), files.len());
         files.push((n, std::fs::read(&p).unwrap()));
     }
     std::fs::create_dir_all("target/assets").unwrap();
@@ -954,9 +1273,9 @@ fn assets_on_both_machines() {
     let a = native(&on_disk, "p.l68kn out");
     println!("{} instructions\n{}", a.instructions, a.output);
     for (n, _) in &files {
-        let (k, x) = if n.ends_with("wav") { (3, "l68w") } else if n.starts_with("sprite") { (2, "l68s") } else { (1, "l68i") };
+        let (k, x) = if n.ends_with("wav") || n.ends_with("svx") { (3, "l68w") } else if n.starts_with("sprite_") { (34, "l68s4") } else if n.starts_with("sprite") { (2, "l68s") } else { (1, "l68i") };
         let pc = crate::compiler::convert(k, &Path::new("testdata").join(n)).unwrap();
-        let stem = n.split('.').next().unwrap();
+        let stem = n.trim_end_matches(".png").trim_end_matches(".wav");
         let am = &a.files[&format!("{stem}.{x}")];
         let at = pc.iter().zip(am).position(|(a, b)| a != b);
         assert!(&pc == am, "{n}: {} and {} bytes, first difference at {at:?}", pc.len(), am.len());
@@ -1040,6 +1359,13 @@ fn site_pictures() {
     shot(&mut a, "manual");
     a.text("c");
     shot(&mut a, "contents");
+    let mut a = ide(true, &refs, "cube.l68kn");
+    a.keys("C-o down down down down ret");
+    settle(&mut a);
+    a.keys("C-o down down down down down down down down down ret");
+    settle(&mut a);
+    a.keys("F2 down");
+    shot(&mut a, "functions");
     let mut a = ide(true, &refs, "tree.l68kn");
     a.keys("C-b");
     settle(&mut a);

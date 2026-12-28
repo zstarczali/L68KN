@@ -20,6 +20,10 @@
    "run_program(name) -> long",
    "Run another L68KN program and come back: its exit code, -1 if it could not be loaded."
   ],
+  "program_stack": [
+   "program_stack(address)",
+   "The program started by the next run_program uses these 64 KB of yours as its stack, for example an array, instead of taking new memory."
+  ],
   "frames": [
    "frames() -> long",
    "Frames since the program started, 50 a second."
@@ -152,6 +156,26 @@
    "screen(width, height, planes) -> bool",
    "Open a screen: 320 or 640 wide, 100-256 high. OCS: up to 5 planes (6 is half-brite), 4 at 640. AGA: up to 8. false: this Amiga cannot do it."
   ],
+  "big_screen": [
+   "big_screen(width, height, planes) -> bool",
+   "Open a screen that is bigger than what is seen, 320-960 x 100-1000. 320 x 256 of it are shown, scroll_to moves them. OCS: up to 6 planes, AGA: 8."
+  ],
+  "dual_screen": [
+   "dual_screen(width, height) -> bool",
+   "Open two layers over each other, both this big and with 8 colours: 0-7 in front, 8-15 behind. Colour 0 of the front layer is transparent."
+  ],
+  "layer": [
+   "layer(n)",
+   "Draw into and scroll layer 1 (in front) or 2 (behind) of a dual_screen."
+  ],
+  "scroll_to": [
+   "scroll_to(x, y)",
+   "This point of the screen or layer is seen in the left top corner. It costs no time. With double_buffer it happens at the next flip."
+  ],
+  "screen_close": [
+   "screen_close()",
+   "Close the screen and give its memory back, for example before run_program. The next screen or print opens one again."
+  ],
   "screen_width": [
    "screen_width() -> long",
    "The width in pixels."
@@ -187,6 +211,10 @@
   "flip": [
    "flip()",
    "Show what was drawn at the next frame and draw on the other screen."
+  ],
+  "copy_screen": [
+   "copy_screen()",
+   "Copy the picture that is seen to the hidden screen, so that both are the same."
   ],
   "scroll_lines": [
    "scroll_lines(y, lines, n)",
@@ -268,6 +296,18 @@
    "draw_image_part_flip(picture, x, y, from_x, from_y, width, height, flips)",
    "Draw a part of a picture mirrored."
   ],
+  "bob": [
+   "bob(picture, x, y) -> bool",
+   "Draw a picture as an object: bobs_restore takes it away again. False if there is no memory, or more than 64 objects are on the screen (a picture may count twice)."
+  ],
+  "bob_part": [
+   "bob_part(picture, x, y, from_x, from_y, width, height, flips) -> bool",
+   "The same with a part of a picture; flips is 0, FLIP_X, FLIP_Y or both."
+  ],
+  "bobs_restore": [
+   "bobs_restore()",
+   "Put back what was behind all objects drawn on this screen. Call it before drawing them at their new places."
+  ],
   "image_width": [
    "image_width(picture) -> long",
    "The width in pixels."
@@ -281,8 +321,12 @@
    "Take over the colours of a picture."
   ],
   "sprite_set": [
-   "sprite_set(n, asset, frame)",
-   "Give hardware sprite 0-7 a picture. 0+1, 2+3, 4+5 and 6+7 share colours; 0 is the mouse pointer."
+   "sprite_set(n, asset, frame) -> bool",
+   "Give hardware sprite 0-7 a picture. 0+1, 2+3, 4+5 and 6+7 share colours; 0 is the mouse pointer. A picture with 15 colours takes such a pair. False if it is wider than sprite_width."
+  ],
+  "sprite_width": [
+   "sprite_width(pixels) -> bool",
+   "How wide sprites may be from now on: 16, 32 or 64. More than 16 needs AGA, otherwise it returns false. All sprites are hidden."
   ],
   "sprite_move": [
    "sprite_move(n, x, y)",

@@ -13,7 +13,7 @@ WHAT IS IN THE PACKAGES
   amiga/                the same Amiga programs as files, for a hard disk:
                         l68ide (editor), l68knc (compiler for the Shell),
                         l68kn.lib and l68kn.hlp. Keep them in one drawer.
-  examples/             33 programs with their pictures and sounds
+  examples/             39 programs with their pictures and sounds
   docs/                 the manual (manual.pdf, language.md) and all library
                         functions (library.md)
   l68kn-@VERSION@.vsix      the VS Code extension: Extensions -> ... ->
