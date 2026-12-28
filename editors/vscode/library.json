@@ -232,6 +232,10 @@
    "plot(x, y, colour)",
    "A pixel."
   ],
+  "plot_list": [
+   "plot_list(xs, ys, count, colour)",
+   "Many pixels: xs and ys are the addresses of two word arrays, addr(x) and addr(y). Much faster than plot in a loop."
+  ],
   "point": [
    "point(x, y) -> long",
    "The colour of a pixel, 0 outside the screen."

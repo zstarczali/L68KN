@@ -1,16 +1,18 @@
 -- shooter.l68kn -- a little space shooter
 --
--- Two screens in turn: on the hidden one everything old is wiped with
--- rectangles, then every object is drawn again by the blitter.
+-- The ship and its missiles are hardware sprites: they cost next to nothing.
+-- The rest is drawn by the blitter on two screens in turn: on the hidden one
+-- everything old is wiped, then every object is drawn again.
+-- 50 pictures a second on an A500.
 -- Joystick, or cursor keys and Space. Esc ends.
 asset sheet = image("assets/ships.png")
+asset fighter = sprite("assets/fighter.png", 16, 15)   -- frames of 2 halves
+asset shot = sprite("assets/missile.png")
 asset boom = sample("assets/boom.wav")
 asset zap = sample("assets/zap.wav")
 
 -- pictures of 16 x 16 pixels in the sheet, eight in a row
-const PLAYER = 0         -- 3 frames of 4 pictures
 const ENEMY = 12         -- kind k, frame f: ENEMY + 2k + f
-const MISSILE = 22       -- 2 frames
 const BOOM = 24          -- 4 frames
 const BULLET = 28        -- 2 frames
 
@@ -20,51 +22,64 @@ const ARROW = 2
 const ORB = 3
 const BOMBER = 4
 
-const NMISSILES = 6
+const NMISSILES = 4      -- sprites 4 to 7; the ship has 0 to 3
 const NENEMIES = 6
 const NBULLETS = 6
-const NSTARS = 40
+const NSTARS = 8         -- for each of the 3 speeds
+const TOP = 8            -- the numbers are above
+const AWAY = 300         -- a sprite there is not seen
 const BOTTOM = 220
 byte points[] = {10, 20, 30, 40, 50}
 
 -- ---------------------------------------------------------------- drawing
 
 -- what was drawn on each of the two screens
-const MOST = 80
+const MOST = 16
 long page = 0
-long hudleft = 2         -- screens that need new numbers
+long scoreleft = 2       -- screens that need a new score
+long livesleft = 2       -- and new lives
 long ndrawn[2]
 word wipex[2][MOST]
 word wipey[2][MOST]
 
-function put(long x, long y, long picture)
+-- so many rows of a picture, beginning with the row cut
+function put(long x, long y, long picture, long cut, long rows)
     long n = ndrawn[page]
-    if x <= -16 or x >= 320 or y <= -16 or y >= 256 or n >= MOST then return end
-    draw_image_part(sheet, x, y, picture % 8 * 16, picture / 8 * 16, 16, 16)
+    if y < TOP then                 -- not over the numbers
+        cut += TOP - y
+        rows -= TOP - y
+        y = TOP
+    end
+    if x <= -16 or x >= 320 or rows <= 0 or y >= 256 or n >= MOST then return end
+    draw_image_part(sheet, x, y, (picture & 7) << 4, (picture >> 3 << 4) + cut, 16, rows)
     wipex[page][n] = x + 16         -- a word has no sign
-    wipey[page][n] = y + 16
+    wipey[page][n] = y
     ndrawn[page] = n + 1
-    if y < 8 then hudleft = 3 end   -- it goes over the numbers
 end
 
 function wipe()
-    for i = 0, ndrawn[page] - 1 do fill_rect(wipex[page][i] - 16, wipey[page][i] - 16, 16, 16, 0) end
+    -- from a multiple of 16 and 32 wide: whole words are the fastest for the blitter
+    for i = 0, ndrawn[page] - 1 do fill_rect((wipex[page][i] & $1f0) - 16, wipey[page][i], 32, 16, 0) end
     ndrawn[page] = 0
 end
 
-long starx[NSTARS]
-long stary[2][NSTARS]
+word starx[3 * NSTARS]   -- first the slow ones
+word stary[3 * NSTARS]   -- on the screen that is seen
+word oldy[3 * NSTARS]    -- on the hidden one
 
 function stars()
-    long speed
     long y
-    for i = 0, NSTARS - 1 do
-        speed = 1 + i % 3
-        plot(starx[i], stary[page][i], 0)
-        y = stary[1 - page][i] + speed
-        if y >= 256 then y = 12 end
-        stary[page][i] = y
-        plot(starx[i], y, 16 - speed * 5)
+    long first
+    plot_list(addr(starx), addr(oldy), 3 * NSTARS, 0)
+    mem_copy(addr(stary), addr(oldy), len(oldy) * 2)
+    for speed = 1, 3 do
+        first = (speed - 1) * NSTARS
+        for i = first, first + NSTARS - 1 do
+            y = stary[i] + speed
+            if y >= 256 then y = 12 end
+            stary[i] = y
+        end
+        plot_list(addr(starx[first]), addr(stary[first]), NSTARS, 16 - speed * 5)
     end
 end
 
@@ -77,6 +92,7 @@ long lives = 3
 long cooldown = 0
 long safe = 0            -- nothing hurts for so many frames
 long pboom = 0           -- the player's explosion
+long time = 0
 
 class Missile
     bool active
@@ -84,9 +100,8 @@ class Missile
     long y
     function move()
         if not self.active then return end
-        self.y -= 6
+        self.y -= 8
         if self.y < -16 then self.active = false end
-        put(self.x, self.y, MISSILE + (frames() >> 2 & 1))
     end
 end
 
@@ -100,7 +115,7 @@ class Bullet
         self.y += 3
         self.x += self.dx
         if self.y > 256 or self.x < -16 or self.x > 320 then self.active = false end
-        put(self.x, self.y, BULLET + (frames() >> 3 & 1))
+        put(self.x, self.y + 5, BULLET + (time >> 3 & 1), 5, 6)
     end
 end
 
@@ -164,7 +179,7 @@ class Enemy
     function move()
         if self.boom > 0 then
             self.boom -= 1
-            put(self.x, self.y, BOOM + (23 - self.boom) / 6)
+            put(self.x, self.y, BOOM + (23 - self.boom) / 6, 0, 16)
             if self.boom == 0 then self.spawn() end
             return
         end
@@ -179,7 +194,7 @@ class Enemy
         if self.y > 0 and self.y < 150 and (self.kind == ORB or self.kind == BOMBER) then
             if random(90) == 0 then shoot(self.x, self.y) end
         end
-        put(self.x, self.y, ENEMY + self.kind * 2 + (frames() >> 3 & 1))
+        put(self.x, self.y, ENEMY + self.kind * 2 + (time >> 3 & 1), 0, 16)
     end
 
     -- hit: true when it explodes
@@ -204,14 +219,18 @@ end
 Enemy enemies[NENEMIES]
 
 function hud()
-    if hudleft == 0 then return end
-    hudleft -= 1
-    at(0, 1)
-    ink(4)
-    write("SCORE ", score, "    ")
-    at(0, 31)
-    ink(5)
-    write("LIVES ", lives)
+    if scoreleft > 0 then
+        scoreleft -= 1
+        at(0, 7)
+        ink(4)
+        write(score)
+    end
+    if livesleft > 0 then
+        livesleft -= 1
+        at(0, 37)
+        ink(5)
+        write(lives)
+    end
 end
 
 function new_game()
@@ -223,7 +242,21 @@ function new_game()
     for i = 0, NENEMIES - 1 do enemies[i].spawn() end
     for i = 0, NMISSILES - 1 do missiles[i].active = false end
     for i = 0, NBULLETS - 1 do bullets[i].active = false end
-    hudleft = 2
+    -- the words on both screens, the numbers later
+    for i = 0, 1 do
+        cls(0)
+        at(0, 1)
+        ink(4)
+        write("SCORE")
+        at(0, 31)
+        ink(5)
+        write("LIVES")
+        flip()
+        ndrawn[i] = 0
+    end
+    page = 0
+    scoreleft = 2
+    livesleft = 2
 end
 
 function fire()
@@ -242,7 +275,7 @@ end
 function player_hit()
     pboom = 31
     lives -= 1
-    hudleft = 2
+    livesleft = 2
     sample_play(2, boom, 64)
 end
 
@@ -259,23 +292,17 @@ function game_over()
     ink(1)
     write("fire to play again")
     flip()
+    for i = 0, 7 do sprite_move(i, 0, AWAY) end
     while trigger() and not key(KEY_ESC) do vsync() end
     while not trigger() and not key(KEY_ESC) do vsync() end
-    for i = 0, 1 do
-        cls(0)
-        flip()
-    end
-    ndrawn[0] = 0
-    ndrawn[1] = 0
     new_game()
 end
 
 function player()
     long j = joy(1)
-    long picture
     if pboom > 0 then
         pboom -= 1
-        put(px + 8, py + 8, BOOM + (31 - pboom) / 8)
+        put(px + 8, py + 8, BOOM + (31 - pboom) / 8, 0, 16)
         if pboom == 0 then safe = 90 end
         return
     end
@@ -285,31 +312,55 @@ function player()
     if ((j & JOY_DOWN) ~= 0 or key(KEY_DOWN)) and py < BOTTOM then py += 2 end
     if cooldown > 0 then cooldown -= 1 end
     if cooldown == 0 and trigger() then fire() end
-    if safe > 0 then
-        safe -= 1
-        if (safe & 4) ~= 0 then return end          -- it blinks
+    if safe > 0 then safe -= 1 end
+end
+
+-- called when the new picture is seen, so that all of it moves together
+function sprites()
+    long y = py
+    long frame = (time >> 2) % 3 * 2
+    if pboom > 0 or (safe & 4) ~= 0 then y = AWAY end       -- it blinks while it is safe
+    if (time & 3) == 0 then
+        sprite_set(0, fighter, frame)
+        sprite_set(2, fighter, frame + 1)
     end
-    picture = PLAYER + (frames() >> 2) % 3 * 4
-    put(px, py, picture)
-    put(px + 16, py, picture + 1)
-    put(px, py + 16, picture + 2)
-    put(px + 16, py + 16, picture + 3)
+    sprite_move(0, px, y)
+    sprite_move(2, px + 16, y)
+    sprite_set(4 + (time & 3), shot, time >> 2 & 1)
+    for i = 0, NMISSILES - 1 do
+        y = AWAY
+        if missiles[i].active then y = missiles[i].y end
+        sprite_move(4 + i, missiles[i].x, y)
+    end
 end
 
 function collisions()
-    for e = 0, NENEMIES - 1 do
-        for m = 0, NMISSILES - 1 do
-            if missiles[m].active and enemies[e].meets(missiles[m].x + 7, missiles[m].y + 4, 2, 6) then
-                missiles[m].active = false
-                if enemies[e].damage() then
-                    score += points[enemies[e].kind]
-                    hudleft = 2
+    long x
+    long y
+    for m = 0, NMISSILES - 1 do
+        if missiles[m].active then
+            x = missiles[m].x + 7
+            y = missiles[m].y + 4
+            for e = 0, NENEMIES - 1 do
+                -- most are too far away: a quick look at x first
+                if abs(enemies[e].x + 7 - x) < 9 and enemies[e].meets(x, y, 2, 6) then
+                    missiles[m].active = false
+                    if enemies[e].damage() then
+                        score += points[enemies[e].kind]
+                        scoreleft = 2
+                    end
+                    break
                 end
             end
         end
-        if safe == 0 and pboom == 0 and enemies[e].meets(px + 6, py + 4, 20, 24) then
-            enemies[e].health = 1
-            if enemies[e].damage() then player_hit() end
+    end
+    if safe == 0 and pboom == 0 then
+        for e = 0, NENEMIES - 1 do
+            if enemies[e].y + 14 > py + 4 and enemies[e].meets(px + 6, py + 4, 20, 24) then
+                enemies[e].health = 1
+                if enemies[e].damage() then player_hit() end
+                break
+            end
         end
     end
     for b = 0, NBULLETS - 1 do
@@ -327,11 +378,14 @@ end
 if not screen(320, 256, 4) then exit(20) end
 image_palette(sheet)
 double_buffer()
-for i = 0, NSTARS - 1 do
+for i = 0, 3 * NSTARS - 1 do
     starx[i] = random(320)
-    stary[0][i] = 12 + random(244)
-    stary[1][i] = stary[0][i]
+    stary[i] = 12 + random(244)
+    oldy[i] = stary[i]
 end
+sprite_set(0, fighter, 0)
+sprite_set(2, fighter, 1)
+for i = 0, NMISSILES - 1 do sprite_set(4 + i, shot, 0) end     -- after the ship: some of its colours are theirs
 new_game()
 while not key(KEY_ESC) do
     wipe()
@@ -344,10 +398,11 @@ while not key(KEY_ESC) do
     hud()
     if lives == 0 and pboom == 0 then
         game_over()
-        page = 0
     else
         flip()
         page = 1 - page
+        sprites()
+        time += 1
     end
 end
 exit(0)

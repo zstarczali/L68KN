@@ -18,6 +18,8 @@ $c --convert music examples/assets/tune.mod
 $c --convert image examples/assets/lake.iff
 $c --convert sample examples/assets/bell.8svx
 $c --convert sprite16x15 examples/assets/saucer.png
+$c --convert sprite16x15 examples/assets/fighter.png
+$c --convert sprite examples/assets/missile.png
 $c --convert sprite32x15 examples/assets/saucer.png
 set -- 
 for f in examples/*.l68kn; do set -- "$@" "$f=$f"; done

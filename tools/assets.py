@@ -150,6 +150,24 @@ for f in range(4):
     d.polygon([(x + 13, 17), (x + 18, 17), (x + 20, 19), (x + 11, 19)], (110, 40, 160, 255))
 im.save(f"{out}/saucer.png")
 
+# hardware sprites for the shooter: the player's ship of 32 x 32 in 3 frames, from its four pieces
+# in ships.png, and a missile with 3 colours in 2 frames
+sheet = Image.open(f"{out}/ships.png").convert("RGBA")
+def piece(n):
+    return sheet.crop((n % 8 * 16, n // 8 * 16, n % 8 * 16 + 16, n // 8 * 16 + 16))
+im = Image.new("RGBA", (96, 32))
+for n in range(12):
+    im.paste(piece(n), (n // 4 * 32 + n % 2 * 16, n % 4 // 2 * 16))
+im.save(f"{out}/fighter.png")
+im = Image.new("RGBA", (32, 16))
+colours = [(242, 252, 253), (112, 205, 246), (239, 129, 35)]
+for n in range(2):
+    p = piece(22 + n)
+    p.putdata([min(colours, key=lambda c: sum((a - b) ** 2 for a, b in zip(c, q))) + (255,) if q[3] else (0, 0, 0, 0)
+               for q in p.getdata()])
+    im.paste(p, (n * 16, 0))
+im.save(f"{out}/missile.png")
+
 # a picture as Deluxe Paint writes it: a lake at night in 32 colours
 from iff import chunk, ilbm
 w, h = 320, 200

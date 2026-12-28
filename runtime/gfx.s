@@ -1259,6 +1259,51 @@ rt_plot:
 	dbra d6,.l
 .no:	rts
 
+	export plot_list,(ppll)v	; words with x, words with y, how many, colour
+plot_list:
+	bsr rt_need_screen
+	bsr rt_waitblit
+	move.l 16(sp),a2
+	move.l 12(sp),a3
+	move.l 8(sp),d5
+	ble.s .no
+	move.w rt_rowb+2(a4),d4
+	move.l rt_psize(a4),d7
+	move.l rt_draw(a4),a6
+.l:	moveq #0,d1
+	move.w (a2)+,d0
+	move.w (a3)+,d1
+	cmp.w rt_w+2(a4),d0
+	bcc.s .next
+	cmp.w rt_h+2(a4),d1
+	bcc.s .next
+	mulu d4,d1
+	lea 0(a6,d1.l),a0
+	move.w d0,d1
+	lsr.w #3,d1
+	add.w d1,a0
+	not.w d0			; the bit number, modulo 8
+	move.w rt_depth+2(a4),d6
+	subq.w #1,d6
+	move.w 6(sp),d2
+	beq.s .c
+.p:	lsr.w #1,d2
+	bcs.s .set
+	bclr d0,(a0)
+	add.l d7,a0
+	dbra d6,.p
+	bra.s .next
+.c:	bclr d0,(a0)			; colour 0
+	add.l d7,a0
+	dbra d6,.c
+	bra.s .next
+.set:	bset d0,(a0)
+	add.l d7,a0
+	dbra d6,.p
+.next:	subq.l #1,d5
+	bne.s .l
+.no:	rts
+
 	export point,(ll)l		; the colour of a pixel, 0 outside the screen
 point:	bsr rt_need_screen
 	move.l 8(sp),d0
@@ -2918,7 +2963,15 @@ sprite_set:
 	add.w rt_sprw+2(a4),a1
 	move.w (a2),d2
 	add.w d2,d2			; rows of one plane
-	bra.s .rin
+	cmp.w #2,d4
+	bne.s .rin
+	cmp.w rt_sprw+2(a4),d4
+	bne.s .rin
+	lsr.w #1,d2			; 16 pixels: a long for each row
+	bra.s .lin
+.lrow:	move.l (a0)+,(a1)+
+.lin:	dbra d2,.lrow
+	bra.s .end
 .row:	move.w d4,d3
 	lsr.w #1,d3
 	subq.w #1,d3
@@ -2931,7 +2984,7 @@ sprite_set:
 .fl:	clr.w (a1)+
 .fin:	dbra d3,.fl
 .rin:	dbra d2,.row
-	move.w rt_sprw+2(a4),d3		; the end
+.end:	move.w rt_sprw+2(a4),d3		; the end
 	subq.w #1,d3
 .e:	clr.w (a1)+
 	dbra d3,.e

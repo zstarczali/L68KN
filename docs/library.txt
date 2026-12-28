@@ -62,6 +62,7 @@ scroll_pixels(y, lines, n) | Move these lines left by n pixels (up to 15), right
 # Drawing
 cls(colour) | Fill the screen; text starts at the top again.
 plot(x, y, colour) | A pixel.
+plot_list(xs, ys, count, colour) | Many pixels: xs and ys are the addresses of two word arrays, addr(x) and addr(y). Much faster than plot in a loop.
 point(x, y) -> long | The colour of a pixel, 0 outside the screen.
 line(x0, y0, x1, y1, colour) | A line.
 hline(x, y, length, colour) | A horizontal line.
