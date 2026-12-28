@@ -6,7 +6,7 @@ include "asm68k.l68kn"
 include "convert.l68kn"
 include "amiga.l68kn"
 
-string idever = "1.2.0"
+string idever = "1.3.0"
 
 const ESIZE = 60000     -- the longest text
 const ROWS = 29         -- text lines on the screen
@@ -398,7 +398,7 @@ function drawmenubar()
     name = " File   Edit   Build   Help"
     mem_copy(addr(name) + 1, rowtext, len(name))
     if ntab == 1 then
-        name = "L68KN 1.2  F10: menu"
+        name = "L68KN 1.3  F10: menu"
         mem_copy(addr(name) + 1, addr(rowtext) + 59, len(name))
     else
         for i = 0, ntab - 1 do

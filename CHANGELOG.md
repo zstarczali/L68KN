@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version
+## 1.3.0
 
 - Installer for hard disks: `install` on the floppy, or Help -> Install in the editor
 - Workbench icons for the floppy, the editor, the installer, the examples and the drawer L68KN is installed in
