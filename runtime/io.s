@@ -49,6 +49,8 @@ rt_input_on:
 	moveq #0,d1
 	lea rt_conio(a4),a1
 	jsr -444(a6)			; OpenDevice
+	tst.l rt_sysscr(a4)
+	bne.s .only			; the window gets the input
 	lea rt_inname(pc),a0
 	moveq #0,d0
 	moveq #0,d1
@@ -64,7 +66,7 @@ rt_input_on:
 	move.l a1,18(a0)
 	moveq #9,d0			; IND_ADDHANDLER
 	bsr.s rt_inputcmd
-	st rt_inon(a4)
+.only:	st rt_inon(a4)
 .no:	rts
 .io:	move.b #5,8(a1)
 	lea rt_inport(a4),a0
@@ -84,11 +86,14 @@ rt_input_off:
 	tst.b rt_inon(a4)
 	beq.s .no
 	clr.b rt_inon(a4)
+	move.l 4.w,a6
+	tst.l rt_sysscr(a4)
+	bne.s .only
 	moveq #10,d0			; IND_REMHANDLER
 	bsr.s rt_inputcmd
 	lea rt_inio(a4),a1
 	jsr -450(a6)			; CloseDevice
-	lea rt_conio(a4),a1
+.only:	lea rt_conio(a4),a1
 	jsr -450(a6)
 	moveq #0,d0
 	move.b rt_inport+15(a4),d0
@@ -177,8 +182,62 @@ rt_handler:
 	movem.l (sp)+,d2-d4/a2-a4
 	rts
 
+; a system screen: the messages of its window go the way of the input events
+rt_poll:
+	tst.l rt_syswin(a4)
+	beq .no
+	moveq #0,d5
+.next:	move.l 4.w,a6
+	move.l rt_syswin(a4),a0
+	move.l 86(a0),a0		; wd_UserPort
+	jsr -372(a6)			; GetMsg
+	tst.l d0
+	beq.s .done
+	move.l d0,a1
+	lea rt_event(a4),a0
+	clr.l (a0)
+	clr.l 10(a0)
+	move.w #$0100,4(a0)		; a key
+	cmp.l #$400,20(a1)
+	beq.s .key
+	move.w #$0200,4(a0)		; a mouse button: the place counts where it went down
+	moveq #1,d5
+	move.w 32(a1),d0
+	move.w 34(a1),d1
+	bsr.s .place
+.key:	move.l 24(a1),6(a0)		; code and qualifier
+	jsr -378(a6)			; ReplyMsg
+	lea rt_event(a4),a0
+	move.l a4,a1
+	bsr rt_handler
+	bra.s .next
+.done:	tst.w d5
+	bne.s .no
+	move.l rt_syswin(a4),a0
+	move.w 14(a0),d0
+	move.w 12(a0),d1
+.place:	ext.l d0
+	bpl.s .x0
+	moveq #0,d0
+.x0:	cmp.l rt_vw(a4),d0
+	blt.s .x1
+	move.l rt_vw(a4),d0
+	subq.l #1,d0
+.x1:	move.l d0,rt_mx(a4)
+	ext.l d1
+	bpl.s .y0
+	moveq #0,d1
+.y0:	cmp.l rt_vh(a4),d1
+	blt.s .y1
+	move.l rt_vh(a4),d1
+	subq.l #1,d1
+.y1:	move.l d1,rt_my(a4)
+.no:	rts
+
 	export inkey,()l		; the next key: a character, 256 + raw code of a special key, or 0
 inkey:	bsr rt_need_screen
+	bsr rt_poll
+	bsr rt_poll
 	move.l rt_qout(a4),d0
 	cmp.l rt_qin(a4),d0
 	beq.s .none
@@ -213,16 +272,17 @@ inkey:	bsr rt_need_screen
 	move.l rt_conio+20(a4),a6
 	jsr -48(a6)			; RawKeyConvert
 	cmp.l #1,d0
-	blt.s inkey			; a dead key
+	blt inkey			; a dead key
 	moveq #0,d0
 	move.b rt_conv(a4),d0
 	rts
-.none:	moveq #0,d0
+.none:	bsr rt_idle
+	moveq #0,d0
 	rts
 
 	export wait_key,()l
 wait_key:
-	bsr.s inkey
+	bsr inkey
 	tst.l d0
 	beq.s wait_key
 	rts
@@ -247,6 +307,7 @@ rt_qual:
 
 	export key,(l)b			; is the key with this raw code held?
 key:	bsr rt_need_screen
+	bsr rt_poll
 	move.l 4(sp),d1
 	and.w #127,d1
 	lea rt_keydown(a4),a0
@@ -337,7 +398,9 @@ any_key:
 rt_waitany:
 	move.l rt_qin(a4),rt_qout(a4)
 	clr.l rt_mclick(a4)
-.l:	move.l rt_qin(a4),d0
+.l:	bsr rt_poll
+	bsr rt_idle
+	move.l rt_qin(a4),d0
 	cmp.l rt_qout(a4),d0
 	bne.s .go
 	tst.l rt_mclick(a4)
@@ -392,6 +455,8 @@ mouse_y:
 	export mouse_button,(l)b	; 0 left, 1 right: is it held?
 mouse_button:
 	bsr rt_need_screen
+	bsr rt_poll
+	bsr rt_idle
 	move.l rt_mbut(a4),d1
 	move.l 4(sp),d2
 	moveq #0,d0
@@ -401,6 +466,7 @@ mouse_button:
 .no:	rts
 	export mouse_clicks,()l		; left clicks since the last call
 mouse_clicks:
+	bsr rt_poll
 	move.l rt_mclick(a4),d0
 	sub.l d0,rt_mclick(a4)
 	rts
@@ -408,10 +474,13 @@ mouse_clicks:
 	export mouse_show,(b)v		; the pointer (hardware sprite 0)
 mouse_show:
 	bsr rt_need_screen
+	tst.l rt_sysscr(a4)
+	bne.s .no			; the system has its own
 	move.b 7(sp),rt_ptron(a4)
 	bne.s .on
 	moveq #0,d0
 	bra rt_sproff
+.no:	rts
 .on:
 rt_ptrset:
 	clr.l -(sp)
@@ -936,15 +1005,21 @@ rt_sndoff:
 rt_dos_in:
 	tst.b rt_on(a4)
 	beq.s .no
+	tst.l rt_sysscr(a4)
+	bne.s .sys
 	move.l rt_gfx(a4),a6
 	jsr -228(a6)
 	jsr -462(a6)			; DisownBlitter
 .no:	move.l rt_dos(a4),a6
 	rts
+.sys:	bsr rt_release
+	bra.s .no
 ; keeps d0
 rt_dos_out:
 	tst.b rt_on(a4)
 	beq.s .no
+	tst.l rt_sysscr(a4)
+	bne.s .no			; when it is needed again
 	move.l d0,-(sp)
 	move.l rt_gfx(a4),a6
 	jsr -456(a6)			; OwnBlitter
@@ -987,7 +1062,7 @@ file_load:
 
 	export file_save,(spl)b		; name, from, length
 file_save:
-	bsr.s rt_dos_in
+	bsr rt_dos_in
 	move.l 12(sp),a0
 	bsr.s rt_cstr
 	move.l #1006,d2

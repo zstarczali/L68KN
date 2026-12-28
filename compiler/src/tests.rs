@@ -1438,6 +1438,7 @@ fn installer() {
     for n in ["l68ide", "l68knc", "l68kn.lib", "l68kn.hlp", "l68ide.info", "examples.info", "drawer.icon", "examples/a.l68kn", "examples/lib/b.l68kn"] {
         assert!(on(&a, &format!("DH0:L68KN/{n}")) == Some(a.files[n].clone()), "{n}");
     }
+    assert!(on(&a, "DH0:L68KN/l68wb") == Some(a.files["l68ide"].clone()));
     assert!(on(&a, "DH0:L68KN.info") == Some(a.files["drawer.icon"].clone()));
     a.keys("ret");
     assert_eq!(a.run(100), Some(0));
@@ -1470,6 +1471,63 @@ fn installer() {
     a.run(300);
     a.save_png("target/install-itself.png");
     assert_eq!(a.files["l68ide"].len(), 6 * 9000);
+}
+
+/// The editor as l68wb: a screen and a window of Intuition, the blitter is given back while it waits.
+#[test]
+fn ide_on_a_system_screen() {
+    system_screen(false);
+    system_screen(true);
+}
+fn system_screen(own_planes: bool) {
+    let exe = compile(Path::new("../selfhost/ide.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    let mut a = Amiga::new(false);
+    a.name = "DH0:L68KN/l68wb".into();
+    a.own_planes = own_planes;
+    a.files.insert("l68kn.lib".into(), library().bytes.clone());
+    a.files.insert("l68kn.hlp".into(), file("docs/l68kn.hlp"));
+    let text: String = (1..=60).map(|i| format!("-- line {i}\n")).collect();
+    a.files.insert("t.l68kn".into(), text.into_bytes());
+    a.start(&exe, "t.l68kn\n");
+    a.run(120);
+    assert!(a.bus.system.is_some());
+    a.save_png("target/wb-splash.png");
+    a.keys("esc");
+    settle(&mut a);
+    a.save_png("target/wb-text.png");
+    assert!(!a.bus.owned, "the editor waits and keeps the blitter");
+    // the same picture as without the system, but for the pointer
+    let mut b = ide(false, &[("t.l68kn", &String::from_utf8(a.files["t.l68kn"].clone()).unwrap())], "t.l68kn");
+    settle(&mut b);
+    let (p, q) = (a.bus.render().2, b.bus.render().2);
+    let round = |p: &[[u8; 3]]| p[640 * 24..].iter().map(|c| c.map(|v| v >> 4)).collect::<Vec<_>>();
+    assert!(round(&p) == round(&q));
+    // the scroll bar with the mouse, typing, a program with a screen of its own and back
+    a.events.push_back((2, 0, 0, 318, 12));
+    a.events.push_back((2, 0x68, 0, 0, 0));
+    a.events.push_back((2, 0, 0, 0, 230));
+    a.events.push_back((2, 0xe8, 0, 0, 0));
+    settle(&mut a);
+    a.save_png("target/wb-scrolled.png");
+    a.text("print(1) file_save(\"done\", \"ok\", 3)\n");
+    a.keys("C-r");
+    settle(&mut a);
+    a.run(900);
+    assert!(a.bus.system.is_none(), "the program has the display");
+    assert_eq!(a.files["done"], b"\x02ok");
+    a.keys("a");
+    settle(&mut a);
+    assert!(a.bus.system.is_some());
+    a.keys("F10 up up down down down down down down");
+    settle(&mut a);
+    a.save_png("target/wb-menu.png");
+    a.keys("ret");
+    settle(&mut a);
+    assert!(a.behind);
+    a.keys("C-q");
+    assert_eq!(a.run(600), Some(0));
+    assert!(a.bus.system.is_none() && !a.bus.owned);
+    assert_eq!(a.allocated.len(), a.start_hunks);
 }
 
 /// Big arrays in several hunks do not run into each other.

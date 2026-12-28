@@ -2,6 +2,11 @@
 ;
 ; The operating system keeps running: the display is taken with LoadView(NULL)
 ; and a copper list of our own, the blitter with OwnBlitter.
+;
+; After system_screen(true) the picture is a screen of Intuition instead: the bitplanes are
+; ours (or the screen's own, on AROS), a window without a border over all of it gets the keys and the mouse, and the
+; blitter is ours only from the first drawing until the program looks for a key, waits or
+; uses files (rt_waitblit, rt_release). Copper list and sprites are made but not shown.
 
 	var rt_w,4			; screen size in pixels
 	var rt_h,4
@@ -46,6 +51,14 @@
 	var rt_mir,4			; the mirrored pictures
 	var rt_on,1			; the display is ours
 	var rt_palset,1
+	var rt_sys,1			; the next screen is one of Intuition's
+	var rt_lazy,1			; such a screen is open and the blitter is not ours now
+	var rt_sysscr,4			; it, or 0
+	var rt_syswin,4
+	var rt_intui,4
+	var rt_bitmap,40
+	var rt_new,48			; NewScreen, NewWindow
+	var rt_idlefr,4
 
 MAXBOB	equ 128
 COPSIZE	equ 16384
@@ -196,7 +209,14 @@ rt_open:
 	bne.s .on
 	bsr rt_display_on
 	bra.s .shown
-.on:	move.l rt_cop(a4),$dff080
+.on:	tst.l rt_sysscr(a4)
+	bne.s .again
+	tst.b rt_sys(a4)
+	beq.s .own
+.again:	bsr rt_display_off
+	bsr rt_display_on
+	bra.s .shown
+.own:	move.l rt_cop(a4),$dff080
 	bsr vsync
 	bsr vsync
 .shown:
@@ -207,7 +227,203 @@ rt_open:
 	move.l (sp)+,d0
 	bsr rt_free
 	moveq #1,d0
+	tst.b rt_on(a4)
+	bne.s .ok
+	bsr screen_close		; Intuition has no screen for us
+	moveq #0,d0
+.ok:	rts
+
+	export system_screen,(b)v	; true: screen() opens a screen of the system, among the others
+system_screen:
+	move.b 7(sp),rt_sys(a4)
 	rts
+
+	export screen_back,()v		; put a system screen behind the others
+screen_back:
+	move.l rt_sysscr(a4),d0
+	beq.s .no
+	bsr rt_release
+	move.l rt_sysscr(a4),a0
+	move.l rt_intui(a4),a6
+	jmp -246(a6)			; ScreenToBack
+.no:	rts
+
+; a system screen: let the others have the blitter; keeps every register
+rt_release:
+	tst.l rt_sysscr(a4)
+	beq.s .no
+	tst.b rt_lazy(a4)
+	bne.s .no
+	st rt_lazy(a4)
+	movem.l d0/d1/a0/a1/a6,-(sp)
+	move.l rt_gfx(a4),a6
+	jsr -228(a6)			; WaitBlit
+	jsr -462(a6)			; DisownBlitter
+	movem.l (sp)+,d0/d1/a0/a1/a6
+.no:	rts
+
+; the program has nothing to do: at the second time in a frame wait for the next one
+rt_idle:
+	tst.l rt_sysscr(a4)
+	beq.s .no
+	bsr.s rt_release
+	move.l rt_frames(a4),d0
+	cmp.l rt_idlefr(a4),d0
+	bne.s .new
+	move.l rt_gfx(a4),a6
+	jsr -270(a6)			; WaitTOF
+	move.l rt_frames(a4),d0
+.new:	move.l d0,rt_idlefr(a4)
+.no:	rts
+
+; open the screen and the window: rt_sysscr is 0 if it does not work
+rt_sysopen:
+	bsr rt_ownbuf
+	move.l 4.w,a6
+	lea rt_intname(pc),a1
+	moveq #0,d0
+	jsr -552(a6)			; OpenLibrary
+	move.l d0,rt_intui(a4)
+	beq .no
+	lea rt_bitmap(a4),a0
+	move.w rt_rowb+2(a4),(a0)+
+	move.w rt_h+2(a4),(a0)+
+	clr.b (a0)+
+	move.b rt_depth+3(a4),(a0)+
+	clr.w (a0)+
+	move.l rt_buf(a4),d1
+	move.w rt_depth+2(a4),d2
+	subq.w #1,d2
+.pl:	move.l d1,(a0)+
+	add.l rt_psize(a4),d1
+	dbra d2,.pl
+	bsr .clear
+	move.w rt_w+2(a4),4(a0)		; NewScreen
+	move.w rt_h+2(a4),6(a0)
+	move.w rt_depth+2(a4),8(a0)
+	move.b #1,11(a0)
+	cmp.l #640,rt_w(a4)
+	bne.s .lo
+	move.w #$8000,12(a0)		; HIRES
+.lo:	move.w #$014f,14(a0)		; CUSTOMSCREEN, CUSTOMBITMAP, SCREENQUIET
+	lea rt_bitmap(a4),a1
+	move.l a1,28(a0)
+	move.l rt_intui(a4),a6
+	jsr -198(a6)			; OpenScreen
+	tst.l d0
+	beq .lib
+	move.l d0,rt_sysscr(a4)
+	st rt_lazy(a4)
+	; are our bitplanes on it? AROS has its own ones for each screen: draw into them
+	move.l d0,a0
+	move.l 88(a0),a0		; the BitMap of its RastPort
+	move.l 8(a0),d1
+	cmp.l rt_buf(a4),d1
+	beq.s .ours
+	move.w (a0),d2
+	cmp.w rt_rowb+2(a4),d2
+	bne .scr
+	move.l rt_psize(a4),d3
+	cmp.w #1,rt_depth+2(a4)
+	beq.s .use
+	move.l 12(a0),d3		; they have to be at equal distances
+	sub.l d1,d3
+	move.w rt_depth+2(a4),d2
+	subq.w #2,d2
+	lea 8(a0),a1
+.dist:	move.l (a1)+,d4
+	add.l d3,d4
+	cmp.l (a1),d4
+	bne .scr
+	dbra d2,.dist
+.use:	move.l d3,rt_psize(a4)
+	move.l d1,rt_buf(a4)
+	move.l d1,rt_draw(a4)
+	move.l d1,rt_show(a4)
+.ours:	bsr .clear
+	move.w rt_w+2(a4),4(a0)		; NewWindow
+	move.w rt_h+2(a4),6(a0)
+	move.b #1,9(a0)
+	move.l #$408,10(a0)		; RAWKEY, MOUSEBUTTONS
+	move.l #$31940,14(a0)		; BACKDROP, BORDERLESS, ACTIVATE, RMBTRAP, NOCAREREFRESH, SIMPLE_REFRESH
+	move.l rt_sysscr(a4),30(a0)
+	move.w #15,46(a0)		; CUSTOMSCREEN
+	jsr -204(a6)			; OpenWindow
+	move.l d0,rt_syswin(a4)
+	beq.s .scr
+	moveq #0,d7
+.col:	move.w d7,d0
+	lsl.w #2,d0
+	lea rt_pal(a4),a0
+	move.l 0(a0,d0.w),d1
+	move.w d7,d0
+	bsr rt_syscol
+	addq.w #1,d7
+	moveq #1,d0
+	move.w rt_depth+2(a4),d1
+	lsl.w d1,d0
+	cmp.w d0,d7
+	bne.s .col
+	rts
+.scr:	move.l rt_sysscr(a4),a0
+	clr.l rt_sysscr(a4)
+	clr.b rt_lazy(a4)
+	jsr -66(a6)			; CloseScreen
+.lib:	move.l rt_intui(a4),a1
+	move.l 4.w,a6
+	jsr -414(a6)
+.no:	rts
+.clear:	lea rt_new(a4),a0
+	moveq #11,d0
+.c:	clr.l (a0)+
+	dbra d0,.c
+	lea rt_new(a4),a0
+	rts
+
+rt_sysclose:
+	move.l rt_intui(a4),a6
+	move.l rt_syswin(a4),a0
+	clr.l rt_syswin(a4)
+	jsr -72(a6)			; CloseWindow
+	move.l rt_sysscr(a4),a0
+	clr.l rt_sysscr(a4)
+	clr.b rt_lazy(a4)
+	jsr -66(a6)			; CloseScreen
+	move.l a6,a1
+	move.l 4.w,a6
+	jsr -414(a6)			; CloseLibrary
+; draw into our own memory (again)
+rt_ownbuf:
+	move.l rt_rowb(a4),d0
+	mulu rt_h+2(a4),d0
+	move.l d0,rt_psize(a4)
+	move.l rt_planes(a4),d0
+	addq.l #8,d0
+	move.l d0,rt_buf(a4)
+	move.l d0,rt_draw(a4)
+	move.l d0,rt_show(a4)
+	rts
+
+; colour d0 of the system screen is d1 = $00RRGGBB
+rt_syscol:
+	cmp.w #32,d0
+	bcc.s .no
+	and.l #31,d0
+	move.w d1,d3
+	lsr.w #4,d3
+	and.l #15,d3
+	move.l d1,d2
+	lsr.l #8,d2
+	lsr.l #4,d2
+	and.l #15,d2
+	swap d1
+	lsr.w #4,d1
+	and.l #15,d1
+	move.l rt_sysscr(a4),a0
+	lea 44(a0),a0			; its ViewPort
+	move.l rt_gfx(a4),a6
+	jmp -288(a6)			; SetRGB4
+.no:	rts
 
 	export screen_close,()v		; give the memory of the screen back
 screen_close:
@@ -754,6 +970,8 @@ color:	move.l 8(sp),d0
 	add.w d2,d2
 	add.w d2,d2
 	move.l d1,0(a0,d2.w)
+	tst.l rt_sysscr(a4)
+	bne rt_syscol
 	tst.l rt_cop(a4)
 	bne rt_colcop
 .no:	rts
@@ -847,7 +1065,17 @@ copper_color:
 rt_display_on:
 	tst.b rt_on(a4)
 	bne.s .no
+	tst.b rt_sys(a4)
+	beq.s .own
+	tst.b rt_mode(a4)
+	bne.s .own			; no scrolling there
+	bsr rt_sysopen
+	tst.l rt_sysscr(a4)
+	beq.s .no
 	bsr rt_input_on
+	st rt_on(a4)
+	rts
+.own:	bsr rt_input_on
 	move.l rt_gfx(a4),a6
 	move.l 34(a6),rt_oldview(a4)	; gb_ActiView
 	sub.l a1,a1
@@ -865,9 +1093,12 @@ rt_display_on:
 
 rt_display_off:
 	tst.b rt_on(a4)
-	beq.s .no
+	beq .no
 	clr.b rt_on(a4)
+	bsr rt_release
 	bsr rt_input_off
+	tst.l rt_sysscr(a4)
+	bne rt_sysclose
 	move.l rt_gfx(a4),a6
 	jsr -228(a6)
 	jsr -462(a6)			; DisownBlitter
@@ -903,6 +1134,8 @@ rt_closescreen:
 	export double_buffer,()b	; draw into a hidden buffer from now on
 double_buffer:
 	bsr rt_need_screen
+	tst.l rt_sysscr(a4)
+	bne .bad
 	tst.l rt_planes2(a4)
 	bne.s .ok
 	moveq #16,d0
@@ -970,6 +1203,8 @@ copy_screen:
 ; ---- drawing ----
 
 rt_waitblit:
+	tst.b rt_lazy(a4)
+	bne.s .own
 	btst #6,$dff002
 	btst #6,$dff002
 	beq.s .no
@@ -978,6 +1213,13 @@ rt_waitblit:
 	bne.s .l
 	move.w #$0400,$dff096
 .no:	rts
+.own:	clr.b rt_lazy(a4)
+	movem.l d0/d1/a0/a1/a6,-(sp)
+	move.l rt_gfx(a4),a6
+	jsr -456(a6)			; OwnBlitter
+	jsr -228(a6)			; WaitBlit
+	movem.l (sp)+,d0/d1/a0/a1/a6
+	rts
 
 	export cls,(l)v			; fill the screen, the text starts at the top
 cls:	bsr rt_need_screen

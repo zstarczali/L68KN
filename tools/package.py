@@ -15,6 +15,8 @@ files = {"l68kn.adf": "dist/l68kn.adf", "amiga/l68ide": "dist/l68ide", "amiga/l6
          "amiga/install": "dist/install"}
 for f in ["l68ide.info", "install.info", "examples.info"]:
     files["amiga/" + f] = "assets/" + f
+files["amiga/l68wb"] = "dist/l68ide"
+files["amiga/l68wb.info"] = files["amiga/l68wb.icon"] = "assets/l68wb.icon"
 files["amiga/drawer.icon"] = files["amiga.info"] = "assets/drawer.icon"
 files["examples.info"] = "assets/examples.info"
 for f in ["CHANGELOG.md", "LICENSE", "docs/language.md", "docs/library.md"]:

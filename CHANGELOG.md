@@ -4,13 +4,14 @@
 
 - Installer for hard disks: `install` on the floppy, or Help -> Install in the editor
 - Workbench icons for the floppy, the editor, the installer, the examples and the drawer L68KN is installed in
+- `l68wb`: the editor on a screen of the system, beside the Workbench and other programs
 - Editor: a splash screen, also in Help -> About
 - Editor: the file window goes to the directories above the current one and to other drives; names are sorted, any
   number of them up to 400, a letter jumps to a name, and it remembers the directory
 - Editor: scroll bars for the text, the help, the file window and the list of functions; the names of the texts end at
   the right edge
 - Editor: compiling shows its steps and their times in a window in the middle of the screen, errors too
-- `dir_drives`, `dir_path`, with the example `drives.l68kn`
+- `dir_drives`, `dir_path`, with the example `drives.l68kn`; `system_screen`, `screen_back`, `program_name`, with `screens.l68kn`
 
 ## 1.2.0
 

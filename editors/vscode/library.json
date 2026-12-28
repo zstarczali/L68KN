@@ -8,6 +8,10 @@
    "args() -> string",
    "The command line behind the program's name."
   ],
+  "program_name": [
+   "program_name() -> string",
+   "The name the program was started with, or the name of the icon."
+  ],
   "aga": [
    "aga() -> bool",
    "Is this an Amiga with the AGA chips (A1200, A4000)?"
@@ -175,6 +179,14 @@
   "screen_close": [
    "screen_close()",
    "Close the screen and give its memory back, for example before run_program. The next screen or print opens one again."
+  ],
+  "system_screen": [
+   "system_screen(on)",
+   "true: screen() opens a screen of the system that stands among the others (Amiga M). Not for flip, sprites and copper colours."
+  ],
+  "screen_back": [
+   "screen_back()",
+   "Put a system screen behind the others."
   ],
   "screen_width": [
    "screen_width() -> long",

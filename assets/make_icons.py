@@ -1,4 +1,4 @@
-"""Makes the Workbench icons in this directory: l68ide.info (the editor), install.info, examples.info
+"""Makes the Workbench icons in this directory: l68ide.info and l68wb.info (the editor), install.info, examples.info
 (a drawer), disk.info (the floppy) and drawer.icon, which becomes the .info of the drawer L68KN is
 installed in (it is not called .info: the Workbench would show a drawer that is not there). Plain Python.
 
@@ -6,7 +6,7 @@ Four colours, as every Workbench knows them. 1.3 has 0 blue, 1 white, 2 black, 3
 2.0 and newer 0 grey, 1 black, 2 white, 3 blue: 1 and 2 are always far apart, 3 is the tile."""
 import os, struct
 HERE = os.path.dirname(os.path.abspath(__file__))
-DISK, DRAWER, TOOL = 1, 2, 3
+DISK, DRAWER, TOOL, PROJECT = 1, 2, 3, 4
 FONT = {"L": "10000 10000 10000 10000 10000 10000 11111", "6": "01110 10000 10000 11110 10001 10001 01110",
         "8": "01110 10001 10001 01110 10001 10001 01110", "K": "10001 10010 10100 11000 10100 10010 10001",
         "N": "10001 11001 11001 10101 10011 10011 10001"}
@@ -80,6 +80,23 @@ for x, y, c in [(12, 5, 1), (10, 4, 2)]:
     p.text("68", x, y, 4, 2, c)
 p.stripes(9, 21, 11, 6)
 icon("l68ide.info", TOOL, p)
+
+# the editor on a Workbench screen: the same in a window. l68wb.icon is for the hard disk, where l68wb is a
+# program; on the floppy there is only room for a project that starts l68ide
+p = Picture(64, 31)
+p.box(0, 0, 64, 31, 3)
+p.frame(0, 0, 64, 31, 2, 1)
+p.box(2, 1, 60, 5, 2)
+p.box(5, 2, 4, 3, 1)
+p.box(13, 2, 34, 1, 1)
+p.box(13, 4, 34, 1, 1)
+p.box(51, 2, 4, 3, 1)
+p.box(2, 6, 60, 1, 1)
+for x, y, c in [(12, 10, 1), (10, 9, 2)]:
+    p.text("68", x, y, 4, 2, c)
+p.stripes(9, 25, 11, 4)
+icon("l68wb.icon", TOOL, p)
+icon("l68wb.info", PROJECT, p, tool=":l68ide")
 
 # the installer: an arrow into a hard disk
 p = tile()

@@ -15,6 +15,11 @@ const TASK: u32 = 0x12000;
 const MAGIC: u32 = 0x14000;
 /// The device list of AmigaDOS.
 const DEVICES: u32 = 0x16000;
+const INTUI: u32 = 0x1A000;
+const SCREEN: u32 = 0x1B000;
+const WINDOW: u32 = 0x1B400;
+const CLI: u32 = 0x1B800;
+const MESSAGES: u32 = 0x1C000;
 
 pub struct Bus {
     pub ram: Vec<u8>,
@@ -24,6 +29,11 @@ pub struct Bus {
     pub fire: bool,
     pub audio: Vec<(u32, u16)>,
     pub wild: Option<u32>,
+    /// Who has the blitter.
+    pub owned: bool,
+    /// A screen of Intuition: width, height, its BitMap; and its colours.
+    pub system: Option<(usize, usize, u32)>,
+    pub colours: Vec<[u8; 3]>,
 }
 
 impl Bus {
@@ -51,6 +61,7 @@ impl Bus {
     fn custom(&mut self, r: u32, v: u16) {
         self.regs[r as usize / 2 & 0xff] = v;
         if r == 0x58 {
+            assert!(self.owned, "a blit without OwnBlitter");
             if self.reg(0x42) & 1 != 0 { self.blit_line() } else { self.blit() }
         }
         if (0xa0..0xe0).contains(&r) {
@@ -152,6 +163,12 @@ impl Bus {
 
     /// Run the copper list and draw the bitplanes: width, height, RGB pixels.
     pub fn render(&self) -> (usize, usize, Vec<[u8; 3]>) {
+        if let Some((w, h, bm)) = self.system {
+            let (row, depth) = (self.w16(bm) as usize, self.ram[bm as usize + 5] as usize);
+            let bit = |d: usize, x: usize, y: usize| self.ram[self.long(bm + 8 + d as u32 * 4) as usize + y * row + x / 8] as usize >> (7 - x % 8) & 1;
+            let at = |i: usize| self.colours[(0..depth).fold(0, |c, d| c | bit(d, i % w, i / w) << d)];
+            return (w, h, (0..w * h).map(at).collect());
+        }
         let mut r = vec![0u16; 256];
         let mut pal = vec![[0u8; 3]; 256];
         let mut pc = self.rl(0x80);
@@ -340,6 +357,14 @@ pub struct Amiga {
     pub cwd: String,
     /// Drives and the disks in them.
     pub drives: Vec<(String, String)>,
+    /// Messages of the window: waiting, and not yet replied.
+    messages: VecDeque<u32>,
+    unreplied: u32,
+    pub behind: bool,
+    /// Intuition does not take our bitplanes for its screen, as AROS.
+    pub own_planes: bool,
+    /// Name of the command.
+    pub name: String,
     pub dirs: Vec<String>,
     /// The disks take only so many bytes in one file.
     pub disk_full: usize,
@@ -411,9 +436,10 @@ fn key_char(code: u16, q: u16) -> u8 {
 
 impl Amiga {
     pub fn new(aga: bool) -> Amiga {
-        let mut bus = Bus { ram: vec![0; MEM], regs: vec![0; 256], aga, joy1: 0, fire: false, audio: vec![], wild: None };
+        let mut bus = Bus { ram: vec![0; MEM], regs: vec![0; 256], aga, joy1: 0, fire: false, audio: vec![], wild: None, owned: false, system: None, colours: vec![[0; 3]; 32] };
         bus.put(4, EXEC);
-        bus.put(TASK + 172, 1); // started from the CLI
+        bus.put(TASK + 172, CLI / 4); // started from the CLI
+        bus.put(CLI + 16, (CLI + 64) / 4);
         let mut cpu = CpuCore::new();
         cpu.set_cpu_type(if aga { CpuType::M68020 } else { CpuType::M68000 });
         Amiga {
@@ -428,6 +454,11 @@ impl Amiga {
             locks: HashMap::new(),
             cwd: "disk:".into(),
             drives: vec![("DF0".into(), "disk".into()), ("RAM".into(), "Ram Disk".into())],
+            messages: VecDeque::new(),
+            unreplied: 0,
+            behind: false,
+            own_planes: false,
+            name: "".into(),
             dirs: vec![],
             disk_full: usize::MAX,
             next_handle: 10,
@@ -618,7 +649,7 @@ impl Amiga {
                 r = match n.as_str() {
                     "dos.library" => DOS,
                     "graphics.library" => GFX,
-                    "intuition.library" => 0,
+                    "intuition.library" => INTUI,
                     _ => panic!("unknown library {n}"),
                 }
             }
@@ -644,7 +675,64 @@ impl Amiga {
                 }
             }
             (EXEC, 132 | 138 | 336 | 414 | 450) => {}
-            (GFX, 222 | 228 | 270 | 456 | 462) => r = d(0),
+            (GFX, 456) => {
+                assert!(!self.bus.owned, "OwnBlitter twice");
+                self.bus.owned = true;
+                r = d(0);
+            }
+            (GFX, 462) => {
+                assert!(self.bus.owned, "DisownBlitter without OwnBlitter");
+                self.bus.owned = false;
+                r = d(0);
+            }
+            (GFX, 222 | 228 | 270) => r = d(0),
+            (GFX, 288) => {
+                assert_eq!(a(0), SCREEN + 44);
+                self.bus.colours[d(0) as usize] = [d(1), d(2), d(3)].map(|v| {
+                    assert!(v < 16);
+                    v as u8 * 17
+                });
+            }
+            (INTUI, 198) => {
+                let n = a(0);
+                assert_eq!(self.bus.w16(n + 14), 0x14f);
+                let mut bm = self.bus.long(n + 28);
+                if self.own_planes {
+                    let (from, step) = (bm, self.bus.w16(bm) as u32 * self.bus.w16(bm + 2) as u32 + 104);
+                    bm = SCREEN + 0x200;
+                    self.bus.put(bm, self.bus.long(from));
+                    self.bus.put(bm + 4, self.bus.long(from + 4));
+                    for i in 0..self.bus.ram[from as usize + 5] as u32 {
+                        self.bus.put(bm + 8 + i * 4, MEM as u32 - 0x100000 + i * step);
+                    }
+                }
+                self.bus.put(SCREEN + 88, bm);
+                self.bus.system = Some((self.bus.w16(n + 4) as usize, self.bus.w16(n + 6) as usize, bm));
+                r = SCREEN;
+            }
+            (INTUI, 204) => {
+                assert_eq!((self.bus.long(a(0) + 10), self.bus.long(a(0) + 30)), (0x408, SCREEN));
+                self.bus.put(WINDOW + 86, WINDOW + 200);
+                self.bus.put(WINDOW + 12, 0);
+                r = WINDOW;
+            }
+            (INTUI, 72) => {
+                assert_eq!((a(0), self.unreplied), (WINDOW, 0));
+                self.bus.put(WINDOW + 86, 0);
+                self.messages.clear();
+            }
+            (INTUI, 66) => {
+                assert_eq!((a(0), self.bus.long(WINDOW + 86)), (SCREEN, 0));
+                self.bus.system = None;
+            }
+            (INTUI, 246) => self.behind = true,
+            (INTUI, 390) => {}
+            (EXEC, 372) => {
+                assert_eq!(a(0), WINDOW + 200);
+                r = self.messages.pop_front().unwrap_or(0);
+                self.unreplied += (r != 0) as u32;
+            }
+            (EXEC, 378) => self.unreplied -= 1,
             (DEV, 48) => {
                 let (c, q) = (self.bus.w16(a(0) + 6), self.bus.w16(a(0) + 8));
                 let ch = key_char(c, q);
@@ -820,7 +908,7 @@ impl Amiga {
 
     fn step(&mut self) {
         let pc = self.cpu.pc;
-        for b in [EXEC, DOS, GFX, DEV] {
+        for b in [EXEC, DOS, GFX, DEV, INTUI] {
             if (b - 0x800..b).contains(&pc) {
                 self.library_call(b, b - pc);
                 let sp = self.cpu.sp();
@@ -856,6 +944,24 @@ impl Amiga {
                 self.interrupt(self.bus.long(h + 18), e, self.bus.long(h + 14));
             }
         }
+        if self.bus.system.is_some() && self.bus.long(WINDOW + 86) != 0 {
+            if let Some((class, code, q, x, y)) = self.events.pop_front() {
+                let (w, h, _) = self.bus.system.unwrap();
+                let mx = (self.bus.w16(WINDOW + 14) as i32 + x as i32 * (w / 320) as i32).clamp(0, w as i32 - 1);
+                let my = (self.bus.w16(WINDOW + 12) as i32 + y as i32).clamp(0, h as i32 - 1);
+                self.bus.set16(WINDOW + 14, mx as u16);
+                self.bus.set16(WINDOW + 12, my as u16);
+                if class == 1 || code != 0 {
+                    let m = MESSAGES + self.frames % 128 * 64;
+                    self.bus.put(m + 20, if class == 1 { 0x400 } else { 8 });
+                    self.bus.set16(m + 24, code);
+                    self.bus.set16(m + 26, q);
+                    self.bus.set16(m + 32, mx as u16);
+                    self.bus.set16(m + 34, my as u16);
+                    self.messages.push_back(m);
+                }
+            }
+        }
         if self.vbl != 0 {
             let v = self.vbl;
             self.interrupt(self.bus.long(v + 18), 0, self.bus.long(v + 14));
@@ -864,6 +970,9 @@ impl Amiga {
 
     pub fn start(&mut self, exe: &[u8], args: &str) {
         self.devices();
+        let name = self.name.clone();
+        self.bus.ram[CLI as usize + 64] = name.len() as u8;
+        self.bus.ram[CLI as usize + 65..][..name.len()].copy_from_slice(name.as_bytes());
         let pc = self.load(exe).expect("not an executable");
         self.start_hunks = self.allocated.len();
         self.cpu.reset(&mut self.bus);

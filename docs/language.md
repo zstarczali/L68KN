@@ -17,6 +17,9 @@ To have L68KN on a hard disk, choose Install in the Help menu, or start `install
 Workbench. It asks for a drive and a directory and copies the editor, the compiler, this manual and the examples there,
 with their icons. An older version is replaced; examples that are there already stay as they are.
 
+The icon `l68wb` starts the same editor on a screen of the system: the Workbench and other programs go on beside it,
+Amiga M goes from screen to screen.
+
 In the Shell, `l68knc prog.l68kn` writes the program `prog`.
 
 The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.

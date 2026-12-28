@@ -1,0 +1,30 @@
+-- screens.l68kn -- a screen of the system: the Workbench and other programs go on behind it
+-- left Amiga M shows the next screen, B puts this one to the back, Esc ends
+system_screen(true)             -- before screen()
+if not screen(640, 256, 3) then exit(20) end
+color(0, 0x204060)
+color(1, 0xf0f0f0)
+color(2, 0xffb040)
+color(3, 0x50c0a0)
+paper(0)
+ink(2)
+at(2, 4)
+string me = program_name()
+if me == "" then me = "a program" end      -- started by the editor
+write("This is ", me, " on a screen of the system.")
+ink(1)
+at(4, 4)
+write("Amiga M: the next screen    B: to the back    Esc: end")
+at(5, 4)
+write("Draw with the left mouse button.")
+rect(30, 60, 580, 180, 3)
+long k = 0
+while k ~= 27 do
+    -- inkey lets the other programs work while there is nothing to do here
+    k = inkey()
+    if k == 'b' then screen_back() end
+    if mouse_button(0) and mouse_x() > 34 and mouse_x() < 604 and mouse_y() > 63 and mouse_y() < 237 then
+        fill_rect(mouse_x() - 2, mouse_y() - 1, 4, 2, 2)
+    end
+end
+exit(0)

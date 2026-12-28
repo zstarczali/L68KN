@@ -23,8 +23,8 @@ long ncopied
 long nkept
 string problem                  -- "": all is well
 
-const PROGRAMS = 8
-string programs[PROGRAMS] = {"l68ide", "l68knc", "l68kn.lib", "l68kn.hlp", "l68ide.info", "examples.info", "install", "drawer.icon"}
+const PROGRAMS = 9
+string programs[PROGRAMS] = {"l68ide", "l68knc", "l68kn.lib", "l68kn.hlp", "l68ide.info", "examples.info", "install", "drawer.icon", "l68wb.icon"}
 
 function clear(long a, long b)
     fill_rect(0, a * 8, 640, (b - a + 1) * 8, C_BACK)
@@ -100,7 +100,7 @@ function choosedrive() -> long
     end
     frame("Cursor keys and Return, or the mouse    Esc: leave")
     line1(5, "Where do you want to have L68KN?", C_MARK)
-    line1(6, "It needs a little more than 700 KB.", C_TEXT)
+    line1(6, "It needs about 900 KB.", C_TEXT)
     mouse_clicks()
     while true do
         for i = 0, ndrive - 1 do driverow(i, i == sel) end
@@ -253,6 +253,11 @@ function copyall(string to) -> bool
             return false
         end
     end
+    -- the editor on a Workbench screen is the same program with another name
+    if not copyfile("l68ide", place .. "l68wb") then return false end
+    if file_exists("l68wb.icon") then
+        if not copyfile("l68wb.icon", place .. "l68wb.info") then return false end
+    end
     -- in the archive for the PC the examples are beside this directory
     if file_exists("examples") then
         if not copytree("examples", place .. "examples") then return false end
@@ -303,9 +308,10 @@ while not done do
         if done then
             line1(5, "L68KN is installed in " .. target, C_MARK)
             line1(7, ncopied .. " files copied, " .. nkept .. " were there already and stay as they are.", C_TEXT)
-            line1(9, "Open this drawer on the Workbench and start l68ide with a double click.", C_TEXT)
-            line1(10, "In the Shell:  cd " .. target, C_TEXT)
-            line1(11, "               l68ide", C_TEXT)
+            line1(9, "Open this drawer on the Workbench. l68ide has the whole display for itself;", C_TEXT)
+            line1(10, "l68wb is the same editor on a screen beside the Workbench (Amiga M).", C_TEXT)
+            line1(12, "In the Shell:  cd " .. target, C_TEXT)
+            line1(13, "               l68ide", C_TEXT)
             footer("Press a key or click")
         else
             line1(5, "L68KN is not installed", C_MARK)

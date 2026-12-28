@@ -16,6 +16,10 @@
  their icons. An older version is replaced; examples that are there already
  stay as they are.
 
+ The icon l68wb starts the same editor on a screen of the system: the
+ Workbench and other programs go on beside it, Amiga M goes from screen to
+ screen.
+
  In the Shell, l68knc prog.l68kn writes the program prog.
 
  The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on
@@ -746,6 +750,8 @@ exit(code)
     End the program now. 0 means all is well.
 args() -> string
     The command line behind the program's name.
+program_name() -> string
+    The name the program was started with, or the name of the icon.
 aga() -> bool
     Is this an Amiga with the AGA chips (A1200, A4000)?
 console()
@@ -846,6 +852,11 @@ scroll_to(x, y)
 screen_close()
     Close the screen and give its memory back, for example before run_program.
     The next screen or print opens one again.
+system_screen(on)
+    true: screen() opens a screen of the system that stands among the others
+    (Amiga M). Not for flip, sprites and copper colours.
+screen_back()
+    Put a system screen behind the others.
 screen_width() -> long
     The width in pixels.
 screen_height() -> long

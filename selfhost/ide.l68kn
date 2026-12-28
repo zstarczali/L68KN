@@ -1,5 +1,8 @@
 -- ide.l68kn -- the L68KN editor and compiler for the Amiga, OCS and AGA.
 --   l68ide [program.l68kn [run]]
+-- Started with the name l68wb it runs on a screen of the Workbench's kind: other programs
+-- go on beside it and Amiga M goes from screen to screen. It is the same program, the
+-- installer copies it twice.
 include "limits.l68kn"
 include "compiler.l68kn"
 include "asm68k.l68kn"
@@ -1486,6 +1489,7 @@ end
 
 function progress(string s)
     logline(sub(s, 0, 54), C_TEXT, -1)
+    if workbench then vsync() end       -- the others may draw while we compile
 end
 
 -- the end of a compilation that went wrong
@@ -1548,7 +1552,10 @@ function buildprogram(bool stay) -> bool
     return true
 end
 
+bool workbench                  -- on a screen of the system
+
 function openscreen()
+    system_screen(workbench)
     if not screen(640, 256, 3) then exit(20) end
 end
 
@@ -2109,6 +2116,8 @@ function command(long k) -> bool
         message = "L68KN " .. idever .. ", a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
     elseif k == 0x403 then
         install()
+    elseif k == 0x404 then
+        screen_back()
     elseif k == K_UP or k == K_DOWN then
         vertical = true
         if key_ctrl() then total = ROWS - 1 else total = 1 end
@@ -2151,6 +2160,16 @@ function command(long k) -> bool
     return true
 end
 
+string myname = lower(program_name())
+workbench = sub(myname, len(dirof(myname)), 20) == "l68wb"
+if workbench then
+    -- one more line in the File menu, before Quit
+    menukey[0][7] = menukey[0][6]
+    menutext[0][7] = menutext[0][6]
+    menukey[0][6] = 0x404
+    menutext[0][6] = "To the back  Amiga M"
+    menulen[0] = 8
+end
 openscreen()
 color(C_BACK, 0x101828)
 color(C_TEXT, 0xe0e0e0)

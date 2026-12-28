@@ -254,13 +254,15 @@ frames:	move.l rt_frames(a4),d0
 	rts
 
 	export vsync,()v
-vsync:	move.l rt_frames(a4),d0
+vsync:	bsr rt_release
+	move.l rt_frames(a4),d0
 .l:	cmp.l rt_frames(a4),d0
 	beq.s .l
 	rts
 
 	export pause,(l)v
-pause:	move.l 4(sp),d0
+pause:	bsr rt_release
+	move.l 4(sp),d0
 	add.l rt_frames(a4),d0
 .l:	cmp.l rt_frames(a4),d0
 	bgt.s .l
@@ -1025,6 +1027,46 @@ args:	move.l 4(sp),a1
 	bra.s .end
 .z:	move.b d2,(a2)
 	rts
+
+	export program_name,()s		; how the program was started: its name, or that of the icon
+program_name:
+	move.l 4(sp),a1
+	clr.b (a1)
+	tst.b rt_child(a4)
+	bne.s .no
+	move.l rt_wbmsg(a4),d0
+	beq.s .cli
+	move.l d0,a0
+	move.l 28(a0),d0		; sm_NumArgs
+	beq.s .no
+	lsl.l #3,d0
+	move.l 36(a0),a0
+	move.l -4(a0,d0.l),a0		; the last one: a project comes after its tool
+	move.l a0,a2
+	moveq #-1,d0
+.l:	addq.l #1,d0
+	tst.b (a2)+
+	bne.s .l
+	bra.s .copy
+.cli:	move.l rt_task(a4),a0
+	move.l 172(a0),d0
+	lsl.l #2,d0
+	beq.s .no
+	move.l d0,a0
+	move.l 16(a0),d0		; cli_CommandName
+	lsl.l #2,d0
+	beq.s .no
+	move.l d0,a0
+	moveq #0,d0
+	move.b (a0)+,d0
+.copy:	cmp.l #127,d0
+	bls.s .fit
+	moveq #127,d0
+.fit:	move.b d0,(a1)+
+	bra.s .in
+.c:	move.b (a0)+,(a1)+
+.in:	dbra d0,.c
+.no:	rts
 
 ; ---- text output ----
 

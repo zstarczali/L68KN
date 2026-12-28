@@ -29,7 +29,7 @@
 <p align="center">
   <a href="docs/language.md"><img alt="manual: English" src="https://img.shields.io/badge/manual-English-0a7bbb"></a>
   <a href="docs/library.md"><img alt="library: all functions" src="https://img.shields.io/badge/library-all%20functions-0a7bbb"></a>
-  <a href="examples/"><img alt="examples: 40 programs" src="https://img.shields.io/badge/examples-40%20programs-2ea44f"></a>
+  <a href="examples/"><img alt="examples: 41 programs" src="https://img.shields.io/badge/examples-41%20programs-2ea44f"></a>
 </p>
 
 A statically typed, Lua-like language that compiles to native 68000 machine code for the Commodore Amiga.
@@ -73,6 +73,10 @@ Start from the floppy `l68kn.adf`, in a [release](https://github.com/zstarczali/
 
 For a hard disk, start `install` on the floppy from the Workbench, or choose Help -> Install in the editor. It asks for a
 drive and a directory and copies everything there, with icons for the editor and its drawer.
+
+The editor has two icons. `l68ide` takes the whole display. `l68wb` is the same editor on a screen of the system:
+the Workbench and other programs go on, Amiga M goes from screen to screen, and with Kickstart 2.0 or newer the screen
+can be pulled down with left Amiga and the mouse.
 
 | Key | |
 |---|---|
@@ -151,6 +155,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `files.l68kn` | a high score table that is kept on the disk |
 | `logfile.l68kn` | files read and written piece by piece |
 | `drives.l68kn` | the drives of the Amiga and what is on them: `dir_drives`, `dir_path` |
+| `screens.l68kn` | a screen among those of the system: `system_screen`, `screen_back`, `program_name` |
 | `asm.l68kn` | 68000 assembler blocks inside a program: a plasma-like colour wash |
 
 `NAME=shooter FRAMES=600 cargo test pictures -- --ignored` in `compiler/` renders an example's display to
