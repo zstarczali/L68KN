@@ -640,13 +640,14 @@ An A500 executes about 700,000 instructions a second, 14,000 in a frame. An A120
 fast.
 
 * The blitter draws large areas quickly, but the start of each drawing costs time. One `fill_rect` of 100 x 100 is
-  faster than 100 calls of `plot`.
+  faster than 100 calls of `plot`. For many single points there is `plot_list`.
 * Use few planes and draw only what changes. A `cls` of 5 planes takes a little more than a
   frame on an A500.
 * Take things out of loops: `table[i].pos.x` is worked out again each time it is written; a local `long` is not.
 * A multiplication or division by a constant is faster than one by a variable, fastest by a power of two. Everything
   `fixed` except `+` and `-` is slow. Make tables of `sin` and `cos` results if you need many.
-* Hardware sprites, the copper and music cost next to nothing.
+* Hardware sprites, the copper and music cost next to nothing. Let the player of a game be a sprite, as in
+  `shooter.l68kn`.
 * A program that needs more than a frame for a picture runs slower on the A500. Count with `frames()` instead of loop
   rounds if speeds have to be equal everywhere.
 

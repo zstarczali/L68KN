@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `plot_list` draws many points in one call, for example the stars of a game
+- `sprite_set` is faster for sprites of 16 pixels
+- `shooter.l68kn` runs with 50 pictures a second on an A500, until now it was about 19: the ship and its missiles are
+  hardware sprites
+
 ## 1.1.1
 
 - Faster, measured on an A500 with 5 planes: `cls` 1.7 times, texts 2 times (transparent 1.4), filled circles and

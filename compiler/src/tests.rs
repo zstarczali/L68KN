@@ -744,6 +744,17 @@ fn fast_drawing_is_exact() {
     }
     assert!(run(fast) == run(slow), "rows");
 
+    // points, some of them outside
+    let (mut set, mut slow) = (String::new(), "cls(9)\n".to_string());
+    for i in 0..90 {
+        let (x, y) = (rnd(400) as i32 - 40, rnd(330) as i32 - 40);
+        set += &format!("x[{i}] = {x}\ny[{i}] = {y}\n");
+        slow += &format!("plot({x}, {y}, {})\n", [0, 21, 31][i / 30]);
+    }
+    let fast = format!("word x[90]\nword y[90]\n{set}cls(9)\nplot_list(addr(x), addr(y), 30, 0)\nplot_list(addr(x[30]), addr(y[30]), 30, 21)
+plot_list(addr(x[60]), addr(y[60]), 30, 31)\nplot_list(addr(x), addr(y), 0, 5)");
+    assert!(run(fast) == run(slow), "points");
+
     let text = "Hello, World! 0123456789 {|}~ and the rest of a long line that wraps";
     for (ink, paper) in [(31, 0), (0, 31), (5, 26), (21, 21), (12, -1), (0, -1)] {
         let head = format!("cls(9)\nink({ink})\npaper({paper})\n");
