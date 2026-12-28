@@ -1,4 +1,4 @@
-"""Makes the Workbench icons in this directory: l68ide.info and l68wb.info (the editor), install.info, examples.info
+"""Makes the Workbench icons in this directory: l68ide.info and l68wb.info (the editor), Install.info, examples.info
 (a drawer), disk.info (the floppy) and drawer.icon, which becomes the .info of the drawer L68KN is
 installed in (it is not called .info: the Workbench would show a drawer that is not there). Plain Python.
 
@@ -50,11 +50,11 @@ class Picture:
         return struct.pack(">5hI2BI", 0, 0, self.w, self.h, 2, 1, 3, 0, 0) + planes
 
 
-def icon(name, kind, pic, tool=None, window=None, stack=4096):
+def icon(name, kind, pic, tool=None, window=None, stack=4096, types=()):
     """A DiskObject: the gadget, the window of a drawer or disk, the picture, the default tool."""
     d = struct.pack(">2H", 0xE310, 1)
     d += struct.pack(">I4h3H5IHI", 0, 0, 0, pic.w, pic.h + 1, 5, 3, 1, 1, 0, 0, 0, 0, 0, 0)
-    d += struct.pack(">2B2I2i3I", kind, 0, 1 if tool else 0, 0, -0x80000000, -0x80000000, 1 if window else 0, 0, stack)
+    d += struct.pack(">2B2I2i3I", kind, 0, 1 if tool else 0, 1 if types else 0, -0x80000000, -0x80000000, 1 if window else 0, 0, stack)
     assert len(d) == 78
     if window:
         # NewWindow: place, pens, IDCMP, flags, five pointers, sizes, the Workbench screen; then the scroll place
@@ -64,6 +64,8 @@ def icon(name, kind, pic, tool=None, window=None, stack=4096):
     d += pic.image()
     if tool:
         d += struct.pack(">I", len(tool) + 1) + tool.encode() + b"\0"
+    if types:
+        d += struct.pack(">I", len(types) * 4 + 4) + b"".join(struct.pack(">I", len(t) + 1) + t.encode() + b"\0" for t in types)
     open(os.path.join(HERE, name), "wb").write(d)
 
 
@@ -98,7 +100,7 @@ p.stripes(9, 25, 11, 4)
 icon("l68wb.icon", TOOL, p)
 icon("l68wb.info", PROJECT, p, tool=":l68ide")
 
-# the installer: an arrow into a hard disk
+# the script for the Installer of the system: an arrow into a hard disk
 p = tile()
 p.box(27, 3, 10, 8, 2)
 for i in range(6):
@@ -106,7 +108,7 @@ for i in range(6):
 p.box(10, 19, 44, 8, 1)
 p.box(12, 20, 40, 6, 2)
 p.box(44, 22, 6, 2, 1)
-icon("install.info", TOOL, p)
+icon("Install.info", PROJECT, p, tool="Installer", stack=10000, types=("APPNAME=L68KN", "MINUSER=NOVICE", "DEFUSER=AVERAGE"))
 
 # the drawers
 def drawer(h=26):

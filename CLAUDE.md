@@ -7,9 +7,9 @@ Lua-like language for the Amiga (OCS + AGA). Sister of ../LZ80N.
   the Amiga, `compiler/src/compiler.rs` those for the PC.
 - `selfhost/ide.l68kn`, `l68knc.l68kn`: editor and Shell compiler. Table sizes: `limits.l68kn` (editor, must fit
   an Amiga with 1 MB) and `limits-big.l68kn`.
-- The editor started with the name `l68wb` uses `system_screen` (an Intuition screen, see the head of `runtime/gfx.s`); `l68ide` has
-  the display for itself. One program, because two do not fit on the floppy.
-- `selfhost/install.l68kn`: the installer for hard disks. `assets/make_icons.py` draws the Workbench icons (`assets/*.info`).
+- The editor started with the name `l68wb` uses `system_screen` (`runtime/system.s`: an Intuition screen, drawn with graphics.library);
+  `l68ide` has the display for itself. One program, because two do not fit on the floppy.
+- `assets/Install`: the script for the Installer of AmigaOS. `assets/make_icons.py` draws the Workbench icons (`assets/*.info`).
 - `runtime/*.s`: the library, assembled by `compiler/src/asm.rs` (asm blocks use asm68k.l68kn; a test compares the two). `export name,(signature)result`.
   a4 = small data, a5 = frame, the rest is scratch; arguments are longs, the last at 4(sp).
   `L68KN_RUNTIME=runtime` reads it from disk without a rebuild.

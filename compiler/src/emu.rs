@@ -31,9 +31,60 @@ pub struct Bus {
     pub wild: Option<u32>,
     /// Who has the blitter.
     pub owned: bool,
-    /// A screen of Intuition: width, height, its BitMap; and its colours.
-    pub system: Option<(usize, usize, u32)>,
+    /// A screen of Intuition with a window below its title bar.
+    pub system: Option<System>,
+}
+
+/// What the graphics library draws on a screen of Intuition: a colour for each pixel, the letters by place too.
+pub struct System {
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<u8>,
     pub colours: Vec<[u8; 3]>,
+    pub text: Vec<Vec<u8>>,
+    pen: (u8, u8, u32),
+    at: (i32, i32),
+}
+
+const BAR: usize = 11;
+
+impl System {
+    fn new(w: usize, h: usize) -> System {
+        System { w, h, px: vec![0; w * h], colours: vec![[0; 3]; 256], text: vec![vec![b' '; w / 8]; h / 8], pen: (1, 0, 1), at: (0, 0) }
+    }
+    /// A place in the window.
+    fn set(&mut self, x: i32, y: i32, c: u8) {
+        if (0..self.w as i32).contains(&x) && (0..(self.h - BAR) as i32).contains(&y) {
+            self.px[(y as usize + BAR) * self.w + x as usize] = c;
+        }
+    }
+    fn letters(&mut self, s: &[u8]) {
+        static FONT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        let font = FONT.get_or_init(|| {
+            let t = include_str!("../../runtime/tables.s");
+            let t = &t[t.find("rt_font:").unwrap()..];
+            t.split('$').skip(1).take(96 * 8).map(|b| u8::from_str_radix(&b[..2], 16).unwrap()).collect()
+        });
+        for c in s {
+            let (x, y) = (self.at.0, self.at.1 - 6);
+            for (j, b) in font[(*c as usize - 32).min(95) * 8..][..8].iter().enumerate() {
+                for i in 0..8 {
+                    if b >> (7 - i) & 1 != 0 {
+                        self.set(x + i, y + j as i32, self.pen.0);
+                    } else if self.pen.2 == 1 {
+                        self.set(x + i, y + j as i32, self.pen.1);
+                    }
+                }
+            }
+            if let Some(p) = self.text.get_mut(y as usize / 8).and_then(|l| l.get_mut(x as usize / 8)) {
+                *p = *c;
+            }
+            self.at.0 += 8;
+        }
+    }
+    pub fn line(&self, row: usize) -> String {
+        String::from_utf8_lossy(&self.text[row]).trim_end().to_string()
+    }
 }
 
 impl Bus {
@@ -163,11 +214,8 @@ impl Bus {
 
     /// Run the copper list and draw the bitplanes: width, height, RGB pixels.
     pub fn render(&self) -> (usize, usize, Vec<[u8; 3]>) {
-        if let Some((w, h, bm)) = self.system {
-            let (row, depth) = (self.w16(bm) as usize, self.ram[bm as usize + 5] as usize);
-            let bit = |d: usize, x: usize, y: usize| self.ram[self.long(bm + 8 + d as u32 * 4) as usize + y * row + x / 8] as usize >> (7 - x % 8) & 1;
-            let at = |i: usize| self.colours[(0..depth).fold(0, |c, d| c | bit(d, i % w, i / w) << d)];
-            return (w, h, (0..w * h).map(at).collect());
+        if let Some(s) = &self.system {
+            return (s.w, s.h, s.px.iter().map(|c| s.colours[*c as usize]).collect());
         }
         let mut r = vec![0u16; 256];
         let mut pal = vec![[0u8; 3]; 256];
@@ -361,8 +409,10 @@ pub struct Amiga {
     messages: VecDeque<u32>,
     unreplied: u32,
     pub behind: bool,
-    /// Intuition does not take our bitplanes for its screen, as AROS.
-    pub own_planes: bool,
+    /// Kickstart 3 with a Workbench of this size and depth; otherwise 1.3.
+    pub workbench: Option<(u16, u16, u32)>,
+    menus: u32,
+    open_fonts: i32,
     /// Name of the command.
     pub name: String,
     pub dirs: Vec<String>,
@@ -436,7 +486,7 @@ fn key_char(code: u16, q: u16) -> u8 {
 
 impl Amiga {
     pub fn new(aga: bool) -> Amiga {
-        let mut bus = Bus { ram: vec![0; MEM], regs: vec![0; 256], aga, joy1: 0, fire: false, audio: vec![], wild: None, owned: false, system: None, colours: vec![[0; 3]; 32] };
+        let mut bus = Bus { ram: vec![0; MEM], regs: vec![0; 256], aga, joy1: 0, fire: false, audio: vec![], wild: None, owned: false, system: None };
         bus.put(4, EXEC);
         bus.put(TASK + 172, CLI / 4); // started from the CLI
         bus.put(CLI + 16, (CLI + 64) / 4);
@@ -457,7 +507,9 @@ impl Amiga {
             messages: VecDeque::new(),
             unreplied: 0,
             behind: false,
-            own_planes: false,
+            workbench: None,
+            menus: 0,
+            open_fonts: 0,
             name: "".into(),
             dirs: vec![],
             disk_full: usize::MAX,
@@ -629,6 +681,32 @@ impl Amiga {
         }
     }
 
+    fn new_screen(&mut self, w: u16, h: u16) {
+        self.bus.set16(SCREEN + 12, w);
+        self.bus.set16(SCREEN + 14, h);
+        self.bus.ram[SCREEN as usize + 30] = BAR as u8 - 1;
+        self.bus.system = Some(System::new(w as usize, h as usize));
+    }
+    /// The item with a menu number, and its text.
+    fn item(&self, number: u32) -> (u32, String) {
+        let mut m = self.menus;
+        for _ in 0..number & 31 {
+            m = self.bus.long(m);
+        }
+        let mut i = self.bus.long(m + 18);
+        for _ in 0..number >> 5 & 63 {
+            i = self.bus.long(i);
+        }
+        assert_ne!(i, 0, "no such item");
+        (i, self.cstr(self.bus.long(self.bus.long(i + 18) + 12)))
+    }
+    /// Choose from the menus of the system, as the right mouse button does.
+    pub fn choose(&mut self, menu: u32, item: u32) -> String {
+        let n = menu | item << 5 | 31 << 11;
+        self.events.push_back((3, n as u16, 0, 0, 0));
+        self.item(n).1
+    }
+
     fn library_call(&mut self, base: u32, off: u32) {
         let d = |i| self.cpu.d(i);
         let a = |i| self.cpu.a(i);
@@ -686,38 +764,120 @@ impl Amiga {
                 r = d(0);
             }
             (GFX, 222 | 228 | 270) => r = d(0),
-            (GFX, 288) => {
-                assert_eq!(a(0), SCREEN + 44);
-                self.bus.colours[d(0) as usize] = [d(1), d(2), d(3)].map(|v| {
-                    assert!(v < 16);
-                    v as u8 * 17
-                });
+            (GFX, 288 | 852) => {
+                assert_eq!((a(0), off == 852), (SCREEN + 44, self.workbench.is_some()));
+                let v = [d(1), d(2), d(3)].map(|v| if off == 852 { (v >> 24) as u8 } else { v as u8 * 17 });
+                self.bus.system.as_mut().unwrap().colours[d(0) as usize] = v;
+            }
+            (GFX, 72) => {
+                assert_eq!((self.cstr(self.bus.long(a(0))).as_str(), self.bus.long(a(0) + 4)), ("topaz.font", 0x80001));
+                self.open_fonts += 1;
+                r = SCREEN + 0x300;
+            }
+            (GFX, 78) => self.open_fonts -= 1,
+            (GFX, 792) => r = 0x29000,
+            (GFX, 960) => {
+                assert_eq!(d(1), 4);
+                r = self.workbench.unwrap().2;
+            }
+            (GFX, 66 | 342 | 348 | 354 | 240 | 246 | 306 | 396 | 60) => {
+                assert_eq!(a(1), WINDOW + 0x100, "not the RastPort of the window");
+                let text = if off == 60 { self.bus.ram[a(0) as usize..][..d(0) as usize].to_vec() } else { vec![] };
+                let v: Vec<i32> = (0..6).map(|i| self.cpu.d(i) as i16 as i32).collect();
+                let s = self.bus.system.as_mut().expect("no screen");
+                match off {
+                    342 => s.pen.0 = v[0] as u8,
+                    348 => s.pen.1 = v[0] as u8,
+                    354 => s.pen.2 = v[0] as u32,
+                    240 => s.at = (v[0], v[1]),
+                    246 => {
+                        let (x0, y0) = s.at;
+                        let n = (v[0] - x0).abs().max((v[1] - y0).abs()).max(1);
+                        for i in 0..=n {
+                            s.set(x0 + (v[0] - x0) * i / n, y0 + (v[1] - y0) * i / n, s.pen.0);
+                        }
+                        s.at = (v[0], v[1]);
+                    }
+                    306 => {
+                        assert!(v[0] <= v[2] && v[1] <= v[3], "RectFill crashes");
+                        for y in v[1]..=v[3] {
+                            for x in v[0]..=v[2] {
+                                s.set(x, y, s.pen.0);
+                            }
+                        }
+                        for y in (v[1] + 7) / 8..(v[3] + 1) / 8 {
+                            for x in (v[0] + 7) / 8..(v[2] + 1) / 8 {
+                                if let Some(p) = s.text.get_mut(y as usize).and_then(|l| l.get_mut(x as usize)) {
+                                    *p = b' ';
+                                }
+                            }
+                        }
+                    }
+                    396 => {
+                        assert_eq!((v[0], v[1] % 8, v[3] % 8, (v[5] + 1) % 8), (0, 0, 0, 0));
+                        let (old, text) = (s.px.clone(), s.text.clone());
+                        for y in v[3]..=v[5] {
+                            let from = y + v[1];
+                            for x in v[2]..=v[4] {
+                                let c = if (v[3]..=v[5]).contains(&from) { old[(from as usize + BAR) * s.w + x as usize] } else { s.pen.1 };
+                                s.set(x, y, c);
+                            }
+                            if y % 8 == 0 {
+                                s.text[y as usize / 8] = if (v[3]..=v[5]).contains(&from) { text[from as usize / 8].clone() } else { vec![b' '; s.w / 8] };
+                            }
+                        }
+                    }
+                    60 => s.letters(&text),
+                    _ => {}
+                }
             }
             (INTUI, 198) => {
                 let n = a(0);
-                assert_eq!(self.bus.w16(n + 14), 0x14f);
-                let mut bm = self.bus.long(n + 28);
-                if self.own_planes {
-                    let (from, step) = (bm, self.bus.w16(bm) as u32 * self.bus.w16(bm + 2) as u32 + 104);
-                    bm = SCREEN + 0x200;
-                    self.bus.put(bm, self.bus.long(from));
-                    self.bus.put(bm + 4, self.bus.long(from + 4));
-                    for i in 0..self.bus.ram[from as usize + 5] as u32 {
-                        self.bus.put(bm + 8 + i * 4, MEM as u32 - 0x100000 + i * step);
+                assert_eq!((self.bus.w16(n + 14), self.workbench), (15, None));
+                (r, self.menus) = (SCREEN, 0);
+                self.new_screen(self.bus.w16(n + 4), self.bus.w16(n + 6));
+            }
+            (INTUI, 510) => {
+                let (w, h, _) = self.workbench.unwrap();
+                r = SCREEN + 0x100;
+                self.bus.set16(r + 12, w);
+                self.bus.set16(r + 14, h);
+            }
+            (INTUI, 516) => {}
+            (INTUI, 612) => {
+                let (mut w, mut h, _) = self.workbench.unwrap();
+                let (mut t, mut like, mut depth) = (a(1), false, self.workbench.unwrap().2);
+                while self.bus.long(t) != 0 {
+                    let v = self.bus.long(t + 4);
+                    match self.bus.long(t) - 0x80000020 {
+                        3 => w = v as u16,
+                        4 => h = v as u16,
+                        5 => depth = v,
+                        18 => assert_eq!(v, 0x29000),
+                        39 => like = v != 0,
+                        8 | 11 | 26 => assert_ne!(v, 0),
+                        x => panic!("unknown tag {x}"),
                     }
+                    t += 8;
                 }
-                self.bus.put(SCREEN + 88, bm);
-                self.bus.system = Some((self.bus.w16(n + 4) as usize, self.bus.w16(n + 6) as usize, bm));
+                if like {
+                    depth = self.workbench.unwrap().2; // whatever SA_Depth says
+                }
+                assert!(depth >= 3);
                 r = SCREEN;
+                self.new_screen(w, h);
             }
             (INTUI, 204) => {
-                assert_eq!((self.bus.long(a(0) + 10), self.bus.long(a(0) + 30)), (0x408, SCREEN));
+                let s = self.bus.system.as_ref().unwrap();
+                assert_eq!((self.bus.long(a(0) + 10), self.bus.long(a(0) + 30)), (0x508, SCREEN));
+                assert_eq!((self.bus.w16(a(0) + 2) as usize, self.bus.w16(a(0) + 6) as usize), (BAR, s.h - BAR));
                 self.bus.put(WINDOW + 86, WINDOW + 200);
+                self.bus.put(WINDOW + 50, WINDOW + 0x100);
                 self.bus.put(WINDOW + 12, 0);
                 r = WINDOW;
             }
             (INTUI, 72) => {
-                assert_eq!((a(0), self.unreplied), (WINDOW, 0));
+                assert_eq!((a(0), self.unreplied, self.menus), (WINDOW, 0, 0));
                 self.bus.put(WINDOW + 86, 0);
                 self.messages.clear();
             }
@@ -726,6 +886,12 @@ impl Amiga {
                 self.bus.system = None;
             }
             (INTUI, 246) => self.behind = true,
+            (INTUI, 264) => {
+                self.menus = a(1);
+                r = 1;
+            }
+            (INTUI, 54) => self.menus = 0,
+            (INTUI, 144) => r = self.item(d(0)).0,
             (INTUI, 390) => {}
             (EXEC, 372) => {
                 assert_eq!(a(0), WINDOW + 200);
@@ -944,16 +1110,17 @@ impl Amiga {
                 self.interrupt(self.bus.long(h + 18), e, self.bus.long(h + 14));
             }
         }
-        if self.bus.system.is_some() && self.bus.long(WINDOW + 86) != 0 {
+        // one at a time, so that no event waits when the program is through with them
+        if self.bus.system.is_some() && self.bus.long(WINDOW + 86) != 0 && self.messages.is_empty() {
             if let Some((class, code, q, x, y)) = self.events.pop_front() {
-                let (w, h, _) = self.bus.system.unwrap();
-                let mx = (self.bus.w16(WINDOW + 14) as i32 + x as i32 * (w / 320) as i32).clamp(0, w as i32 - 1);
+                let (w, h) = self.bus.system.as_ref().map(|s| (s.w, s.h - BAR)).unwrap();
+                let mx = (self.bus.w16(WINDOW + 14) as i32 + x as i32 * 2).clamp(0, w as i32 - 1);
                 let my = (self.bus.w16(WINDOW + 12) as i32 + y as i32).clamp(0, h as i32 - 1);
                 self.bus.set16(WINDOW + 14, mx as u16);
                 self.bus.set16(WINDOW + 12, my as u16);
-                if class == 1 || code != 0 {
+                if class != 2 || code != 0 {
                     let m = MESSAGES + self.frames % 128 * 64;
-                    self.bus.put(m + 20, if class == 1 { 0x400 } else { 8 });
+                    self.bus.put(m + 20, [0, 0x400, 8, 0x100][class as usize]);
                     self.bus.set16(m + 24, code);
                     self.bus.set16(m + 26, q);
                     self.bus.set16(m + 32, mx as u16);
@@ -970,6 +1137,9 @@ impl Amiga {
 
     pub fn start(&mut self, exe: &[u8], args: &str) {
         self.devices();
+        for b in [INTUI, GFX] {
+            self.bus.set16(b + 20, if self.workbench.is_some() { 47 } else { 34 });
+        }
         let name = self.name.clone();
         self.bus.ram[CLI as usize + 64] = name.len() as u8;
         self.bus.ram[CLI as usize + 65..][..name.len()].copy_from_slice(name.as_bytes());

@@ -13,7 +13,7 @@ WHAT IS IN THE PACKAGES
   amiga/                the same Amiga programs as files, for a hard disk:
                         l68ide (editor), l68knc (compiler for the Shell),
                         l68kn.lib and l68kn.hlp. Keep them in one drawer,
-                        or let install copy them to where you want them.
+                        or let Install put them on your hard disk.
   examples/             41 programs with their pictures and sounds
   docs/                 the manual (manual.pdf, language.md) and all library
                         functions (library.md)
@@ -28,8 +28,8 @@ FIRST PROGRAM ON THE AMIGA
 
 ON A HARD DISK
 
-  Start your Workbench, put in the floppy and double-click install (or choose
-  Help -> Install in the editor). It asks for a drive and a directory.
+  Start your Workbench, put in the floppy and double-click Install. It runs
+  with the Installer of AmigaOS and needs Kickstart 2.04 or newer.
 
 FIRST PROGRAM ON THE PC
 

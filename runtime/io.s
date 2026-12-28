@@ -182,62 +182,15 @@ rt_handler:
 	movem.l (sp)+,d2-d4/a2-a4
 	rts
 
-; a system screen: the messages of its window go the way of the input events
-rt_poll:
-	tst.l rt_syswin(a4)
-	beq .no
-	moveq #0,d5
-.next:	move.l 4.w,a6
-	move.l rt_syswin(a4),a0
-	move.l 86(a0),a0		; wd_UserPort
-	jsr -372(a6)			; GetMsg
-	tst.l d0
-	beq.s .done
-	move.l d0,a1
-	lea rt_event(a4),a0
-	clr.l (a0)
-	clr.l 10(a0)
-	move.w #$0100,4(a0)		; a key
-	cmp.l #$400,20(a1)
-	beq.s .key
-	move.w #$0200,4(a0)		; a mouse button: the place counts where it went down
-	moveq #1,d5
-	move.w 32(a1),d0
-	move.w 34(a1),d1
-	bsr.s .place
-.key:	move.l 24(a1),6(a0)		; code and qualifier
-	jsr -378(a6)			; ReplyMsg
-	lea rt_event(a4),a0
-	move.l a4,a1
-	bsr rt_handler
-	bra.s .next
-.done:	tst.w d5
-	bne.s .no
-	move.l rt_syswin(a4),a0
-	move.w 14(a0),d0
-	move.w 12(a0),d1
-.place:	ext.l d0
-	bpl.s .x0
-	moveq #0,d0
-.x0:	cmp.l rt_vw(a4),d0
-	blt.s .x1
-	move.l rt_vw(a4),d0
-	subq.l #1,d0
-.x1:	move.l d0,rt_mx(a4)
-	ext.l d1
-	bpl.s .y0
-	moveq #0,d1
-.y0:	cmp.l rt_vh(a4),d1
-	blt.s .y1
-	move.l rt_vh(a4),d1
-	subq.l #1,d1
-.y1:	move.l d1,rt_my(a4)
-.no:	rts
-
 	export inkey,()l		; the next key: a character, 256 + raw code of a special key, or 0
 inkey:	bsr rt_need_screen
 	bsr rt_poll
-	bsr rt_poll
+	move.l rt_pick(a4),d0		; from a menu
+	beq.s .keys
+	clr.l rt_pick(a4)
+	clr.l rt_lastq(a4)
+	rts
+.keys:
 	move.l rt_qout(a4),d0
 	cmp.l rt_qin(a4),d0
 	beq.s .none
@@ -378,6 +331,7 @@ key:	bsr rt_need_screen
 	export any_key,()b		; is any key held?
 any_key:
 	bsr rt_need_screen
+	bsr rt_poll
 	lea rt_keydown(a4),a0
 	moveq #31,d1
 	moveq #0,d0
@@ -473,14 +427,11 @@ mouse_clicks:
 
 	export mouse_show,(b)v		; the pointer (hardware sprite 0)
 mouse_show:
-	bsr rt_need_screen
-	tst.l rt_sysscr(a4)
-	bne.s .no			; the system has its own
+	bsr rt_nosys			; the system has its own
 	move.b 7(sp),rt_ptron(a4)
 	bne.s .on
 	moveq #0,d0
 	bra rt_sproff
-.no:	rts
 .on:
 rt_ptrset:
 	clr.l -(sp)
@@ -1006,20 +957,18 @@ rt_dos_in:
 	tst.b rt_on(a4)
 	beq.s .no
 	tst.l rt_sysscr(a4)
-	bne.s .sys
+	bne.s .no
 	move.l rt_gfx(a4),a6
 	jsr -228(a6)
 	jsr -462(a6)			; DisownBlitter
 .no:	move.l rt_dos(a4),a6
 	rts
-.sys:	bsr rt_release
-	bra.s .no
 ; keeps d0
 rt_dos_out:
 	tst.b rt_on(a4)
 	beq.s .no
 	tst.l rt_sysscr(a4)
-	bne.s .no			; when it is needed again
+	bne.s .no
 	move.l d0,-(sp)
 	move.l rt_gfx(a4),a6
 	jsr -456(a6)			; OwnBlitter

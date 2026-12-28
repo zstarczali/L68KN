@@ -254,15 +254,17 @@ frames:	move.l rt_frames(a4),d0
 	rts
 
 	export vsync,()v
-vsync:	bsr rt_release
+vsync:	tst.l rt_sysscr(a4)
+	bne.s .sys
 	move.l rt_frames(a4),d0
 .l:	cmp.l rt_frames(a4),d0
 	beq.s .l
 	rts
+.sys:	move.l rt_gfx(a4),a6
+	jmp -270(a6)			; WaitTOF: the other programs work
 
 	export pause,(l)v
-pause:	bsr rt_release
-	move.l 4(sp),d0
+pause:	move.l 4(sp),d0
 	add.l rt_frames(a4),d0
 .l:	cmp.l rt_frames(a4),d0
 	bgt.s .l

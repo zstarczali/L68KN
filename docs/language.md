@@ -13,18 +13,18 @@ Ctrl R compiles and runs the one in the editor. An Amiga 500 with Kickstart 1.3 
 In the file window Return opens a file or a directory, Backspace goes to the directory above and Tab to the
 list of the drives; a letter jumps to the next name that begins with it, cursor left and right turn the page.
 
-To have L68KN on a hard disk, choose Install in the Help menu, or start `install` on the floppy from the
-Workbench. It asks for a drive and a directory and copies the editor, the compiler, this manual and the examples there,
-with their icons. An older version is replaced; examples that are there already stay as they are.
+To have L68KN on a hard disk, start the Workbench, put in the L68KN floppy and double-click `Install`. It runs with the
+Installer of AmigaOS.
 
-The icon `l68wb` starts the same editor on a screen of the system: the Workbench and other programs go on beside it,
-Amiga M goes from screen to screen.
+The icon `l68wb` starts the same editor on a screen of the system, as big as the Workbench: its menus are on the right
+mouse button, the Workbench and other programs go on beside it, Amiga M goes from screen to screen.
 
 In the Shell, `l68knc prog.l68kn` writes the program `prog`.
 
 The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.
 A click on the scroll bar at the right edge turns the page, its bright part can be pulled with the mouse; the help and the lists have one too.
-Ctrl F finds, Ctrl E replaces, F2 lists the functions of the text; type a letter there to jump to a name.
+Ctrl F finds, Ctrl E replaces, F2 lists the functions of the text; type a letter there to jump to a name. Ctrl L formats the code: every line stands
+4 spaces in for each block it is in.
 
 **On a PC** `l68knc prog.l68kn` does the same, and `l68knc prog.l68kn --adf prog.adf` also makes a floppy image that
 starts the program.

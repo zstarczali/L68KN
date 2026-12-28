@@ -1,12 +1,7 @@
 ; L68KN runtime: the display (OCS and AGA), the copper, the blitter, sprites.
 ;
 ; The operating system keeps running: the display is taken with LoadView(NULL)
-; and a copper list of our own, the blitter with OwnBlitter.
-;
-; After system_screen(true) the picture is a screen of Intuition instead: the bitplanes are
-; ours (or the screen's own, on AROS), a window without a border over all of it gets the keys and the mouse, and the
-; blitter is ours only from the first drawing until the program looks for a key, waits or
-; uses files (rt_waitblit, rt_release). Copper list and sprites are made but not shown.
+; and a copper list of our own, the blitter with OwnBlitter. Screens of the system are in system.s.
 
 	var rt_w,4			; screen size in pixels
 	var rt_h,4
@@ -51,14 +46,6 @@
 	var rt_mir,4			; the mirrored pictures
 	var rt_on,1			; the display is ours
 	var rt_palset,1
-	var rt_sys,1			; the next screen is one of Intuition's
-	var rt_lazy,1			; such a screen is open and the blitter is not ours now
-	var rt_sysscr,4			; it, or 0
-	var rt_syswin,4
-	var rt_intui,4
-	var rt_bitmap,40
-	var rt_new,48			; NewScreen, NewWindow
-	var rt_idlefr,4
 
 MAXBOB	equ 128
 COPSIZE	equ 16384
@@ -88,6 +75,8 @@ screen:
 	move.l 12(sp),d0
 	move.l 8(sp),d1
 	move.l 4(sp),d2
+	tst.b rt_systitle(a4)
+	bne rt_sysscreen
 	cmp.l #320,d0
 	beq.s .lores
 	cmp.l #640,d0
@@ -114,6 +103,10 @@ screen:
 ; open a screen: d0 = width, d1 = height, d2 = planes of all layers, d3 = 0, 1: it scrolls, 2: two layers
 rt_open:
 	movem.l d0-d3,-(sp)
+	tst.l rt_sysscr(a4)
+	beq.s .no
+	bsr screen_close
+.no:
 	; new memory first, the old one is freed when it is no longer shown
 	add.l #63,d0
 	lsr.l #6,d0
@@ -209,14 +202,7 @@ rt_open:
 	bne.s .on
 	bsr rt_display_on
 	bra.s .shown
-.on:	tst.l rt_sysscr(a4)
-	bne.s .again
-	tst.b rt_sys(a4)
-	beq.s .own
-.again:	bsr rt_display_off
-	bsr rt_display_on
-	bra.s .shown
-.own:	move.l rt_cop(a4),$dff080
+.on:	move.l rt_cop(a4),$dff080
 	bsr vsync
 	bsr vsync
 .shown:
@@ -227,203 +213,7 @@ rt_open:
 	move.l (sp)+,d0
 	bsr rt_free
 	moveq #1,d0
-	tst.b rt_on(a4)
-	bne.s .ok
-	bsr screen_close		; Intuition has no screen for us
-	moveq #0,d0
-.ok:	rts
-
-	export system_screen,(b)v	; true: screen() opens a screen of the system, among the others
-system_screen:
-	move.b 7(sp),rt_sys(a4)
 	rts
-
-	export screen_back,()v		; put a system screen behind the others
-screen_back:
-	move.l rt_sysscr(a4),d0
-	beq.s .no
-	bsr rt_release
-	move.l rt_sysscr(a4),a0
-	move.l rt_intui(a4),a6
-	jmp -246(a6)			; ScreenToBack
-.no:	rts
-
-; a system screen: let the others have the blitter; keeps every register
-rt_release:
-	tst.l rt_sysscr(a4)
-	beq.s .no
-	tst.b rt_lazy(a4)
-	bne.s .no
-	st rt_lazy(a4)
-	movem.l d0/d1/a0/a1/a6,-(sp)
-	move.l rt_gfx(a4),a6
-	jsr -228(a6)			; WaitBlit
-	jsr -462(a6)			; DisownBlitter
-	movem.l (sp)+,d0/d1/a0/a1/a6
-.no:	rts
-
-; the program has nothing to do: at the second time in a frame wait for the next one
-rt_idle:
-	tst.l rt_sysscr(a4)
-	beq.s .no
-	bsr.s rt_release
-	move.l rt_frames(a4),d0
-	cmp.l rt_idlefr(a4),d0
-	bne.s .new
-	move.l rt_gfx(a4),a6
-	jsr -270(a6)			; WaitTOF
-	move.l rt_frames(a4),d0
-.new:	move.l d0,rt_idlefr(a4)
-.no:	rts
-
-; open the screen and the window: rt_sysscr is 0 if it does not work
-rt_sysopen:
-	bsr rt_ownbuf
-	move.l 4.w,a6
-	lea rt_intname(pc),a1
-	moveq #0,d0
-	jsr -552(a6)			; OpenLibrary
-	move.l d0,rt_intui(a4)
-	beq .no
-	lea rt_bitmap(a4),a0
-	move.w rt_rowb+2(a4),(a0)+
-	move.w rt_h+2(a4),(a0)+
-	clr.b (a0)+
-	move.b rt_depth+3(a4),(a0)+
-	clr.w (a0)+
-	move.l rt_buf(a4),d1
-	move.w rt_depth+2(a4),d2
-	subq.w #1,d2
-.pl:	move.l d1,(a0)+
-	add.l rt_psize(a4),d1
-	dbra d2,.pl
-	bsr .clear
-	move.w rt_w+2(a4),4(a0)		; NewScreen
-	move.w rt_h+2(a4),6(a0)
-	move.w rt_depth+2(a4),8(a0)
-	move.b #1,11(a0)
-	cmp.l #640,rt_w(a4)
-	bne.s .lo
-	move.w #$8000,12(a0)		; HIRES
-.lo:	move.w #$014f,14(a0)		; CUSTOMSCREEN, CUSTOMBITMAP, SCREENQUIET
-	lea rt_bitmap(a4),a1
-	move.l a1,28(a0)
-	move.l rt_intui(a4),a6
-	jsr -198(a6)			; OpenScreen
-	tst.l d0
-	beq .lib
-	move.l d0,rt_sysscr(a4)
-	st rt_lazy(a4)
-	; are our bitplanes on it? AROS has its own ones for each screen: draw into them
-	move.l d0,a0
-	move.l 88(a0),a0		; the BitMap of its RastPort
-	move.l 8(a0),d1
-	cmp.l rt_buf(a4),d1
-	beq.s .ours
-	move.w (a0),d2
-	cmp.w rt_rowb+2(a4),d2
-	bne .scr
-	move.l rt_psize(a4),d3
-	cmp.w #1,rt_depth+2(a4)
-	beq.s .use
-	move.l 12(a0),d3		; they have to be at equal distances
-	sub.l d1,d3
-	move.w rt_depth+2(a4),d2
-	subq.w #2,d2
-	lea 8(a0),a1
-.dist:	move.l (a1)+,d4
-	add.l d3,d4
-	cmp.l (a1),d4
-	bne .scr
-	dbra d2,.dist
-.use:	move.l d3,rt_psize(a4)
-	move.l d1,rt_buf(a4)
-	move.l d1,rt_draw(a4)
-	move.l d1,rt_show(a4)
-.ours:	bsr .clear
-	move.w rt_w+2(a4),4(a0)		; NewWindow
-	move.w rt_h+2(a4),6(a0)
-	move.b #1,9(a0)
-	move.l #$408,10(a0)		; RAWKEY, MOUSEBUTTONS
-	move.l #$31940,14(a0)		; BACKDROP, BORDERLESS, ACTIVATE, RMBTRAP, NOCAREREFRESH, SIMPLE_REFRESH
-	move.l rt_sysscr(a4),30(a0)
-	move.w #15,46(a0)		; CUSTOMSCREEN
-	jsr -204(a6)			; OpenWindow
-	move.l d0,rt_syswin(a4)
-	beq.s .scr
-	moveq #0,d7
-.col:	move.w d7,d0
-	lsl.w #2,d0
-	lea rt_pal(a4),a0
-	move.l 0(a0,d0.w),d1
-	move.w d7,d0
-	bsr rt_syscol
-	addq.w #1,d7
-	moveq #1,d0
-	move.w rt_depth+2(a4),d1
-	lsl.w d1,d0
-	cmp.w d0,d7
-	bne.s .col
-	rts
-.scr:	move.l rt_sysscr(a4),a0
-	clr.l rt_sysscr(a4)
-	clr.b rt_lazy(a4)
-	jsr -66(a6)			; CloseScreen
-.lib:	move.l rt_intui(a4),a1
-	move.l 4.w,a6
-	jsr -414(a6)
-.no:	rts
-.clear:	lea rt_new(a4),a0
-	moveq #11,d0
-.c:	clr.l (a0)+
-	dbra d0,.c
-	lea rt_new(a4),a0
-	rts
-
-rt_sysclose:
-	move.l rt_intui(a4),a6
-	move.l rt_syswin(a4),a0
-	clr.l rt_syswin(a4)
-	jsr -72(a6)			; CloseWindow
-	move.l rt_sysscr(a4),a0
-	clr.l rt_sysscr(a4)
-	clr.b rt_lazy(a4)
-	jsr -66(a6)			; CloseScreen
-	move.l a6,a1
-	move.l 4.w,a6
-	jsr -414(a6)			; CloseLibrary
-; draw into our own memory (again)
-rt_ownbuf:
-	move.l rt_rowb(a4),d0
-	mulu rt_h+2(a4),d0
-	move.l d0,rt_psize(a4)
-	move.l rt_planes(a4),d0
-	addq.l #8,d0
-	move.l d0,rt_buf(a4)
-	move.l d0,rt_draw(a4)
-	move.l d0,rt_show(a4)
-	rts
-
-; colour d0 of the system screen is d1 = $00RRGGBB
-rt_syscol:
-	cmp.w #32,d0
-	bcc.s .no
-	and.l #31,d0
-	move.w d1,d3
-	lsr.w #4,d3
-	and.l #15,d3
-	move.l d1,d2
-	lsr.l #8,d2
-	lsr.l #4,d2
-	and.l #15,d2
-	swap d1
-	lsr.w #4,d1
-	and.l #15,d1
-	move.l rt_sysscr(a4),a0
-	lea 44(a0),a0			; its ViewPort
-	move.l rt_gfx(a4),a6
-	jmp -288(a6)			; SetRGB4
-.no:	rts
 
 	export screen_close,()v		; give the memory of the screen back
 screen_close:
@@ -502,7 +292,7 @@ dual_screen:
 	rts
 
 	export layer,(l)v		; draw into and scroll layer 1 (in front) or 2
-layer:	bsr rt_need_screen
+layer:	bsr rt_nosys
 	moveq #0,d0
 	tst.b rt_dual(a4)
 	beq.s .set
@@ -518,7 +308,7 @@ layer:	bsr rt_need_screen
 
 	export scroll_to,(ll)v		; the point of the layer seen in the left top corner
 scroll_to:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l 8(sp),d0
 	move.l rt_w(a4),d1
 	sub.l #320,d1
@@ -550,10 +340,16 @@ scroll_to:
 	export screen_width,()l
 screen_width:
 	move.l rt_w(a4),d0
+	bne.s .no
+	move.l rt_vw(a4),d0		; a system screen
+.no:
 	rts
 	export screen_height,()l
 screen_height:
 	move.l rt_h(a4),d0
+	bne.s .no
+	move.l rt_vh(a4),d0
+.no:
 	rts
 
 rt_defpal:
@@ -999,7 +795,7 @@ rgb:	moveq #0,d0
 
 	export copper_clear,()v
 copper_clear:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l rt_copuser(a4),a0
 	moveq #-2,d0
 	move.l d0,(a0)
@@ -1009,7 +805,7 @@ copper_clear:
 
 	export copper_color,(lll)v	; from this line down colour n is $RRGGBB; lines in rising order
 copper_color:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l 12(sp),d5
 	move.l 8(sp),d6
 	move.l 4(sp),d0
@@ -1065,17 +861,9 @@ copper_color:
 rt_display_on:
 	tst.b rt_on(a4)
 	bne.s .no
-	tst.b rt_sys(a4)
-	beq.s .own
-	tst.b rt_mode(a4)
-	bne.s .own			; no scrolling there
-	bsr rt_sysopen
-	tst.l rt_sysscr(a4)
-	beq.s .no
+	tst.l rt_w(a4)
+	beq rt_sysopen			; after another program was run
 	bsr rt_input_on
-	st rt_on(a4)
-	rts
-.own:	bsr rt_input_on
 	move.l rt_gfx(a4),a6
 	move.l 34(a6),rt_oldview(a4)	; gb_ActiView
 	sub.l a1,a1
@@ -1093,9 +881,8 @@ rt_display_on:
 
 rt_display_off:
 	tst.b rt_on(a4)
-	beq .no
+	beq.s .no
 	clr.b rt_on(a4)
-	bsr rt_release
 	bsr rt_input_off
 	tst.l rt_sysscr(a4)
 	bne rt_sysclose
@@ -1133,9 +920,7 @@ rt_closescreen:
 
 	export double_buffer,()b	; draw into a hidden buffer from now on
 double_buffer:
-	bsr rt_need_screen
-	tst.l rt_sysscr(a4)
-	bne .bad
+	bsr rt_nosys
 	tst.l rt_planes2(a4)
 	bne.s .ok
 	moveq #16,d0
@@ -1158,6 +943,8 @@ double_buffer:
 
 	export flip,()v			; show what was drawn, at the next frame
 flip:	bsr rt_need_screen
+	tst.l rt_sysscr(a4)
+	bne vsync
 	bsr rt_waitblit
 	move.l rt_buf(a4),d0
 	move.l rt_show(a4),d1
@@ -1170,7 +957,7 @@ flip:	bsr rt_need_screen
 
 	export copy_screen,()v		; the picture that is seen -> the hidden screen
 copy_screen:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l rt_show(a4),d0
 	move.l rt_buf(a4),d1
 	cmp.l d0,d1
@@ -1203,8 +990,6 @@ copy_screen:
 ; ---- drawing ----
 
 rt_waitblit:
-	tst.b rt_lazy(a4)
-	bne.s .own
 	btst #6,$dff002
 	btst #6,$dff002
 	beq.s .no
@@ -1213,20 +998,20 @@ rt_waitblit:
 	bne.s .l
 	move.w #$0400,$dff096
 .no:	rts
-.own:	clr.b rt_lazy(a4)
-	movem.l d0/d1/a0/a1/a6,-(sp)
-	move.l rt_gfx(a4),a6
-	jsr -456(a6)			; OwnBlitter
-	jsr -228(a6)			; WaitBlit
-	movem.l (sp)+,d0/d1/a0/a1/a6
-	rts
 
 	export cls,(l)v			; fill the screen, the text starts at the top
 cls:	bsr rt_need_screen
 	move.l 4(sp),d4
 	clr.l rt_col(a4)
 	clr.l rt_row(a4)
-	tst.b rt_dual(a4)
+	tst.l rt_sysscr(a4)
+	beq.s .own
+	moveq #0,d0
+	moveq #0,d1
+	move.l rt_vw(a4),d2
+	move.l rt_vh(a4),d3
+	bra rt_sysfill
+.own:	tst.b rt_dual(a4)
 	bne.s .keep
 	bsr rt_boblist
 	clr.w (a0)			; the objects are wiped
@@ -1262,6 +1047,8 @@ fill_rect:
 	move.l 4(sp),d4
 ; clip the rectangle d0, d1, d2 x d3 to the screen and fill it with colour d4
 rt_fillc:
+	tst.l rt_sysscr(a4)
+	bne rt_sysfill
 	tst.l d0
 	bpl.s .a
 	add.l d0,d2
@@ -1473,6 +1260,12 @@ plot:	bsr rt_need_screen
 	move.l 12(sp),d0
 	move.l 8(sp),d1
 	move.l 4(sp),d2
+	tst.l rt_sysscr(a4)
+	beq.s rt_plot
+	move.l d2,d4
+	moveq #1,d2
+	moveq #1,d3
+	bra rt_sysfill
 ; changes d0-d2, d6, d7, a0, a1
 rt_plot:
 	cmp.l rt_w(a4),d0
@@ -1581,6 +1374,8 @@ line:	bsr rt_need_screen
 	move.l 12(sp),d2
 	move.l 8(sp),d3
 	move.l 4(sp),d4
+	tst.l rt_sysscr(a4)
+	bne rt_sysline
 	move.l rt_w(a4),d5
 	move.l rt_h(a4),d6
 	cmp.l d5,d0
@@ -2037,6 +1832,8 @@ text_rows:
 ; print d7 characters from a0 at the text position. Those that fit into the line are
 ; drawn together, one bitplane after the other.
 rt_text:
+	tst.l rt_sysscr(a4)
+	bne rt_systext
 	tst.l d7
 	ble .out
 	move.l rt_row(a4),d2
@@ -2315,6 +2112,8 @@ rt_text:
 
 ; print the character d0 at the text position; keeps d7
 rt_putc:
+	tst.l rt_sysscr(a4)
+	bne rt_sysputc
 	cmp.b #10,d0
 	beq .nl
 	move.l rt_row(a4),d2
@@ -2484,6 +2283,8 @@ scroll_lines:
 	move.l 12(sp),d0
 	move.l 8(sp),d1
 	move.l 4(sp),d2
+	tst.l rt_sysscr(a4)
+	bne rt_sysscroll
 	move.l rt_rowb(a4),d3
 	move.w #0,d4			; BLTCON1
 	mulu d3,d0
@@ -2531,7 +2332,7 @@ scroll_lines:
 
 	export scroll_pixels,(lll)v	; from line y, this many lines: move left by n (right if n < 0), up to 15
 scroll_pixels:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l 12(sp),d0
 	move.l 8(sp),d1
 	ble .no
@@ -2622,7 +2423,7 @@ IMF	equ 24				; not 0: upside down
 
 	export draw_image,(pll)v	; picture, x, y
 draw_image:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l 12(sp),a2
 	lea rt_im(a4),a3
 	move.l 8(sp),IMX(a3)
@@ -2639,7 +2440,7 @@ draw_image:
 
 	export draw_image_part,(pllllll)v	; picture, x, y, from x, from y, width, height
 draw_image_part:
-	bsr rt_need_screen
+	bsr rt_nosys
 	lea rt_im(a4),a3
 	move.l 28(sp),a2
 	move.l 24(sp),IMX(a3)
@@ -2919,7 +2720,7 @@ rt_bobcopy:
 
 	export bobs_restore,()v		; put back what was behind the objects on this screen
 bobs_restore:
-	bsr rt_need_screen
+	bsr rt_nosys
 	tst.l rt_bobtab(a4)
 	beq.s .no
 	bsr rt_boblist
@@ -2968,7 +2769,8 @@ rt_bobend:
 .ok:	rts
 
 	export bob,(pll)b		; draw a picture that bobs_restore() takes away again
-bob:	bsr.s rt_bobinit
+bob:	bsr rt_nosys
+	bsr rt_bobinit
 	beq.s .no
 	st rt_bobon(a4)
 	move.l 12(sp),-(sp)
@@ -2981,8 +2783,8 @@ bob:	bsr.s rt_bobinit
 	rts
 
 	export bob_part,(plllllll)b	; picture, x, y, from x, from y, width, height, flip
-bob_part:
-	bsr.s rt_bobinit
+bob_part:	bsr rt_nosys
+	bsr rt_bobinit
 	beq.s .no
 	st rt_bobon(a4)
 	moveq #7,d0
@@ -2998,7 +2800,7 @@ bob_part:
 	const FLIP_Y,2
 	export draw_image_flip,(plll)v	; picture, x, y, FLIP_X + FLIP_Y
 draw_image_flip:
-	bsr rt_need_screen
+	bsr rt_nosys
 	lea rt_im(a4),a3
 	move.l 16(sp),a2
 	move.l 12(sp),IMX(a3)
@@ -3015,7 +2817,7 @@ draw_image_flip:
 
 	export draw_image_part_flip,(plllllll)v	; the same, from x, from y, width, height, flip
 draw_image_part_flip:
-	bsr rt_need_screen
+	bsr rt_nosys
 	lea rt_im(a4),a3
 	move.l 32(sp),a2
 	move.l 28(sp),IMX(a3)
@@ -3116,7 +2918,7 @@ rt_nibbles:	dc.b 0,8,4,12,2,10,6,14,1,9,5,13,3,11,7,15
 
 	export sprite_width,(l)b	; all sprites are up to 16, 32 or 64 pixels wide; more than 16: AGA
 sprite_width:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l 4(sp),d4
 	lsr.l #3,d4
 	cmp.l #2,d4
@@ -3159,7 +2961,7 @@ sprite_width:
 
 	export sprite_set,(lpl)b	; sprite 0-7, asset, frame
 sprite_set:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l 12(sp),d5
 	and.l #7,d5
 	move.l 8(sp),a2
@@ -3276,7 +3078,7 @@ sprite_set:
 
 	export sprite_move,(lll)v	; sprite, x, y in low resolution pixels
 sprite_move:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l 12(sp),d0
 	and.w #7,d0
 	move.l 8(sp),d1
@@ -3328,7 +3130,7 @@ rt_sprmove:
 
 	export sprite_collision,(ll)b	; do two sprites touch, pixel by pixel?
 sprite_collision:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l 8(sp),d0
 	bsr .get
 	move.w d1,d4
@@ -3464,7 +3266,7 @@ sprite_collision:
 
 	export sprite_hide,(l)v
 sprite_hide:
-	bsr rt_need_screen
+	bsr rt_nosys
 	move.l 4(sp),d0
 	and.l #7,d0
 rt_sproff:

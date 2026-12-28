@@ -48,7 +48,7 @@ L68KN is the sister of [LZ80N](https://github.com/zstarczali/LZ80N) for the ZX S
 ## Layout
 
 ```
-selfhost/        the compiler, the assembler, the PNG/IFF/WAV/MOD converter, the editor and the installer, all in L68KN
+selfhost/        the compiler, the assembler, the PNG/IFF/WAV/MOD converter and the editor, all in L68KN
 compiler/        l68knc for the PC: Rust around the same compiler source; the linker, the test Amiga, the tests
 runtime/         the library in 68000 assembly
 docs/            the manual and the list of library functions; the editor's help is made from them
@@ -71,12 +71,12 @@ The editor on the Amiga has all of the manual built in: F1.
 Start from the floppy `l68kn.adf`, in a [release](https://github.com/zstarczali/L68KN/releases) or made by
 `tools/build.sh`. It needs 1 MB of memory. The editor opens by itself.
 
-For a hard disk, start `install` on the floppy from the Workbench, or choose Help -> Install in the editor. It asks for a
-drive and a directory and copies everything there, with icons for the editor and its drawer.
+For a hard disk, start your Workbench, put in the floppy and double-click `Install`: a script for the Installer that is part
+of AmigaOS (Kickstart 2.04 or newer).
 
-The editor has two icons. `l68ide` takes the whole display. `l68wb` is the same editor on a screen of the system:
-the Workbench and other programs go on, Amiga M goes from screen to screen, and with Kickstart 2.0 or newer the screen
-can be pulled down with left Amiga and the mouse.
+The editor has two icons. `l68ide` takes the whole display. `l68wb` is the same editor on a screen of the system, as big as
+your Workbench, on graphics cards too: its menus are on the right mouse button, the Workbench and other programs go on
+beside it, and Amiga M goes from screen to screen.
 
 | Key | |
 |---|---|
@@ -84,6 +84,7 @@ can be pulled down with left Amiga and the mouse.
 | in the file window | Return: open, Backspace: the directory above, Tab: drives, a letter: the next name with it |
 | F4, Ctrl W | the next of up to 6 texts, close this one |
 | F2 | list of functions |
+| Ctrl L | format the code |
 | Ctrl R or F5 | save, compile and run; a key or click ends a finished program |
 | Ctrl B or F7 | save and compile; an error puts the cursor on its place |
 | Ctrl X, C, V, Z | cut, copy, paste, undo; without a selection X and C take the line |
@@ -155,7 +156,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `files.l68kn` | a high score table that is kept on the disk |
 | `logfile.l68kn` | files read and written piece by piece |
 | `drives.l68kn` | the drives of the Amiga and what is on them: `dir_drives`, `dir_path` |
-| `screens.l68kn` | a screen among those of the system: `system_screen`, `screen_back`, `program_name` |
+| `screens.l68kn` | a screen among those of the system: `system_screen`, `menu_add`, `menu_item` |
 | `asm.l68kn` | 68000 assembler blocks inside a program: a plasma-like colour wash |
 
 `NAME=shooter FRAMES=600 cargo test pictures -- --ignored` in `compiler/` renders an example's display to

@@ -48,8 +48,10 @@ dual_screen(width, height) -> bool | Open two layers over each other, both this 
 layer(n) | Draw into and scroll layer 1 (in front) or 2 (behind) of a dual_screen.
 scroll_to(x, y) | This point of the screen or layer is seen in the left top corner. It costs no time. With double_buffer it happens at the next flip.
 screen_close() | Close the screen and give its memory back, for example before run_program. The next screen or print opens one again.
-system_screen(on) | true: screen() opens a screen of the system that stands among the others (Amiga M). Not for flip, sprites and copper colours.
+system_screen(title) | screen() opens a screen of the system with this title among the others, with Kickstart 2.0 as big as the Workbench; text_columns, screen_width tell its size. It shows letters, rectangles, lines, points and scroll_lines, but no pictures, sprites and copper colours. "": screens of our own again.
 screen_back() | Put a system screen behind the others.
+menu_add(title) | A menu for the next system screen, opened with the right mouse button.
+menu_item(text, number) | An item of the last menu; inkey() returns the number when it is chosen: 512 or more is no key.
 screen_width() -> long | The width in pixels.
 screen_height() -> long | The height in pixels.
 color(number, $RRGGBB) | Set a colour. OCS uses the upper 4 bits of each part.

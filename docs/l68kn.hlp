@@ -10,15 +10,12 @@
  Tab to the list of the drives; a letter jumps to the next name that begins
  with it, cursor left and right turn the page.
 
- To have L68KN on a hard disk, choose Install in the Help menu, or start
- install on the floppy from the Workbench. It asks for a drive and a directory
- and copies the editor, the compiler, this manual and the examples there, with
- their icons. An older version is replaced; examples that are there already
- stay as they are.
+ To have L68KN on a hard disk, start the Workbench, put in the L68KN floppy
+ and double-click Install. It runs with the Installer of AmigaOS.
 
- The icon l68wb starts the same editor on a screen of the system: the
- Workbench and other programs go on beside it, Amiga M goes from screen to
- screen.
+ The icon l68wb starts the same editor on a screen of the system, as big as
+ the Workbench: its menus are on the right mouse button, the Workbench and
+ other programs go on beside it, Amiga M goes from screen to screen.
 
  In the Shell, l68knc prog.l68kn writes the program prog.
 
@@ -27,7 +24,8 @@
  scroll bar at the right edge turns the page, its bright part can be pulled
  with the mouse; the help and the lists have one too. Ctrl F finds, Ctrl E
  replaces, F2 lists the functions of the text; type a letter there to jump to
- a name.
+ a name. Ctrl L formats the code: every line stands 4 spaces in for each block
+ it is in.
 
  On a PC l68knc prog.l68kn does the same, and l68knc prog.l68kn --adf prog.adf
  also makes a floppy image that starts the program.
@@ -852,11 +850,19 @@ scroll_to(x, y)
 screen_close()
     Close the screen and give its memory back, for example before run_program.
     The next screen or print opens one again.
-system_screen(on)
-    true: screen() opens a screen of the system that stands among the others
-    (Amiga M). Not for flip, sprites and copper colours.
+system_screen(title)
+    screen() opens a screen of the system with this title among the others,
+    with Kickstart 2.0 as big as the Workbench; text_columns, screen_width
+    tell its size. It shows letters, rectangles, lines, points and
+    scroll_lines, but no pictures, sprites and copper colours. "": screens of
+    our own again.
 screen_back()
     Put a system screen behind the others.
+menu_add(title)
+    A menu for the next system screen, opened with the right mouse button.
+menu_item(text, number)
+    An item of the last menu; inkey() returns the number when it is chosen:
+    512 or more is no key.
 screen_width() -> long
     The width in pixels.
 screen_height() -> long

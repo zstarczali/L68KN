@@ -1,30 +1,48 @@
 -- screens.l68kn -- a screen of the system: the Workbench and other programs go on behind it
--- left Amiga M shows the next screen, B puts this one to the back, Esc ends
-system_screen(true)             -- before screen()
-if not screen(640, 256, 3) then exit(20) end
+-- It has a title bar, menus on the right mouse button, and with Kickstart 2.0 the size of the Workbench.
+const M_CLEAR = 512             -- numbers that no key has
+const M_BACK = 513
+const M_QUIT = 514
+menu_add("Project")
+menu_item("Clear", M_CLEAR)
+menu_item("To the back", M_BACK)
+menu_item("Quit", M_QUIT)
+menu_add("Colour")
+menu_item("Orange", 516)
+menu_item("Green", 517)
+
+system_screen("A screen of the system")     -- before screen()
+if not screen(640, 240, 3) then exit(20) end
 color(0, 0x204060)
 color(1, 0xf0f0f0)
 color(2, 0xffb040)
 color(3, 0x50c0a0)
-paper(0)
-ink(2)
-at(2, 4)
-string me = program_name()
-if me == "" then me = "a program" end      -- started by the editor
-write("This is ", me, " on a screen of the system.")
-ink(1)
-at(4, 4)
-write("Amiga M: the next screen    B: to the back    Esc: end")
-at(5, 4)
-write("Draw with the left mouse button.")
-rect(30, 60, 580, 180, 3)
+
+long pen = 2
+long w = screen_width()
+long h = screen_height()
+
+function page()
+    cls(0)
+    paper(0)
+    ink(2)
+    at(1, 2)
+    write(w, " x ", h, " pixels, ", text_columns(), " x ", text_rows(), " letters")
+    ink(1)
+    at(3, 2)
+    write("Draw with the left mouse button, the right one shows the menus.")
+    at(4, 2)
+    write("Amiga M: the next screen    Esc: end")
+    rect(16, 48, w - 32, h - 64, 3)
+end
+
+page()
 long k = 0
-while k ~= 27 do
-    -- inkey lets the other programs work while there is nothing to do here
-    k = inkey()
-    if k == 'b' then screen_back() end
-    if mouse_button(0) and mouse_x() > 34 and mouse_x() < 604 and mouse_y() > 63 and mouse_y() < 237 then
-        fill_rect(mouse_x() - 2, mouse_y() - 1, 4, 2, 2)
-    end
+while k ~= 27 and k ~= M_QUIT do
+    k = inkey()                 -- lets the other programs work while nothing happens
+    if k == M_CLEAR then page() end
+    if k == M_BACK then screen_back() end
+    if k == 516 or k == 517 then pen = k - 514 end
+    if mouse_button(0) and mouse_y() > 50 then fill_rect(mouse_x() - 2, mouse_y() - 1, 4, 2, pen) end
 end
 exit(0)
