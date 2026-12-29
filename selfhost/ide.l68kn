@@ -782,8 +782,9 @@ function splash()
         for x = 0, 3 do fill_rect((ox + 53 + x * 2 - y) * 8, (oy + 13 + y) * 8, 16, 8, logocolour[x]) end
     end
     centre(18, "The L68KN compiler and editor on the Amiga", C_TEXT)
-    centre(20, "IDE " .. idever .. " - L68KN " .. langver, C_TEXT)
-    centre(21, "Zsolt Tarczali - github.com/zstarczali/L68KN", C_TEXT)
+    centre(19, "IDE " .. idever .. " - L68KN " .. langver, C_TEXT)
+    centre(20, "github.com/zstarczali/L68KN", C_TEXT)
+    centre(21, "Zsolt Tarczali", C_TEXT)
     centre(23, "Press a key or click", C_MARK)
 end
 
