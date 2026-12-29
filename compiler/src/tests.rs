@@ -1012,6 +1012,18 @@ fn selfhost_same_program() {
     assert!(a.files["out"] == want, "different programs");
 }
 
+/// It is big enough for the editor and l68paint too, as the second disk says.
+#[test]
+fn selfhost_editor() {
+    let files: Vec<_> = std::fs::read_dir("../selfhost").unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".l68kn")).collect();
+    let files: Vec<_> = files.iter().map(|n| (n.as_str(), file(&format!("selfhost/{n}")))).collect();
+    for n in ["ide.l68kn", "paint.l68kn", "map.l68kn"] {
+        let a = native(&files, &format!("{n} out"));
+        assert!(a.files.contains_key("out"), "{}", a.output);
+        assert!(a.files["out"] == compile(&Path::new("../selfhost").join(n), None).unwrap().exe, "different programs");
+    }
+}
+
 #[test]
 fn selfhost_errors() {
     let a = native(&[("a.l68kn", b"include \"b.l68kn\"\nprint(1)\n".to_vec()), ("b.l68kn", b"\nlong x = \n  y\n".to_vec())], "a.l68kn");
@@ -1327,6 +1339,138 @@ fn paint() {
     assert_eq!(row(0, 8), [0, 0, 0, 0, 2, 2, 0, 2, 2, 2, 2, 0, 0, 0, 0, 0]);
     // moved to the right by one and mirrored
     assert_eq!(row(1, 4), [0, 0, 0, 0, 0, 2, 3, 3, 3, 3, 3, 3, 3, 2, 0, 0]);
+}
+
+/// A map file of 5 x 3 cells with tiles of 16 x 16, as l68map writes it.
+fn small_map() -> Vec<u8> {
+    let mut m = b"L68T\0\0\0\x01\0\0\0\0\0\0\0\0\0\x05\0\x03\0\x10\0\x10".to_vec();
+    m.resize(16 + 320, 0);
+    m[16 + 64 + 3] = 0x81;
+    m.extend([1, 2, 3, 4, 5, 0, 0, 9, 0, 0, 16, 15, 14, 13, 12]);
+    m
+}
+
+#[test]
+fn maps() {
+    std::fs::create_dir_all("target/map").unwrap();
+    std::fs::write("target/map/a.map", small_map()).unwrap();
+    std::fs::copy("../examples/assets/tiles.png", "target/map/tiles.png").unwrap();
+    let src = "
+asset m = map(\"a.map\")
+asset t = image(\"tiles.png\")
+print(map_width(m), map_height(m), map_get(m, 2, 0), map_get(m, 4, 2), map_get(m, 5, 0), map_get(m, -1, 0), map_get(m, 0, 3))
+print(map_flags(m, 2, 0), map_flags(m, 3, 0), map_flags(m, 9, 9))
+map_set(m, 5, 5, 7)
+map_set(m, 0, 1, 16)
+print(map_get(m, 0, 1))
+screen(320, 256, 5)
+image_palette(t)
+cls(7)
+draw_map(m, t, 10, 20, 0, 0, 5, 3)
+draw_map(m, t, 200, 30, 3, 1, 9, 9)
+bool same = true
+for y = 0, 2 do
+    for x = 0, 4 do
+        long n = map_get(m, x, y) - 1
+        if n >= 0 then draw_image_part(t, 10 + x * 16, 120 + y * 16, n % 8 * 16, n / 8 * 16, 16, 16) end
+    end
+end
+for y = 0, 63 do
+    for x = 0, 127 do
+        if point(x, 16 + y) ~= point(x, 116 + y) then same = false end
+    end
+end
+print(same)
+file_save(\"r\", \"x\", 1)";
+    for aga in [false, true] {
+        let exe = compile(Path::new("target/map/t.l68kn"), Some(&format!("console()\n{src}\nexit(0)"))).unwrap_or_else(|e| panic!("{e:?}")).exe;
+        let mut a = Amiga::new(aga);
+        a.start(&exe, "\n");
+        assert_eq!(a.run(1500), Some(0));
+        assert_eq!(a.output, "5 3 3 12 0 0 0\n129 0 0\n16\ntrue\n");
+        assert_eq!(a.bus.wild, None);
+    }
+    let bad = compile(Path::new("target/map/t.l68kn"), Some("asset m = map(\"tiles.png\")"));
+    assert_eq!(bad.err().unwrap().msg, "this is not a map of l68map");
+}
+
+/// l68map from the editor, then a project: saved, closed, opened again.
+#[test]
+fn ide_maps_and_projects() {
+    let main = "asset tiles = image(\"tiles.png\")\nasset level = map(\"one.map\")\ninclude \"part.l68kn\"\nprint(map_get(level, 1, 1))\nfile_save(\"n\", str(map_get(level, 1, 1)), 3)\nexit(0)\n";
+    let mut a = ide(false, &[("game/main.l68kn", main), ("game/part.l68kn", "function f()\n    f()\nend\n"), ("other.l68kn", "exit(1)\n")], "game/main.l68kn");
+    a.files.insert("game/tiles.png".into(), std::fs::read("../examples/assets/tiles.png").unwrap());
+    a.files.insert("l68map".into(), compile(Path::new("../selfhost/map.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe);
+    a.keys("down F6 ret");
+    settle(&mut a);
+    a.run(500);
+    a.save_png("target/map-new.png");
+    // the twelfth tile, cells 1, 1 to 4, 1
+    click(&mut a, 3 * 16 + 5, 210 + 16 + 5);
+    drag(&mut a, 24, 8 + 24, 48, 0, 0);
+    a.keys("b ] ] ]");
+    settle(&mut a);
+    drag(&mut a, 8 + 7 * 16, 8 + 40, 64, 48, 0);
+    a.keys("p");
+    settle(&mut a);
+    a.save_png("target/map-drawn.png");
+    click(&mut a, 24, 8 + 24);
+    a.keys("g 1 3 ret");
+    settle(&mut a);
+    a.keys("f");
+    settle(&mut a);
+    drag(&mut a, 8 + 9 * 16, 8 + 60, 0, 0, 0);
+    a.keys("t");
+    settle(&mut a);
+    a.save_png("target/map-all.png");
+    a.keys("esc h");
+    settle(&mut a);
+    a.save_png("target/map-help.png");
+    a.keys("ret s");
+    settle(&mut a);
+    a.run(100);
+    a.save_png("target/map-saved.png");
+    a.keys("esc");
+    settle(&mut a);
+    a.run(300);
+    let m = a.files["game/one.map"][16..].to_vec();
+    assert_eq!((&m[..8], &m[8..18], m[64 + 12]), (&[0u8, 40, 0, 12, 0, 16, 0, 16][..], &b"\x09tiles.png"[..], 5));
+    assert_eq!(m[320 + 40..][..6], [0, 12, 12, 12, 12, 0]);
+    assert!(m[320 + 2 * 40 + 7..][..5] == [12; 5], "{:?}", &m[320 + 80..][..40]);
+    // the map knows its picture now; then the project with two texts and a place to stop
+    a.keys("F6");
+    settle(&mut a);
+    a.run(300);
+    a.keys("esc down F6");
+    settle(&mut a);
+    a.run(300);
+    a.keys("down F9 F4 C-p ret");
+    settle(&mut a);
+    a.save_png("target/project.png");
+    assert_eq!(String::from_utf8_lossy(&a.files["game/main.l68prj"]), "main=main.l68kn\ntext=main.l68kn|3\ntext=part.l68kn|2\nstop=part.l68kn|2\nfront=main.l68kn\n");
+    a.keys("F10 down down down down down down down ret");
+    settle(&mut a);
+    a.save_png("target/project-closed.png");
+    a.keys("C-q");
+    settle(&mut a);
+    assert_eq!(a.run(300), Some(0));
+    assert_eq!(a.allocated.len(), a.start_hunks);
+    let mut b = Amiga::new(false);
+    b.files.extend(a.files.iter().map(|(n, d)| (n.clone(), d.clone())));
+    b.start(&compile(Path::new("../selfhost/ide.l68kn"), None).unwrap().exe, "game/main.l68prj\n");
+    b.run(400);
+    b.keys("esc F4");
+    settle(&mut b);
+    b.save_png("target/project-again.png");
+    b.keys("C-r");
+    settle(&mut b);
+    b.run(1500);
+    assert_eq!(b.files["n"][..3], *b"\x0212");
+    b.keys("C-q");
+    settle(&mut b);
+    assert_eq!(b.run(300), Some(0));
+    assert_eq!(b.bus.wild, None);
+    assert_eq!(String::from_utf8_lossy(&b.files["l68ide.prefs"]), "project=disk:game/main.l68prj\n");
 }
 
 /// F6 opens what a line names: our own paint program, another one, a text; the main program
@@ -1974,7 +2118,7 @@ fn system_screen(workbench: Option<(u16, u16, u32)>) {
     settle(&mut a);
     picture(&a, "help");
     a.keys("esc");
-    a.choose(0, 6);
+    a.choose(0, 8);
     a.keys("y y");
     assert_eq!(a.run(900), Some(0));
     assert!(a.bus.system.is_none());

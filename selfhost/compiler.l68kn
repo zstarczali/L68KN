@@ -3301,13 +3301,14 @@ function assetdecl()
     end
     next()
     expect('=', "=")
-    -- image, sprite, sample or music
+    -- image, sprite, sample, music or map
     if tok == T_NAME and tlen == 5 and src[tpos] == 'i' then kind = 1 end
     if tok == T_NAME and tlen == 6 and src[tpos + 1] == 'p' then kind = 2 end
     if tok == T_NAME and tlen == 6 and src[tpos + 1] == 'a' then kind = 3 end
     if tok == T_NAME and tlen == 5 and src[tpos] == 'm' then kind = 4 end
+    if tok == T_NAME and tlen == 3 and src[tpos] == 'm' then kind = 5 end
     if kind == 0 then
-        err("image(...), sprite(...), sample(...) or music(...) is expected here")
+        err("image(...), sprite(...), sample(...), music(...) or map(...) is expected here")
         return
     end
     next()

@@ -58,10 +58,8 @@
 ; the editor on a Workbench screen is the same program with another name
 (copyfiles (source "l68ide") (dest #to) (newname "l68wb"))
 (complete 45)
-; there is no room for it on the floppy, only in the unpacked archive
-(set #shell (exists "l68knc" (noreq)))
-(if #shell (copyfiles (source "l68knc") (dest #to)))
 (copyfiles (source "l68paint") (dest #to))
+(copyfiles (source "l68map") (dest #to))
 (copyfiles (source "l68kn.lib") (dest #to))
 (copyfiles (source "l68kn.hlp") (dest #to))
 (complete 65)
@@ -69,6 +67,7 @@
 (working "Copying the icons")
 (copyfiles (source "l68ide.info") (dest #to))
 (copyfiles (source "l68paint.info") (dest #to))
+(copyfiles (source "l68map.info") (dest #to))
 ; the editor gives it to the programs on the disks that it makes
 (copyfiles (source "program.icon") (dest #to))
 (copyfiles (source "l68wb.icon") (dest #to) (newname "l68wb.info"))
@@ -86,6 +85,33 @@
 		)
 	)
 )
+(complete 90)
+
+; the compiler for the Shell is here in the unpacked archive; of the floppies it is on the second one
+(set #shell (exists "l68knc" (noreq)))
+(if #shell
+	(copyfiles (source "l68knc") (dest #to))
+	(if
+		(set #shell
+			(askbool
+				(prompt "\nThe second disk, L68KN2, has the compiler for the Shell, l68knc. Copy it too?")
+				(help "The editor compiles by itself and does not need it. l68knc is for the Shell and for very long "
+				      "programs. The disk is the file l68kn2.adf beside l68kn.adf.")
+				(choices "Copy" "Skip")
+				(default 1)
+			)
+		)
+		(
+			(askdisk
+				(prompt "Please put in the disk L68KN2.")
+				(help "It is the file l68kn2.adf beside l68kn.adf.\n\n" @askdisk-help)
+				(dest "L68KN2")
+			)
+			(working "Copying the compiler for the Shell")
+			(copyfiles (source "L68KN2:l68knc") (dest #to))
+		)
+	)
+)
 (complete 95)
 
 (startup @app-name
@@ -99,7 +125,8 @@
 (message "\nL68KN is installed.\n\n"
          "l68wb: the editor on a screen beside the Workbench\n"
          "l68ide: the editor with the whole display for itself\n"
-         "l68paint: sprites and small pictures\n\n"
-         (if #shell "" "The compiler for the Shell, l68knc, is in the archive that this floppy came from, in the drawer amiga.\n\n")
+         "l68paint: sprites and small pictures\n"
+         "l68map: maps, started by the editor\n"
+         (if #shell "l68knc: the compiler for the Shell\n\n" "\n")
          "F1 or Help opens the manual.")
 (exit)

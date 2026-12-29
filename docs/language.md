@@ -19,7 +19,7 @@ Installer of AmigaOS.
 The icon `l68wb` starts the same editor on a screen of the system, as big as the Workbench: its menus are on the right
 mouse button, the Workbench and other programs go on beside it, Amiga M goes from screen to screen.
 
-In the Shell, `l68knc prog.l68kn` writes the program `prog`. It is not on the floppy but in the drawer `amiga` of the archive.
+In the Shell, `l68knc prog.l68kn` writes the program `prog`. It is on the second disk, `L68KN2`, with the sources of L68KN.
 
 The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.
 A click on the scroll bar at the right edge turns the page, its bright part can be pulled with the mouse; the help and the lists have one too.
@@ -682,7 +682,7 @@ print("frames:", frames() - t)
 
 ## 18. Debugger, pictures, disks: the tools of the editor
 
-<!-- debugger debug breakpoint l68paint paint disk floppy shell debug_program debug_go debug_info program_args -->
+<!-- debugger debug breakpoint l68paint paint l68map map draw_map project disk floppy shell debug_program debug_go debug_info program_args -->
 
 **The debugger.** Ctrl D compiles the program for the debugger and starts it; it stops at its first statement. The source
 is at the top, with a `>` at the statement that comes next, below it are the variables: first those of the function, then the
@@ -709,12 +709,35 @@ debuggers that know them, such as MonAm; the program does not get slower by that
 Ctrl D take this one, whichever text is in front. Its name has a `*`. An error in an included file opens that file. When it is
 started without a name, the editor opens the texts of the last time again; it keeps this in `l68ide.prefs`.
 
+**Projects.** Ctrl P writes a project file, `game.l68prj`: the main program, the open texts with the lines you were at, and
+the places where the debugger stops. Ctrl O opens it again, all at once, and asks before unsaved texts are lost; the
+editor keeps it up to date when you quit or open another one. So each game has its own project. It can be moved
+together with its files.
+
 **Pictures and sounds.** F6 opens the file that the line at the cursor names. For a picture this is `l68paint`, a program
 for sprites and small pictures with up to 16 colours: a row of frames that can be seen moving. If there is no such
 file yet, it begins a new one, as wide and with as many colours as the `sprite` in the line says. It writes IFF files; a
 PNG is read, too, and saved as IFF. *Build, Paint program* sets another program instead, for example
 `Work:DPaint/DPaint`, *Sound program* one for sounds. In `l68wb` they run beside the editor. For an `include` F6
 opens the text.
+
+**Maps.** `asset level = map("level.map")` puts a map made of tiles into the program. F6 in this line opens it in `l68map`:
+choose a tile below, draw above. The first time it asks for the picture with the tiles, all of the same size, one beside
+the other. A tile can have flags, 1 to 8 (key G), that your program looks at, for example 1 for "in the way":
+
+```lua
+asset tiles = image("assets/tiles.png")
+asset village = map("assets/village.map")
+screen(320, 256, 5)
+image_palette(tiles)
+draw_map(village, tiles, 0, 0, 5, 2, 20, 16)   -- 20 x 16 cells from 5, 2
+if (map_flags(village, 9, 4) & 1) ~= 0 then print("a wall") end
+map_set(village, 9, 4, 0)                       -- nothing there any more
+```
+
+`map_flags` takes the column and row of a cell: with tiles of 16 pixels a figure at `x`, `y` is in the cell `x / 16`, `y / 16`.
+Tile 1 is the first one of the picture, 0 is nothing. A map can also be read while the program runs, for a game with many
+levels: `file_load` it into an array and give `addr(array) + 16` to these functions.
 
 **A disk of your own.** F8 writes the program to a floppy that starts it, with pictures and sounds, since they are a part
 of the program. All that is in a drawer named `disk` beside the source goes onto it as well: files that the program
@@ -764,7 +787,7 @@ If **nothing is seen**, the colour may be 0 or black, or `flip()` is missing aft
 | structs and classes | 62 |
 | include | 6 files deep, 38 files |
 | program in the editor (1 MB) | 90,000 characters with all files, 90,000 bytes of code |
-| program for `l68knc` in the Shell | 200,000 characters, 160,000 bytes of code |
+| program for `l68knc` in the Shell | 330,000 characters, 220,000 bytes of code |
 | picture | 1024 x 1024; sample 131,070 bytes |
 | screen | seen: 640 x 256; `big_screen` 960 x 1000 |
 | texts in the editor | 6, each up to 59,000 characters |

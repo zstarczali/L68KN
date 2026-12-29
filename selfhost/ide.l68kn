@@ -478,6 +478,7 @@ function drawstatus()
     if filename == "" then s = " (no name)" end
     if changed then s = s .. " *" end
     s = s .. "   Line " .. curline + 1 .. "  Column " .. cur - linestart(cur) + 1
+    if project ~= "" then s = s .. "   " .. project end
     if message ~= "" then s = " " .. sub(message, 0, 78) end
     bar(status, s)
 end
@@ -987,7 +988,7 @@ function readnames() -> bool
         elseif dir_is_dir() then
             addname(1, s .. "/")
         elseif len(s) > 6 then
-            if lower(sub(s, len(s) - 6, 6)) == ".l68kn" then addname(2, s) end
+            if lower(sub(s, len(s) - 6, 6)) == ".l68kn" or isproject(s) then addname(2, s) end
         end
     end
     dir_close()
@@ -2101,19 +2102,19 @@ end
 
 -- the key each entry stands for
 word menukey[4][10] = {
-    {14, 15, 19, 1, 23, 0x153, 17},
+    {14, 15, 19, 1, 23, 0x153, 16, 0x405, 17},
     {26, 24, 3, 22, 6, 0x152, 5, 7, 0x151, 12},
     {2, 18, 4, 0x158, 11, 0x157, 0x155, 0x403, 0x404},
     {0x150, 0x402, 0x401}
 }
 string menutext[4][10] = {
-    {"New          Ctrl N", "Open...      Ctrl O", "Save         Ctrl S", "Save as...   Ctrl A", "Close        Ctrl W", "Next text    F4", "Quit         Ctrl Q"},
+    {"New          Ctrl N", "Open...      Ctrl O", "Save         Ctrl S", "Save as...   Ctrl A", "Close        Ctrl W", "Next text    F4", "Save project Ctrl P", "Close project", "Quit         Ctrl Q"},
     {"Undo         Ctrl Z", "Cut          Ctrl X", "Copy         Ctrl C", "Paste        Ctrl V", "Find...      Ctrl F", "Find next    F3", "Replace...   Ctrl E", "Go to line   Ctrl G", "Functions    F2", "Format code  Ctrl L"},
     {"Build        Ctrl B", "Run          Ctrl R", "Debug        Ctrl D", "Stop here    F9", "Main program Ctrl K", "Make disk... F8", "Open file    F6", "Paint program...", "Sound program..."},
     {"Help         F1", "Contents", "About"}
 }
 string menuname[] = {"File", "Edit", "Build", "Help"}
-byte menulen[] = {7, 10, 9, 3}
+byte menulen[] = {9, 10, 9, 3}
 byte menux[] = {0, 7, 14, 22}
 
 function menu(long m, bool bymouse) -> long
@@ -2331,7 +2332,11 @@ function command(long k) -> bool
     elseif k == 15 then
         s = choosefile()
         forget()
-        if s ~= "" then openbeside(s) end
+        if isproject(s) then openproject(s) elseif s ~= "" then openbeside(s) end
+    elseif k == 16 then
+        saveproject()
+    elseif k == 0x405 then
+        closeproject()
     elseif k == 23 then
         if keepchanges() then closetab() end
     elseif k == 0x153 then
@@ -2495,17 +2500,19 @@ end
 mem_copy(libfile, src, libsize)
 readlib(libsize)
 libnames = nsym
-if first ~= "" then
+readprefs(first == "")
+if isproject(first) then
+    readproject(first)
+elseif first ~= "" then
     opentext(first)
     filename = first
 end
-readprefs(first == "")
 if not go then
     closewindow(max(200 - (frames() - shown), 1))
     endsplash()
 end
 fullscreen()
-if go and message == "" then runprogram() end
+if go and (message == "" or project ~= "") then runprogram() end
 if message == "" then message = "Welcome to L68KN!  Ctrl O: open a program, Ctrl R: run it, F1: help" end
 show()
 long n = 0

@@ -1,5 +1,6 @@
 -- remember.l68kn -- what the editor remembers from one time to the next, in l68ide.prefs
 -- beside it: the main program, the open texts and the programs for pictures and sounds.
+-- A project file, .l68prj, has the first two and where the debugger stops.
 -- And: opening what the line at the cursor names. ide.l68kn includes it.
 
 string painter                  -- the command for pictures, "": our own l68paint
@@ -7,8 +8,26 @@ string player                   -- and for sounds
 string prefsdir                 -- where the file is
 const PREFSIZE = 4000
 
-function setpref(string line1, bool files)
+string project                  -- the project file, "": none is open
+
+-- a path in a project file begins at its directory
+function joined(string dir, string v) -> string
+    if find(v, ":") ~= NOT_FOUND then return v end
+    return dir .. v
+end
+
+function relative(string dir, string v) -> string
+    string s = whole(v)
+    string d
+    if dir == "*" then return s end     -- not to a directory
+    d = dir_path(dir)
+    if d ~= "" and lower(sub(s, 0, len(d))) == lower(d) then return sub(s, len(d), 120) end
+    return s
+end
+
+function setpref(string line1, string dir, bool files)
     long i = find(line1, "=")
+    long n = 0
     string s
     string v
     if i == NOT_FOUND then return end
@@ -17,23 +36,40 @@ function setpref(string line1, bool files)
     if s == "paint" then painter = v end
     if s == "sound" then player = v end
     if not files or v == "" then return end
-    if s == "main" then
-        if file_size(v) >= 0 then mainprog = v end
+    if s == "project" then
+        if file_size(v) >= 0 then readproject(v) end
+        return
     end
-    if s == "text" then
-        if file_size(v) >= 0 then openbeside(v) end
+    -- a line of the text behind its name
+    i = find(v, "|")
+    if i ~= NOT_FOUND then
+        n = val(sub(v, i + 1, 9))
+        v = sub(v, 0, i)
+    end
+    v = joined(dir, v)
+    if file_size(v) < 0 then return end
+    if s == "main" then mainprog = v end
+    if s == "text" or s == "front" then
+        openbeside(v)
+        if n > 1 and lower(filename) == lower(v) then gotoline(n) end
+    end
+    if s == "stop" and nbreak < MAXBREAK then
+        openbeside(v)
+        if lower(filename) == lower(v) then
+            breaktab[nbreak] = tab
+            breakline[nbreak] = n - 1
+            nbreak += 1
+        end
     end
 end
 
 -- files: open the texts too
-function readprefs(bool files)
+function readstate(string name, string dir, bool files)
     long n
     long p = 0
     string s
-    nclip = 0
-    prefsdir = ""
-    if file_size("progdir:l68kn.hlp") >= 0 then prefsdir = "progdir:" end
-    n = file_load(prefsdir .. "l68ide.prefs", clip, PREFSIZE)
+    nclip = 0                           -- its memory is used here
+    n = file_load(name, clip, PREFSIZE)
     while p < n do
         s = ""
         while p < n and clip[p] ~= 10 do
@@ -41,8 +77,20 @@ function readprefs(bool files)
             p += 1
         end
         p += 1
-        setpref(s, files)
+        setpref(s, dir, files)
     end
+end
+
+function readproject(string name)
+    project = name
+    readstate(name, dirof(name), true)
+    message = "Project " .. name
+end
+
+function readprefs(bool files)
+    prefsdir = ""
+    if file_size("progdir:l68kn.hlp") >= 0 then prefsdir = "progdir:" end
+    readstate(prefsdir .. "l68ide.prefs", "", files)
 end
 
 long prefat
@@ -60,26 +108,114 @@ function whole(string name) -> string
     return s .. sub(name, len(dirof(name)), 60)
 end
 
-function writeprefs()
-    string s
-    prefat = 0
-    nclip = 0                   -- its memory is used here
-    putpref("paint", painter)
-    putpref("sound", player)
-    putpref("main", whole(mainprog))
+function textname(long t) -> string
+    if t == tab then return filename end
+    return tabname[t]
+end
+
+-- the main program, the texts and where the debugger stops
+function putstate(string dir)
+    long n
+    if mainprog ~= "" then putpref("main", relative(dir, mainprog)) end
     for i = 0, ntab - 1 do
-        s = tabname[i]
-        if i == tab then s = filename end
-        if s ~= "" then putpref("text", whole(s)) end
+        n = tabcurline[i]
+        if i == tab then n = curline end
+        if textname(i) ~= "" then putpref("text", relative(dir, textname(i)) .. "|" .. (n + 1)) end
     end
-    -- the same again needs no writing; the old one is behind the new one in clip
-    if file_load(prefsdir .. "l68ide.prefs", addr(clip) + PREFSIZE, PREFSIZE) == prefat then
+    for i = 0, nbreak - 1 do
+        if textname(breaktab[i]) ~= "" then putpref("stop", relative(dir, textname(breaktab[i])) .. "|" .. (breakline[i] + 1)) end
+    end
+    if ntab > 1 and filename ~= "" then putpref("front", relative(dir, filename)) end
+end
+
+-- write clip, but not the same again
+function writestate(string name) -> bool
+    if file_load(name, addr(clip) + PREFSIZE, PREFSIZE) == prefat then
         for i = 0, prefat - 1 do
             if clip[i] ~= clip[PREFSIZE + i] then break end
-            if i == prefat - 1 then return end
+            if i == prefat - 1 then return true end
         end
     end
-    file_save(prefsdir .. "l68ide.prefs", clip, prefat)
+    return file_save(name, clip, prefat)
+end
+
+function writeproject() -> bool
+    prefat = 0
+    nclip = 0
+    putstate(dirof(project))
+    return writestate(project)
+end
+
+function writeprefs()
+    if project ~= "" then writeproject() end
+    prefat = 0
+    nclip = 0
+    putpref("paint", painter)
+    putpref("sound", player)
+    if project ~= "" then putpref("project", whole(project)) else putstate("*") end
+    writestate(prefsdir .. "l68ide.prefs")
+end
+
+---------------------------------------------------------------- projects
+
+function isproject(string name) -> bool
+    return lower(sub(name, max(len(name) - 7, 0), 7)) == ".l68prj"
+end
+
+-- away with all texts, if they are saved or not wanted; the project is written
+function leaveproject() -> bool
+    if not keepchanges() or not keepothers() then return false end
+    if project ~= "" then writeproject() end
+    changed = false
+    while ntab > 1 do closetab() end
+    closetab()
+    project = ""
+    mainprog = ""
+    nbreak = 0
+    drawmenubar()
+    return true
+end
+
+function openproject(string name)
+    if not leaveproject() then return end
+    readproject(name)
+    if filename == "" then
+        alert("There is no text of the project " .. name, "Were its files moved? They begin at the directory of the project.")
+    end
+    fullscreen()
+end
+
+function saveproject()
+    string s = project
+    bool new = s == ""
+    if new then
+        if filename == "" then
+            message = "Open or write the main program first"
+            return
+        end
+        s = mainprog
+        if s == "" then s = filename end
+        s = ask("Project file:", stem(s) .. ".l68prj")
+        if s == "" then return end
+        if not isproject(s) then s = s .. ".l68prj" end
+        if mainprog == "" then mainprog = filename end
+    end
+    project = s
+    if writeproject() then
+        message = "Saved the project " .. s .. ", its main program is " .. mainprog
+    else
+        if new then project = "" end
+        alert("Cannot write " .. s, "Is the disk full or write-protected?")
+    end
+    drawmenubar()
+end
+
+function closeproject()
+    if project == "" then
+        message = "No project is open"
+    elseif leaveproject() then
+        message = "The project is closed"
+    end
 end
 
 ---------------------------------------------------------------- pictures and sounds
@@ -109,7 +245,7 @@ end
 
 -- l68paint reads what the compiler makes of a PNG; false: it could not be converted
 function unpack(string path) -> bool
-    openwindow(b_row, b_col, B_LINES + 2, 68, "For l68paint")
+    openwindow(b_row, b_col, B_LINES + 2, 68, "Pictures")
     nlog = 0
     logline("Reading the colours of " .. path, C_WORD, -2)
     srcdir = dirof(path)
@@ -161,6 +297,84 @@ function numberat(long p, long e) -> long
     return val(s)
 end
 
+-- run one of our own programs, it lies beside the editor; its exit code
+function runtool(string name, string arg) -> long
+    string tool = name
+    long r
+    if file_size(tool) < 0 then tool = "progdir:" .. name end
+    show()
+    if file_size(tool) < 0 then
+        alert(name .. " is missing", "It has to be in the directory of the editor.")
+        return -1
+    end
+    screen_close()
+    program_stack(addr(code))
+    program_args(arg)
+    r = run_program(tool)
+    openscreen()
+    mouse_show(true)
+    fullscreen()
+    message = "Back from " .. name
+    if r == -1 or r == 103 then
+        show()
+        alert("There is not enough memory for " .. name .. ".", "Close other texts (Ctrl W) or other programs.")
+    end
+    return r
+end
+
+-- the first picture that the text uses
+function firstimage() -> string
+    string s
+    long p = 0
+    long e
+    long k
+    while p < size() do
+        e = lineend(p)
+        s = linetext(p, e)
+        k = find(s, "image(\"")
+        if k ~= NOT_FOUND then
+            s = sub(s, k + 7, 120)
+            return sub(s, 0, max(find(s, "\""), 0))
+        end
+        p = e + 1
+    end
+    return ""
+end
+
+function openmap(string path)
+    string pic = ""
+    string dir = dirof(path)
+    string s = ""
+    long f = file_open(path, false)
+    -- the map knows its picture, a name beside it
+    if f ~= 0 then
+        file_seek(f, 24)
+        for i = 0, 54 do
+            clip[i] = max(file_getc(f), 0)
+        end
+        nclip = 0
+        file_close(f)
+        for i = 1, min(clip[0], 54) do pic = pic .. chr(clip[i]) end
+    end
+    if pic == "" or file_size(dir .. pic) < 0 then
+        s = dirof(filename) .. firstimage()
+        if lower(sub(s, 0, len(dir))) == lower(dir) then s = sub(s, len(dir), 120) end
+        pic = ask("Picture with the tiles:", s)
+        if pic == "" then return end
+    end
+    if file_size(dir .. pic) < 0 then
+        alert("There is no " .. dir .. pic, "")
+        return
+    end
+    show()
+    if not unpack(dir .. pic) then return end
+    if len(path) + len(dir) + len(pic) * 2 > 112 then
+        alert("These paths are too long.", "")
+        return
+    end
+    runtool("l68map", path .. "|" .. cachename(sub(dir .. pic, len(srcdir), 120), K_IMAGE) .. "|" .. pic)
+end
+
 -- open the file that the line at the cursor names
 function openasset()
     long p = linestart(cur)
@@ -169,7 +383,6 @@ function openasset()
     string s = ""
     string path
     string end1
-    string tool = "l68paint"
     string given
     long r
     long n
@@ -196,14 +409,11 @@ function openasset()
         else
             givefile(player, path)
         end
+    elseif end1 == ".map" then
+        openmap(path)
     elseif end1 == ".png" or end1 == ".iff" or end1 == ".ilbm" or end1 == ".lbm" or end1 == ".pic" then
         if painter ~= "" and file_size(path) >= 0 then
             givefile(painter, path)
-            return
-        end
-        if file_size(tool) < 0 then tool = "progdir:l68paint" end
-        if file_size(tool) < 0 then
-            alert("l68paint is missing", "It has to be in the directory of the editor.")
             return
         end
         show()
@@ -231,18 +441,8 @@ function openasset()
         elseif n == 0 then
             n = 3
         end
-        screen_close()
-        program_stack(addr(code))
-        program_args(given .. "|" .. r .. "|" .. n)
-        r = run_program(tool)
-        openscreen()
-        mouse_show(true)
-        fullscreen()
-        message = "Back from l68paint"
-        if r == -1 or r == 103 then
-            show()
-            alert("There is not enough memory for l68paint.", "Close other texts (Ctrl W) or other programs.")
-        elseif end1 == ".png" and r == 1 then
+        r = runtool("l68paint", given .. "|" .. r .. "|" .. n)
+        if end1 == ".png" and r == 1 then
             show()
             if confirm("It was saved as " .. stem(s) .. ".iff. Use this one in the program?") then
                 change(from + 1, len(s), stem(s) .. ".iff")

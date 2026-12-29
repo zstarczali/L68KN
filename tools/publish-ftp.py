@@ -19,7 +19,7 @@ import urllib.request
 
 WORKFLOW = '.github/workflows/release.yml'
 ARCHIVE = re.compile(r'^l68kn-(\d+)\.(\d+)\.(\d+)(?:-[a-z0-9]+)+\.(?:zip|tar\.gz)$', re.IGNORECASE)
-DOCUMENTS = {'README.txt', 'CHANGELOG.md', 'LICENSE', 'SHA256SUMS.txt', 'manual.pdf', 'l68kn.adf'}
+DOCUMENTS = {'README.txt', 'CHANGELOG.md', 'LICENSE', 'SHA256SUMS.txt', 'manual.pdf', 'l68kn.adf', 'l68kn2.adf'}
 REQUIRED_PLATFORMS = ['windows-x64', 'windows-arm64', 'macos-x64', 'macos-arm64',
                       'linux-x64', 'linux-arm64', 'amiga']
 

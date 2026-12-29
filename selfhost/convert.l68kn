@@ -10,6 +10,7 @@ const K_IMAGE = 1
 const K_SPRITE = 2
 const K_SAMPLE = 3
 const K_MUSIC = 4
+const K_MAP = 5
 const WINDOW = 32768
 const ROWMAX = 8200
 const SLOTS = 2048          -- a hash table for colours in fixpos and callpos
@@ -1240,6 +1241,35 @@ function module(string name) -> long
     return (total + 1) & -2
 end
 
+-- a map of l68map goes into the program as it is, without the first 16 bytes
+function mapfile(string name) -> long
+    long at1 = 0
+    long total = 0
+    long n
+    if not plat_open(name) then
+        err("cannot read " .. name)
+        return 0
+    end
+    repeat
+        n = plat_read()
+        if at1 == 0 then
+            if n > 19 and inbuf[0] == 'L' and inbuf[1] == '6' and inbuf[2] == '8' and inbuf[3] == 'T' then
+                total = 320 + ((inbuf[16] << 8) | inbuf[17]) * ((inbuf[18] << 8) | inbuf[19])
+            end
+            if total == 0 then
+                err("this is not a map of l68map")
+                return 0
+            end
+            if not plat_out(total) then return 0 end
+        end
+        for i = 0, n - 1 do
+            if at1 + i >= 16 and at1 + i < 16 + total then plat_put(at1 + i - 16, inbuf[i]) end
+        end
+        at1 += n
+    until n <= 0
+    return total
+end
+
 -- convert a file; the size of the result, 0 after an error
 function convert(long kind, string name) -> long
     -- a sprite: 2 + 8 * (0 to 2: 16, 32, 64 pixels wide; 3 more: 15 colours)
@@ -1249,6 +1279,7 @@ function convert(long kind, string name) -> long
     if kind > 24 then cvsprcol = 15 end
     if kind == K_SAMPLE then return sound(name) end
     if kind == K_MUSIC then return module(name) end
+    if kind == K_MAP then return mapfile(name) end
     return picture(name)
 end
 

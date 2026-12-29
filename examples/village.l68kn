@@ -1,0 +1,54 @@
+-- village.l68kn -- a map made with l68map: walk with the joystick or the cursor keys
+--
+--  * asset village = map("..."): F6 in this line opens it in l68map
+--  * draw_map shows the part of the map that is on the screen
+--  * map_flags: 1 is in the way, 2 is a chest; the flags were given to the tiles in l68map
+--  * Esc ends
+asset tiles = image("assets/tiles.png")
+asset village = map("assets/village.map")
+const COLS = 20
+const ROWS = 15
+long x = 8
+long y = 9
+long chests = 0
+long most = 0
+
+screen(320, 256, 5)
+image_palette(tiles)
+double_buffer()
+for row = 0, map_height(village) - 1 do
+    for col = 0, map_width(village) - 1 do
+        if map_flags(village, col, row) == 2 then most += 1 end
+    end
+end
+
+while not key(KEY_ESC) do
+    long nx = x
+    long ny = y
+    long j = joy(1)
+    if key(KEY_LEFT) or (j & JOY_LEFT) ~= 0 then nx -= 1
+    elseif key(KEY_RIGHT) or (j & JOY_RIGHT) ~= 0 then nx += 1
+    elseif key(KEY_UP) or (j & JOY_UP) ~= 0 then ny -= 1
+    elseif key(KEY_DOWN) or (j & JOY_DOWN) ~= 0 then ny += 1 end
+    if map_flags(village, nx, ny) == 2 then
+        chests += 1
+        map_set(village, nx, ny, 1)             -- grass where it was
+        beep(0, 69, 6)
+    end
+    if map_get(village, nx, ny) ~= 0 and (map_flags(village, nx, ny) & 1) == 0 then
+        x = nx
+        y = ny
+    end
+    long left = clamp(x - COLS / 2, 0, map_width(village) - COLS)
+    long top = clamp(y - ROWS / 2, 0, map_height(village) - ROWS)
+    draw_map(village, tiles, 0, 16, left, top, COLS, ROWS)
+    fill_circle((x - left) * 16 + 8, (y - top) * 16 + 24, 6, 0)
+    fill_circle((x - left) * 16 + 7, (y - top) * 16 + 23, 5, 31)
+    ink(31)
+    paper(0)
+    at(0, 1)
+    write("Chests: ", chests, " of ", most)
+    flip()
+    pause(3)
+end
+exit(0)

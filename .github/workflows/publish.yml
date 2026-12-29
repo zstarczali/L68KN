@@ -4,7 +4,7 @@ name: publish
 # Leave the run ID empty to take the latest successful release run. Needs the FTP_PASSWORD repository secret.
 #
 # Uploaded: l68kn-<version>-<platform>.zip / .tar.gz (listed by the site's downloads/L68KN/index.php and served by
-# download.php?file=l68kn-...), l68kn.adf, manual.pdf, README.txt, CHANGELOG.md, LICENSE and SHA256SUMS.txt.
+# download.php?file=l68kn-...), l68kn.adf, l68kn2.adf, manual.pdf, README.txt, CHANGELOG.md, LICENSE and SHA256SUMS.txt.
 # Archives of older versions are removed from the target directory, everything else there is kept.
 
 on:
@@ -57,7 +57,7 @@ jobs:
         run: |
           v=$(grep -m1 '^version' src/compiler/Cargo.toml | cut -d'"' -f2)
           mkdir files
-          cp artifacts/l68kn-"$v"-*.zip artifacts/l68kn-"$v"-*.tar.gz artifacts/l68kn.adf artifacts/manual.pdf files/
+          cp artifacts/l68kn-"$v"-*.zip artifacts/l68kn-"$v"-*.tar.gz artifacts/l68kn*.adf artifacts/manual.pdf files/
           sed "s/@VERSION@/$v/g; s/@PLATFORM@/all platforms/g" src/tools/README.txt > files/README.txt
           cp src/CHANGELOG.md src/LICENSE files/
           cd files && sha256sum l68kn* > SHA256SUMS.txt

@@ -29,7 +29,7 @@
 <p align="center">
   <a href="docs/language.md"><img alt="manual: English" src="https://img.shields.io/badge/manual-English-0a7bbb"></a>
   <a href="docs/library.md"><img alt="library: all functions" src="https://img.shields.io/badge/library-all%20functions-0a7bbb"></a>
-  <a href="examples/"><img alt="examples: 42 programs" src="https://img.shields.io/badge/examples-42%20programs-2ea44f"></a>
+  <a href="examples/"><img alt="examples: 43 programs" src="https://img.shields.io/badge/examples-43%20programs-2ea44f"></a>
 </p>
 
 A statically typed, Lua-like language that compiles to native 68000 machine code for the Commodore Amiga.
@@ -90,7 +90,8 @@ beside it, and Amiga M goes from screen to screen.
 | Ctrl D | debugger: steps, places to stop, variables; F10 stops a running program |
 | F9 | the debugger stops at this line |
 | Ctrl K | main program: Ctrl R, B and D take this text, whichever is in front |
-| F6 | open the file the line names: pictures in `l68paint` or a program of your choice, sounds, included texts |
+| Ctrl P | save the project: main program, open texts, places to stop; Ctrl O opens it again |
+| F6 | open the file the line names: maps in `l68map`, pictures in `l68paint` or a program of your choice, sounds, included texts |
 | F8 | write the program to a floppy that starts it, or to an `.adf` file |
 | Ctrl X, C, V, Z | cut, copy, paste, undo; without a selection X and C take the line |
 | Shift + cursor keys, mouse | select |
@@ -100,9 +101,9 @@ beside it, and Amiga M goes from screen to screen.
 | F10 or mouse | menus |
 
 With these keys nothing needs a PC. `l68paint` is a small program for sprites and pictures of up to 16 colours, with frames
-that can be seen moving; it reads and writes IFF ILBM. The [manual](docs/language.md) has a chapter about all of this.
+that can be seen moving; it reads and writes IFF ILBM. `l68map` makes maps from the tiles of a picture. The [manual](docs/language.md) has a chapter about all of this.
 
-`l68knc prog.l68kn [output]`, in the drawer `amiga` of a release, is the same compiler for the Shell, `-g` in front adds lines and names for debuggers such as
+`l68knc prog.l68kn [output]`, on the second floppy `l68kn2.adf` with all sources, is the same compiler for the Shell, `-g` in front adds lines and names for debuggers such as
 MonAm. It has bigger tables, needs about 1 MB of
 free memory, and can compile itself.
 
@@ -111,7 +112,7 @@ free memory, and can compile itself.
 You need [Rust](https://rustup.rs) and Python 3.
 
 ```sh
-sh tools/build.sh                                  # everything into dist/, with the floppy l68kn.adf
+sh tools/build.sh                                  # everything into dist/, with the floppies l68kn.adf, l68kn2.adf
 cd compiler && cargo test                          # all tests, some seconds
 dist/l68knc prog.l68kn                             # an Amiga program: prog
 dist/l68knc prog.l68kn --adf prog.adf              # and a floppy that starts it
@@ -150,6 +151,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `objects.l68kn` | balls over a picture: `bob`, `bobs_restore` |
 | `flip.l68kn` | mirrored pictures (`draw_image_flip` with `FLIP_X`, `FLIP_Y`) |
 | `tiles.l68kn` | a map drawn from the tiles of one picture (`draw_image_part`) |
+| `village.l68kn` | a map made with `l68map`: `draw_map`, `map_flags` |
 | `bigmap.l68kn` | a big array: a cave of 720 x 22 cells made by chance |
 | `scroll.l68kn` | a landscape that scrolls 2 pixels in every frame |
 | `world.l68kn` | a world of 640 x 512 pixels: `big_screen`, `scroll_to` |

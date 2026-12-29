@@ -364,6 +364,30 @@
    "image_palette(picture)",
    "Take over the colours of a picture."
   ],
+  "draw_map": [
+   "draw_map(map, picture, x, y, column, row, columns, rows)",
+   "Draw a part of a map asset with the tiles of a picture: so many cells from this one on. Cells with 0 stay free."
+  ],
+  "map_get": [
+   "map_get(map, column, row) -> long",
+   "The tile in this cell: 0 nothing, 1 the first one of the picture. 0 outside the map."
+  ],
+  "map_set": [
+   "map_set(map, column, row, tile)",
+   "Another tile in this cell; draw_map shows it."
+  ],
+  "map_flags": [
+   "map_flags(map, column, row) -> long",
+   "The flags that l68map gave to the tile there, 1 + 2 + 4 ... + 128."
+  ],
+  "map_width": [
+   "map_width(map) -> long",
+   "The width of a map in cells."
+  ],
+  "map_height": [
+   "map_height(map) -> long",
+   "The height in cells."
+  ],
   "sprite_set": [
    "sprite_set(n, asset, frame) -> bool",
    "Give hardware sprite 0-7 a picture. 0+1, 2+3, 4+5 and 6+7 share colours; 0 is the mouse pointer. A picture with 15 colours takes such a pair. False if it is wider than sprite_width."

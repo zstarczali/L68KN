@@ -26,7 +26,7 @@ const HELP: &str = "l68knc - the L68KN compiler for the Amiga (OCS and AGA)
       sprite32x15 and sprite64x15 have 15 colours
   l68knc --functions
       list the library
-  l68knc --disk out.adf [--boot command] [name-on-disk=file]...
+  l68knc --disk out.adf [--label name] [--boot command] [name-on-disk=file]...
       make a floppy
 ";
 
@@ -95,7 +95,11 @@ fn run(args: &[String]) -> Result<(), String> {
             write(&to, &compiler::convert(k, p).map_err(|e| format!("{file}: {e}"))?)
         }
         ["--disk", out, rest @ ..] => {
-            let mut d = adf::Disk::new("L68KN");
+            let (label, rest) = match rest {
+                ["--label", l, r @ ..] => (*l, r),
+                r => ("L68KN", r),
+            };
+            let mut d = adf::Disk::new(label);
             let mut it = rest.iter();
             while let Some(x) = it.next() {
                 if *x == "--boot" {
