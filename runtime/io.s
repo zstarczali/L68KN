@@ -185,9 +185,9 @@ rt_handler:
 	export inkey,()l		; the next key: a character, 256 + raw code of a special key, or 0
 inkey:	bsr rt_need_screen
 	bsr rt_poll
-	move.l rt_pick(a4),d0		; from a menu
+	st rt_wasked(a4)
+	bsr rt_event_get		; from a menu, a button, the window
 	beq.s .keys
-	clr.l rt_pick(a4)
 	clr.l rt_lastq(a4)
 	rts
 .keys:
@@ -237,8 +237,10 @@ inkey:	bsr rt_need_screen
 wait_key:
 	bsr inkey
 	tst.l d0
-	beq.s wait_key
-	rts
+	bne.s .key
+	bsr rt_sleep			; let the others work
+	bra.s wait_key
+.key:	rts
 
 	export key_shift,()b		; was Shift held with the last key of inkey()?
 key_shift:
@@ -350,7 +352,11 @@ any_key:
 
 ; wait until a key, the left mouse button or the fire button is pressed
 rt_waitany:
-	move.l rt_qin(a4),rt_qout(a4)
+	tst.l rt_wbwin(a4)
+	beq.s .wait
+	tst.b rt_wasked(a4)
+	bne.s .done
+.wait:	move.l rt_qin(a4),rt_qout(a4)
 	clr.l rt_mclick(a4)
 .l:	bsr rt_poll
 	bsr rt_idle
@@ -359,10 +365,12 @@ rt_waitany:
 	bne.s .go
 	tst.l rt_mclick(a4)
 	bne.s .go
+	bsr rt_event_get
+	bne.s .go
 	btst #7,$bfe001
 	bne.s .l
 .go:	move.l rt_qin(a4),rt_qout(a4)
-	rts
+.done:	rts
 
 	export joy,(l)l			; port 1 (joystick) or 0 (mouse port)
 	const JOY_UP,1
@@ -1250,6 +1258,9 @@ dir_path:
 	lea rt_cbuf2+255(a4),a3		; the path grows to the front
 	move.l d0,d4
 	beq rt_dos_out
+; the path of the directory with the lock d4, which is given back, to the string at 8(sp)
+rt_lockpath:
+	lea rt_cbuf2+255(a4),a3
 .up:	move.l d4,d1
 	lea rt_fib(a4),a0
 	move.l a0,d2

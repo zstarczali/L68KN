@@ -20,7 +20,6 @@
 	var rt_idlefr,4
 	var rt_menus,4			; the first menu
 	var rt_menu,4			; the last one
-	var rt_pick,4			; what was chosen, for inkey
 
 rt_topaz:	dc.b "topaz.font",0
 	even
@@ -178,6 +177,23 @@ rt_topazattr:
 rt_sysscreen:
 	movem.l d0-d2,rt_want(a4)
 	bsr screen_close
+	bsr.s rt_sysinit
+	tst.l d0
+	beq.s .bad
+	move.l rt_want+8(a4),d0
+	move.l d0,rt_depth(a4)
+	move.l d0,rt_nplanes(a4)
+	bsr rt_sysopen
+	tst.l rt_sysscr(a4)
+	beq.s .close
+	moveq #1,d0
+	rts
+.close:	bsr screen_close
+.bad:	moveq #0,d0
+	rts
+
+; the state of a screen that has no bitplanes of ours; d0 = 0: no memory
+rt_sysinit:
 	tst.b rt_palset(a4)
 	bne.s .pal
 	bsr rt_defpal
@@ -195,17 +211,8 @@ rt_sysscreen:
 	move.l d0,rt_bobn(a4)
 	move.b d0,rt_dual(a4)
 	move.b d0,rt_mode(a4)
-	move.l rt_want+8(a4),d0
-	move.l d0,rt_depth(a4)
-	move.l d0,rt_nplanes(a4)
-	bsr rt_sysopen
-	tst.l rt_sysscr(a4)
-	beq.s .close
 	moveq #1,d0
-	rts
-.close:	bsr screen_close
-.bad:	moveq #0,d0
-	rts
+.bad:	rts
 
 ; the screen, the window, the font, the colours; rt_sysscr stays 0 if it does not work
 rt_sysopen:
@@ -341,37 +348,11 @@ rt_sysopen:
 	move.l d0,a0
 	move.l 50(a0),a1		; wd_RPort
 	move.l a1,rt_sysrp(a4)
-	move.l rt_menus(a4),d0
-	beq.s .nomenu
-	move.l d0,a1
-	jsr -264(a6)			; SetMenuStrip
-.nomenu:
-	bsr rt_topazattr
-	move.l a1,a0
-	move.l rt_gfx(a4),a6
-	jsr -72(a6)			; OpenFont
-	move.l d0,rt_sysfont(a4)
-	beq.s .nofont
-	move.l d0,a0
-	move.l rt_sysrp(a4),a1
-	jsr -66(a6)			; SetFont
-.nofont:
+	moveq #0,d5
+	bsr rt_menupen
+	bsr.s rt_sysready
 	moveq #0,d7
-.col:	move.w d7,d0
-	lsl.w #2,d0
-	lea rt_pal(a4),a0
-	move.l 0(a0,d0.w),d1
-	move.w d7,d0
-	bsr rt_syscol
-	addq.w #1,d7
-	moveq #1,d0
-	move.w rt_depth+2(a4),d1
-	lsl.w d1,d0
-	cmp.w d0,d7
-	bne.s .col
-	bsr rt_input_on
-	st rt_on(a4)
-	rts
+	bra.s .col
 .scr:	move.l rt_sysscr(a4),a0
 	clr.l rt_sysscr(a4)
 	jsr -66(a6)			; CloseScreen
@@ -385,11 +366,51 @@ rt_sysopen:
 	dbra d0,.c
 	lea rt_new(a4),a0
 	rts
+.col:	move.w d7,d0
+	lsl.w #2,d0
+	lea rt_pal(a4),a0
+	move.l 0(a0,d0.w),d1
+	move.w d7,d0
+	bsr rt_syscol
+	addq.w #1,d7
+	moveq #1,d0
+	move.w rt_depth+2(a4),d1
+	lsl.w d1,d0
+	cmp.w d0,d7
+	bne.s .col
+	rts
+
+; the window rt_syswin is open: its menus and letters, the input
+rt_sysready:
+	move.l rt_menus(a4),d0
+	beq.s .nomenu
+	move.l d0,a1
+	move.l rt_syswin(a4),a0
+	move.l rt_intui(a4),a6
+	jsr -264(a6)			; SetMenuStrip
+.nomenu:
+	bsr rt_topazattr
+	move.l a1,a0
+	move.l rt_gfx(a4),a6
+	jsr -72(a6)			; OpenFont
+	move.l d0,rt_sysfont(a4)
+	beq.s .nofont
+	move.l d0,a0
+	move.l rt_sysrp(a4),a1
+	jsr -66(a6)			; SetFont
+.nofont:
+	bsr rt_input_on
+	st rt_on(a4)
+	rts
 ; dark on light, whatever the program's colours are: 0 is the background, 1 the ink
 rt_syspens:	dc.w 0,1,1,1,0,1,0,0,1,0,1,0,-1
 
 rt_sysclose:
-	move.l rt_intui(a4),a6
+	tst.l rt_wbwin(a4)
+	beq.s .own
+	bsr rt_wbclose
+	bra.s .font
+.own:	move.l rt_intui(a4),a6
 	tst.l rt_menus(a4)
 	beq.s .nomenu
 	move.l rt_syswin(a4),a0
@@ -401,7 +422,7 @@ rt_sysclose:
 	move.l rt_sysscr(a4),a0
 	clr.l rt_sysscr(a4)
 	jsr -66(a6)			; CloseScreen
-	move.l rt_sysfont(a4),d0
+.font:	move.l rt_sysfont(a4),d0
 	beq.s .nofont
 	move.l d0,a1
 	move.l rt_gfx(a4),a6
@@ -413,6 +434,8 @@ rt_sysclose:
 
 ; colour d0 of the system screen is d1 = $00RRGGBB
 rt_syscol:
+	tst.l rt_wbwin(a4)
+	bne rt_wcolour
 	move.l rt_sysscr(a4),a0
 	lea 44(a0),a0			; its ViewPort
 	and.l #255,d0
@@ -445,6 +468,7 @@ rt_syscol:
 
 ; pen d0 for the drawing that follows -> a6 = graphics, a1 = the RastPort
 rt_syspen:
+	bsr rt_pen
 	move.l rt_gfx(a4),a6
 	move.l rt_sysrp(a4),a1
 	jsr -342(a6)			; SetAPen
@@ -480,18 +504,36 @@ rt_sysfill:
 	move.l d1,d6
 	move.l d4,d0
 	bsr.s rt_syspen
-	move.l d5,d0
-	move.l d6,d1
+	move.l rt_wox(a4),d0
+	move.l rt_woy(a4),d1
+	add.l d0,d2
+	add.l d1,d3
+	add.l d5,d0
+	add.l d6,d1
 	jsr -306(a6)			; RectFill
 .no:	movem.l (sp)+,d0-d7/a0-a6
 	rts
 
 ; d0, d1 to d2, d3 in colour d4
 rt_sysline:
+	tst.l rt_wbwin(a4)
+	beq.s .in
+	cmp.l rt_vw(a4),d0		; a window has a border around it
+	bcc rt_linesoft
+	cmp.l rt_vw(a4),d2
+	bcc rt_linesoft
+	cmp.l rt_vh(a4),d1
+	bcc rt_linesoft
+	cmp.l rt_vh(a4),d3
+	bcc rt_linesoft
+.in:	add.l rt_wox(a4),d0
+	add.l rt_woy(a4),d1
+	add.l rt_wox(a4),d2
+	add.l rt_woy(a4),d3
 	move.l d0,d5
 	move.l d1,d6
 	move.l d4,d0
-	bsr.s rt_syspen
+	bsr rt_syspen
 	move.l d5,d0
 	move.l d6,d1
 	jsr -240(a6)			; Move
@@ -516,13 +558,17 @@ rt_sysscroll:
 	move.l rt_gfx(a4),a6
 	move.l rt_sysrp(a4),a1
 	moveq #0,d0
+	bsr rt_pen
 	jsr -348(a6)			; SetBPen
 	move.l rt_sysrp(a4),a1
 	moveq #0,d0
 	move.l d6,d1
-	moveq #0,d2
+	move.l rt_wox(a4),d2
 	move.l rt_vw(a4),d4
+	add.l d2,d4
 	subq.l #1,d4
+	add.l rt_woy(a4),d3
+	add.l rt_woy(a4),d5
 	jmp -396(a6)			; ScrollRaster
 .no:	rts
 
@@ -588,6 +634,7 @@ rt_systext:
 .mode:	jsr -354(a6)			; SetDrMd
 	move.l d2,d0
 	bmi.s .place
+	bsr rt_pen
 	move.l rt_sysrp(a4),a1
 	jsr -348(a6)			; SetBPen
 .place:	move.l rt_sysrp(a4),a1
@@ -596,6 +643,8 @@ rt_systext:
 	move.l rt_row(a4),d1
 	lsl.l #3,d1
 	addq.l #6,d1			; the baseline
+	add.l rt_wox(a4),d0
+	add.l rt_woy(a4),d1
 	jsr -240(a6)			; Move
 	move.l rt_sysrp(a4),a1
 	move.l a3,a0
@@ -612,25 +661,45 @@ rt_systext:
 rt_poll:
 	tst.l rt_syswin(a4)
 	beq .no
+	bsr rt_gdraw
 	moveq #0,d5
 .next:	move.l 4.w,a6
 	move.l rt_syswin(a4),a0
 	move.l 86(a0),a0		; wd_UserPort
-	jsr -372(a6)			; GetMsg
+	tst.l rt_gtlib(a4)
+	beq.s .plain
+	move.l rt_gtlib(a4),a6
+	jsr -72(a6)			; GT_GetIMsg
+	bra.s .got
+.plain:	jsr -372(a6)			; GetMsg
+.got:
 	tst.l d0
 	beq .done
 	move.l d0,a1
 	move.l 20(a1),d2		; im_Class
 	move.l 24(a1),d3		; code and qualifier
+	move.l 28(a1),d4		; im_IAddress
 	cmp.l #8,d2
 	bne.s .reply
 	moveq #1,d5			; the place counts where the button went down
 	move.w 32(a1),d0
 	move.w 34(a1),d1
 	bsr .place
-.reply:	jsr -378(a6)			; ReplyMsg
+.reply:	tst.l rt_gtlib(a4)
+	beq.s .rplain
+	jsr -78(a6)			; GT_ReplyIMsg
+	bra.s .replied
+.rplain:
+	jsr -378(a6)			; ReplyMsg
+.replied:
 	cmp.l #$100,d2
 	beq.s .menu
+	move.l d2,d0
+	and.l #$408,d0
+	bne.s .input
+	bsr rt_wmessage
+	bra .next
+.input:
 	lea rt_event(a4),a0
 	clr.l (a0)
 	clr.l 10(a0)
@@ -641,18 +710,19 @@ rt_poll:
 .key:	move.l d3,6(a0)
 	move.l a4,a1
 	bsr rt_handler
-	bra.s .next
+	bra .next
 .menu:	move.l d3,d0
 	swap d0
 	cmp.w #-1,d0			; nothing was chosen
-	beq.s .next
+	beq .next
 	move.l rt_menus(a4),a0
 	move.l rt_intui(a4),a6
 	jsr -144(a6)			; ItemAddress
 	tst.l d0
 	beq .next
 	move.l d0,a0
-	move.l 36(a0),rt_pick(a4)
+	move.l 36(a0),d0
+	bsr rt_event_put
 	bra .next
 .done:	tst.w d5
 	bne.s .no
@@ -660,6 +730,7 @@ rt_poll:
 	move.w 14(a0),d0
 	move.w 12(a0),d1
 .place:	ext.l d0
+	sub.l rt_wox(a4),d0
 	bpl.s .x0
 	moveq #0,d0
 .x0:	cmp.l rt_vw(a4),d0
@@ -668,6 +739,7 @@ rt_poll:
 	subq.l #1,d0
 .x1:	move.l d0,rt_mx(a4)
 	ext.l d1
+	sub.l rt_woy(a4),d1
 	bpl.s .y0
 	moveq #0,d1
 .y0:	cmp.l rt_vh(a4),d1

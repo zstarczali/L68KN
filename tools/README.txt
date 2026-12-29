@@ -15,9 +15,9 @@ WHAT IS IN THE PACKAGES
   amiga/                the same Amiga programs as files, for a hard disk:
                         l68ide (editor), l68knc (compiler for the Shell),
                         l68paint (sprites and pictures), l68map (maps made
-                        of tiles), l68kn.lib and l68kn.hlp. Keep them in one drawer,
+                        of tiles), l68win (windows for the Workbench), l68kn.lib and l68kn.hlp. Keep them in one drawer,
                         or let Install put them on your hard disk.
-  examples/             43 programs with their pictures and sounds
+  examples/             45 programs with their pictures and sounds
   docs/                 the manual (manual.pdf, language.md) and all library
                         functions (library.md)
   l68kn-@VERSION@.vsix      the VS Code extension: Extensions -> ... ->
@@ -27,8 +27,8 @@ FIRST PROGRAM ON THE AMIGA
 
   Start from l68kn.adf (a real floppy, a Gotek, or DF0 of an emulator).
   Ctrl O opens an example, Ctrl R compiles and runs it, F1 opens the manual
-  at the word under the cursor. Ctrl D debugs it, F6 draws the picture
-  or map in this line, F8 writes the program to a floppy of its own.
+  at the word under the cursor. Ctrl D debugs it, F6 opens the picture,
+  map or window in this line, F8 writes the program to a floppy of its own.
 
 ON A HARD DISK
 

@@ -7,7 +7,7 @@
 <p align="center"><em>The simplicity of Lua. The power of the 68000.</em></p>
 
 <p align="center">
-  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.4.0" src="https://img.shields.io/badge/version-1.4.0-brightgreen"></a>
+  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.5.0" src="https://img.shields.io/badge/version-1.5.0-brightgreen"></a>
   <a href="https://github.com/zstarczali/L68KN/actions/workflows/ci.yml"><img alt="build" src="https://img.shields.io/github/actions/workflow/status/zstarczali/L68KN/ci.yml?label=build"></a>
   <a href="https://github.com/zstarczali/L68KN/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/zstarczali/L68KN?color=blue"></a>
 </p>
@@ -35,7 +35,7 @@
 A statically typed, Lua-like language that compiles to native 68000 machine code for the Commodore Amiga.
 No VM, no garbage collector. One program runs on an A500 (OCS, Kickstart 1.3) and on an A1200 (AGA).
 
-Status: **1.4.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
+Status: **1.5.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
 32-bit `long`, 16.16 `fixed`, strings, multi-dimensional arrays with initialisers, structs and classes with
 inheritance and virtual methods, screens with up to 32 colours on OCS and 256 on AGA, hardware scrolling in one or two
 layers, blitter graphics (lines, circles, ellipses,
@@ -91,7 +91,7 @@ beside it, and Amiga M goes from screen to screen.
 | F9 | the debugger stops at this line |
 | Ctrl K | main program: Ctrl R, B and D take this text, whichever is in front |
 | Ctrl P | save the project: main program, open texts, places to stop; Ctrl O opens it again |
-| F6 | open the file the line names: maps in `l68map`, pictures in `l68paint` or a program of your choice, sounds, included texts |
+| F6 | open the file the line names: windows in `l68win`, maps in `l68map`, pictures in `l68paint` or a program of your choice, sounds, included texts |
 | F8 | write the program to a floppy that starts it, or to an `.adf` file; with an installer for hard disks if you like |
 | Ctrl X, C, V, Z | cut, copy, paste, undo; without a selection X and C take the line |
 | Shift + cursor keys, mouse | select |
@@ -101,7 +101,7 @@ beside it, and Amiga M goes from screen to screen.
 | F10 or mouse | menus |
 
 With these keys nothing needs a PC. `l68paint` is a small program for sprites and pictures of up to 16 colours, with frames
-that can be seen moving; it reads and writes IFF ILBM. `l68map` makes maps from the tiles of a picture. The [manual](docs/language.md) has a chapter about all of this.
+that can be seen moving; it reads and writes IFF ILBM. `l68map` makes maps from the tiles of a picture, `l68win` windows for programs that run on the Workbench. The [manual](docs/language.md) has a chapter about all of this.
 
 `l68knc prog.l68kn [output]`, on the second floppy `l68kn2.adf` with all sources, is the same compiler for the Shell, `-g` in front adds lines and names for debuggers such as
 MonAm. It has bigger tables, needs about 1 MB of
@@ -122,7 +122,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 ```
 
 `--convert` knows `image` and `sprite` (PNG, IFF ILBM; `sprite32`, `sprite16x15` ... for wide ones and 15 colours), `sample` (WAV, IFF 8SVX) and `music` (ProTracker .mod). The VS Code extension is
-`dist/l68kn-1.4.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
+`dist/l68kn-1.5.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
 
 ## Examples
 
@@ -154,6 +154,8 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `tiles.l68kn` | a map drawn from the tiles of one picture (`draw_image_part`) |
 | `village.l68kn` | a map made with `l68map`: `draw_map`, `map_flags` |
 | `bigmap.l68kn` | a big array: a cave of 720 x 22 cells made by chance |
+| `window.l68kn` | a program for the Workbench: a window, menus, buttons, a list, files |
+| `degrees.l68kn` | a window made with `l68win`: sliders, fields, a choice |
 | `scroll.l68kn` | a landscape that scrolls 2 pixels in every frame |
 | `world.l68kn` | a world of 640 x 512 pixels: `big_screen`, `scroll_to` |
 | `parallax.l68kn` | two layers that scroll without end: `dual_screen` |

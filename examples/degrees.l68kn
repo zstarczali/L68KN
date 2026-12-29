@@ -1,0 +1,45 @@
+-- degrees.l68kn -- a window that was made with the mouse: Celsius and Fahrenheit
+--
+--  * lib/degrees.win comes from l68win. F6 in the line with its name opens it there: move
+--    something, save it, and compile this program again
+--  * the names of the things in the window are constants; wait_key() returns them
+--  * gadget_value() and gadget_text() ask what the user chose, gadget_set() and
+--    gadget_set_text() change it
+--
+-- It needs the Workbench and Kickstart 2.0. Esc or the close gadget ends it.
+
+include "lib/degrees.win"
+
+long warm = 20
+
+-- the same temperature everywhere
+function show()
+    gadget_set(WARM, warm)
+    gadget_set_text(CELSIUS, str(warm))
+    gadget_set_text(FAHRENHEIT, str(warm * 9 / 5 + 32))
+end
+
+if not degrees_open() then
+    print("This program needs the Workbench.")
+    exit(20)
+end
+
+long e = 0
+repeat
+    e = wait_key()
+    if e == WARM then
+        warm = gadget_value(WARM)
+        if gadget_value(STEPS) == 1 then warm = round(warm / 5.0) * 5 end
+        show()
+    elseif e == CELSIUS then
+        warm = clamp(val(gadget_text(CELSIUS)), -30, 50)
+        show()
+    elseif e == FAHRENHEIT then
+        warm = clamp(round((val(gadget_text(FAHRENHEIT)) - 32) * 5 / 9.0), -30, 50)
+        show()
+    elseif e == KEEPIT then
+        gadget_add_line(LOG, gadget_text(DAY) .. ": " .. warm .. " degrees")
+    elseif e == WIPE then
+        gadget_clear_lines(LOG)
+    end
+until e == WINDOW_CLOSE or e == 27

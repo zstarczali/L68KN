@@ -11,9 +11,9 @@ ver = re.search(r'^version = "(.*?)"', open("compiler/Cargo.toml").read(), re.M)
 platform, exe = sys.argv[1:] or ("amiga", None)
 root = f"l68kn-{ver}-{platform}"
 files = {"l68kn.adf": "dist/l68kn.adf", "l68kn2.adf": "dist/l68kn2.adf", "amiga/l68ide": "dist/l68ide", "amiga/l68knc": "dist/l68knc-amiga",
-         "amiga/l68paint": "dist/l68paint", "amiga/l68map": "dist/l68map", "amiga/l68kn.lib": "dist/l68kn.lib", "amiga/l68kn.hlp": "dist/l68kn.hlp",
+         "amiga/l68paint": "dist/l68paint", "amiga/l68map": "dist/l68map", "amiga/l68win": "dist/l68win", "amiga/l68kn.lib": "dist/l68kn.lib", "amiga/l68kn.hlp": "dist/l68kn.hlp",
          "amiga/Install": "assets/Install"}
-for f in ["l68ide.info", "l68paint.info", "l68map.info", "program.icon", "setup.icon", "setup.script", "Install.info", "examples.info"]:
+for f in ["l68ide.info", "l68paint.info", "l68map.info", "l68win.info", "program.icon", "setup.icon", "setup.script", "Install.info", "examples.info"]:
     files["amiga/" + f] = "assets/" + f
 files["amiga/l68wb"] = "dist/l68ide"
 files["amiga/l68wb.info"] = files["amiga/l68wb.icon"] = "assets/l68wb.icon"

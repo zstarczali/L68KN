@@ -2,7 +2,7 @@
 
 Made by tools/docs.py from library.txt.
 
-## Program
+## Program and time
 
 | Function | |
 |---|---|
@@ -18,11 +18,6 @@ Made by tools/docs.py from library.txt.
 | `debug_program(name) -> long` | For debuggers: like run_program, for a program that the editor made for its debugger. -2: it has stopped at its first statement and waits. |
 | `debug_go(how) -> long` | The program goes on; -2 when it stops again. 0: to a breakpoint or F10, 1: one statement, 2: not into functions, 3: out of the function, 4: end it, 5: show its picture until a key is pressed. |
 | `debug_info() -> long` | The address of longs about the stopped program: +20 where it stands, +24 its frame (a5), +28 its small variables (a4), +36 the number of breakpoints and from +40 on their addresses, +80 its first hunk. |
-
-## Time
-
-| Function | |
-|---|---|
 | `frames() -> long` | Frames since the program started, 50 a second. |
 | `vsync()` | Wait for the next frame. |
 | `pause(n)` | Wait for n frames. |
@@ -61,6 +56,7 @@ Made by tools/docs.py from library.txt.
 | `write(...)` | Values with nothing between or behind them. |
 | `write_mem(address, length)` | Print characters from memory. |
 | `at(row, column)` | Where the next text goes; both start at 0. |
+| `text_at_pixel(x, y, text)` | Letters at any place, not only at rows and columns. What is behind them stays; it is slower than write. |
 | `ink(colour)` | The colour of letters. |
 | `paper(colour)` | The colour behind letters; TRANSPARENT draws only the letters. |
 | `text_columns() -> long` | Characters in a line of the screen. |
@@ -76,10 +72,10 @@ Made by tools/docs.py from library.txt.
 | `layer(n)` | Draw into and scroll layer 1 (in front) or 2 (behind) of a dual_screen. |
 | `scroll_to(x, y)` | This point of the screen or layer is seen in the left top corner. It costs no time. With double_buffer it happens at the next flip. |
 | `screen_close()` | Close the screen and give its memory back, for example before run_program. The next screen or print opens one again. |
-| `system_screen(title)` | screen() opens a screen of the system with this title among the others, with Kickstart 2.0 as big as the Workbench; text_columns, screen_width tell its size. It shows letters, rectangles, lines, points and scroll_lines, but no pictures, sprites and copper colours. "": screens of our own again. |
+| `system_screen(title)` | screen() opens a screen of the system with this title among the others, with Kickstart 2.0 as big as the Workbench; text_columns, screen_width tell its size. It shows letters, lines, shapes and pictures, but no objects (bob), sprites and copper colours. "": screens of our own again. For a program among others on the Workbench use open_window. |
 | `screen_back()` | Put a system screen behind the others. |
-| `menu_add(title)` | A menu for the next system screen, opened with the right mouse button. |
-| `menu_item(text, number)` | An item of the last menu; inkey() returns the number when it is chosen: 512 or more is no key. |
+| `menu_add(title)` | A menu for the next system screen or window, opened with the right mouse button. |
+| `menu_item(text, number)` | An item of the last menu; inkey() returns the number when it is chosen: 402 or more is no key. |
 | `screen_width() -> long` | The width in pixels. |
 | `screen_height() -> long` | The height in pixels. |
 | `color(number, $RRGGBB)` | Set a colour. OCS uses the upper 4 bits of each part. |
@@ -92,6 +88,34 @@ Made by tools/docs.py from library.txt.
 | `copy_screen()` | Copy the picture that is seen to the hidden screen, so that both are the same. |
 | `scroll_lines(y, lines, n)` | Move part of the screen up by n lines, down if n is negative. |
 | `scroll_pixels(y, lines, n)` | Move these lines left by n pixels (up to 15), right if n is negative. Draw the new columns at the edge yourself. |
+
+## Workbench
+
+| Function | |
+|---|---|
+| `open_window(title, width, height) -> bool` | Open a window on the Workbench, so big inside; all that draws and prints goes there. false: it does not fit or there is no memory. screen_close() closes it. |
+| `window_sizes(low_width, low_height, high_width, high_height)` | Before open_window: the user may change the size within these limits; inkey() then returns WINDOW_SIZE. 0, 0, 0, 0: it stays as it is. |
+| `window_title(text)` | Another title for the window. |
+| `add_button(number, x, y, width, text) -> bool` | A button, 14 high. inkey() and wait_key() return its number when it is pressed. All add_ functions need Kickstart 2.0, otherwise they return false. |
+| `add_checkbox(number, x, y, text, on) -> bool` | A box to check, 26 x 11, with the text on its right. |
+| `add_field(number, x, y, width, text, letters) -> bool` | A field for a text of up to so many letters (127), 14 high. Its number comes after Return; gadget_text(number) tells what is in it at any time. |
+| `add_slider(number, x, y, width, lowest, highest, value) -> bool` | A slider, 12 high; the value stands on its right. Its number comes while it is moved. |
+| `add_choice(number, x, y, width, texts, which) -> bool` | One of several texts, "Red|Green|Blue"; a click shows the next one. 0 is the first. |
+| `add_list(number, x, y, width, height) -> bool` | A list to choose a line from; gadget_add_line fills it. |
+| `gadget_add_line(number, text) -> bool` | Another line at the end of a list. |
+| `gadget_clear_lines(number)` | Empty a list. |
+| `gadget_value(number) -> long` | A checkbox: 0 or 1; a slider: its value; a choice or a list: the line, 0 is the first, -1: none. |
+| `gadget_set(number, value)` | Set what gadget_value returns. |
+| `gadget_text(number) -> string` | What is in a field, or the text of the chosen line of a choice or a list. |
+| `gadget_set_text(number, text)` | Another text in a field. |
+| `gadget_enable(number, on)` | false: it is grey and does nothing. |
+| `gadget_select(number)` | Put the cursor into a field. |
+| `gadgets_clear()` | Take all buttons, fields and so on away; cls(0) wipes what they looked like. |
+| `ask_user(text, buttons) -> long` | A small window with a text and buttons, "Save|Forget it|Cancel": which one was pressed, 1 is the first. It also works without a window of your own; 0: Kickstart 1.3, or a screen() of our own is open. |
+| `ask_file(title, name, save) -> string` | Let the user choose a file, beginning with this name; save is true if it will be written. Its path, or an empty text. Needs Kickstart 2.0 and asl.library. |
+| `icon_files() -> long` | How many files were dropped on the program's icon, or chosen together with it. |
+| `icon_file(which) -> string` | The path of one of them, 1 is the first. |
+| `icon_setting(name) -> string` | A tool type of the program's icon: for SPEED=5 the text "5", "yes" for a word alone, an empty text if there is none. |
 
 ## Drawing
 
@@ -183,7 +207,7 @@ Made by tools/docs.py from library.txt.
 | `music_channels(set)` | The channels the music may use: 1 + 2 + 4 + 8 for 0 to 3. 7 keeps channel 3 free for sound effects. |
 | `music_level(channel) -> long` | How loud the music is on this channel now, 0-64. |
 
-## Files
+## Files and memory
 
 | Function | |
 |---|---|
@@ -209,11 +233,6 @@ Made by tools/docs.py from library.txt.
 | `dir_drives()` | Start listing the drives: dir_next then returns DF0:, DH0:, RAM: ... |
 | `dir_path(name) -> string` | The whole path of a directory, such as Work:games/; "" is the current one. An empty text if there is none. |
 | `floppy(drive, command, address, length, place) -> long` | For whole tracks: a command of trackdisk.device for drive 0 to 3, the address is chip memory. 2: read, 3: write, 4: write what waits, 9: motor (length 1 or 0), 11: format, 14: is no disk in the drive?, 15: is it write-protected? Less than 0: an error. |
-
-## Memory
-
-| Function | |
-|---|---|
 | `alloc(bytes) -> long` | Memory full of zeros, or 0. It is given back at the end. |
 | `alloc_chip(bytes) -> long` | Memory the chips can reach. |
 | `free(address)` | Give it back earlier. |
@@ -230,4 +249,4 @@ Made by tools/docs.py from library.txt.
 
 ## Constants
 
-`KEY_SPACE`, `KEY_RETURN`, `KEY_ESC`, `KEY_TAB`, `KEY_BACKSPACE`, `KEY_DEL`, `KEY_UP`, `KEY_DOWN`, `KEY_RIGHT`, `KEY_LEFT`, `KEY_F1`, `KEY_HELP`, `KEY_1`, `KEY_2`, `KEY_3`, `KEY_4`, `KEY_5`, `KEY_6`, `KEY_7`, `KEY_8`, `KEY_9`, `KEY_0`, `KEY_Q`, `KEY_W`, `KEY_E`, `KEY_R`, `KEY_T`, `KEY_Y`, `KEY_U`, `KEY_I`, `KEY_O`, `KEY_P`, `KEY_A`, `KEY_S`, `KEY_D`, `KEY_F`, `KEY_G`, `KEY_H`, `KEY_J`, `KEY_K`, `KEY_L`, `KEY_Z`, `KEY_X`, `KEY_C`, `KEY_V`, `KEY_B`, `KEY_N`, `KEY_M`, `KEY_F2`, `KEY_F3`, `KEY_F4`, `KEY_F5`, `KEY_F6`, `KEY_F7`, `KEY_F8`, `KEY_F9`, `KEY_F10`, `KEY_SHIFT`, `KEY_CTRL`, `KEY_ALT`, `KEY_LSHIFT`, `KEY_RSHIFT`, `KEY_LALT`, `KEY_RALT`, `KEY_LAMIGA`, `KEY_RAMIGA`, `JOY_UP`, `JOY_DOWN`, `JOY_LEFT`, `JOY_RIGHT`, `JOY_FIRE`, `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `GREY`, `DARK_RED`, `DARK_GREEN`, `DARK_BLUE`, `ORANGE`, `PINK`, `BROWN`, `LIGHT_GREY`, `TRANSPARENT`, `FLIP_X`, `FLIP_Y`, `NOT_FOUND`
+`KEY_SPACE`, `KEY_RETURN`, `KEY_ESC`, `KEY_TAB`, `KEY_BACKSPACE`, `KEY_DEL`, `KEY_UP`, `KEY_DOWN`, `KEY_RIGHT`, `KEY_LEFT`, `KEY_F1`, `KEY_HELP`, `KEY_1`, `KEY_2`, `KEY_3`, `KEY_4`, `KEY_5`, `KEY_6`, `KEY_7`, `KEY_8`, `KEY_9`, `KEY_0`, `KEY_Q`, `KEY_W`, `KEY_E`, `KEY_R`, `KEY_T`, `KEY_Y`, `KEY_U`, `KEY_I`, `KEY_O`, `KEY_P`, `KEY_A`, `KEY_S`, `KEY_D`, `KEY_F`, `KEY_G`, `KEY_H`, `KEY_J`, `KEY_K`, `KEY_L`, `KEY_Z`, `KEY_X`, `KEY_C`, `KEY_V`, `KEY_B`, `KEY_N`, `KEY_M`, `KEY_F2`, `KEY_F3`, `KEY_F4`, `KEY_F5`, `KEY_F6`, `KEY_F7`, `KEY_F8`, `KEY_F9`, `KEY_F10`, `KEY_SHIFT`, `KEY_CTRL`, `KEY_ALT`, `KEY_LSHIFT`, `KEY_RSHIFT`, `KEY_LALT`, `KEY_RALT`, `KEY_LAMIGA`, `KEY_RAMIGA`, `JOY_UP`, `JOY_DOWN`, `JOY_LEFT`, `JOY_RIGHT`, `JOY_FIRE`, `BLACK`, `WHITE`, `RED`, `GREEN`, `BLUE`, `YELLOW`, `CYAN`, `MAGENTA`, `GREY`, `DARK_RED`, `DARK_GREEN`, `DARK_BLUE`, `ORANGE`, `PINK`, `BROWN`, `LIGHT_GREY`, `TRANSPARENT`, `FLIP_X`, `FLIP_Y`, `NOT_FOUND`, `WINDOW_CLOSE`, `WINDOW_SIZE`

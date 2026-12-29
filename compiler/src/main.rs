@@ -14,7 +14,8 @@ use std::process::ExitCode;
 const HELP: &str = "l68knc - the L68KN compiler for the Amiga (OCS and AGA)
 
   l68knc prog.l68kn [-o prog] [--adf prog.adf | --setup prog.adf] [-g]
-      compile to an Amiga executable; --adf also makes a floppy that starts it, with its icon
+      compile to an Amiga executable, with an icon if it opens a window on the Workbench
+      and has none yet; --adf also makes a floppy that starts it, with its icon
       and all that is in the directory `disk` beside the source; --setup puts an installer
       for hard disks on it too (it uses the Installer of AmigaOS);
       without the ending .adf --setup makes a directory with the same files
@@ -201,6 +202,11 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             let p = compile(path, debug)?;
             write(&out, &p.exe)?;
+            // a program for the Workbench is started by its icon
+            let icon = PathBuf::from(format!("{}.info", out.display()));
+            if p.window && !icon.exists() {
+                write(&icon, include_bytes!("../../assets/program.icon"))?;
+            }
             println!("{}: {} bytes ({} of code: {} program + {} library)", out.display(), p.exe.len(), p.code_size, p.own_size, p.code_size - p.own_size);
             if let Some(f) = disk {
                 let name = out.file_name().unwrap_or_default().to_string_lossy().into_owned();

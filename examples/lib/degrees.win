@@ -1,0 +1,36 @@
+-- A window made with l68win: F6 in a line with its name opens it there again.
+-- degrees_open() opens it; wait_key() then returns these numbers, and WINDOW_CLOSE.
+
+const WARM = 600
+const CELSIUS = 601
+const FAHRENHEIT = 602
+const STEPS = 603
+const DAY = 604
+const LOG = 605
+const KEEPIT = 606
+const WIPE = 607
+
+function degrees_open() -> bool
+    window_sizes(0, 0, 0, 0)
+    if not open_window("Degrees", 336, 136) then return false end
+    add_slider(WARM, 96, 8, 176, -30, 50, 20)
+    add_field(CELSIUS, 96, 28, 72, "20", 6)
+    add_field(FAHRENHEIT, 96, 46, 72, "68", 6)
+    add_checkbox(STEPS, 184, 30, "Steps of 5", false)
+    add_choice(DAY, 184, 46, 136, "Morning|Noon|Evening", 0)
+    add_list(LOG, 16, 80, 208, 48)
+    add_button(KEEPIT, 236, 82, 84, "Note it")
+    add_button(WIPE, 236, 104, 84, "Wipe")
+    degrees_draw()
+    return true
+end
+
+-- what is no gadget; call it again after WINDOW_SIZE and cls()
+function degrees_draw()
+    rect(8, 70, 320, 62, 1)
+    at(1, 1) write("How warm")
+    at(4, 1) write("Celsius")
+    at(6, 1) write("Fahrenheit")
+end
+
+-- what is below this line l68win leaves as it is

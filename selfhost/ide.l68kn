@@ -10,8 +10,8 @@ include "convert.l68kn"
 include "amiga.l68kn"
 
 -- the editor has a version of its own, whatever the version of the language is
-string idever = "2.0.0"
-string langver = "1.4.0"
+string idever = "2.1.0"
+string langver = "1.5.0"
 
 string mainprog         -- what Build, Run and Debug take; "": the text being edited
 string prog             -- the program of the last Build
@@ -1784,6 +1784,7 @@ function buildprogram(bool stay) -> bool
         logerror(message)
         return false
     end
+    if debugging == 0 then giveicon(target) end
     logdone()
     message = "No errors, " .. ncode .. " bytes of code, " .. t / 50 .. "." .. t % 50 / 5 .. " seconds"
     logline(message, C_STRING, -2)

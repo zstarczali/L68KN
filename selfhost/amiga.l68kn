@@ -1,7 +1,7 @@
 -- amiga.l68kn -- what compiler.l68kn needs from the machine it runs on
 -- The program that includes it has a function progress(string s): what is being done now.
 
-const MAXLIB = 28000
+const MAXLIB = 34000
 byte libfile[MAXLIB]     -- the runtime library, l68kn.lib
 long libsize
 string srcdir           -- the directory of the program, "" or ending with / or :
@@ -34,6 +34,16 @@ function stem(string path) -> string
         if path[i] == '/' or path[i] == ':' then break end
     end
     return path
+end
+
+-- a program for the Workbench gets an icon if it has none
+function giveicon(string target)
+    byte icon[1000]
+    long n
+    if not usewin or file_size(target .. ".info") >= 0 then return end
+    n = file_load("program.icon", icon, 1000)
+    if n < 0 then n = file_load("progdir:program.icon", icon, 1000) end
+    if n > 0 then file_save(target .. ".info", icon, n) end
 end
 
 function plat_load(string name, long at_end) -> long

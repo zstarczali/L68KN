@@ -277,9 +277,15 @@ vsync:	tst.l rt_sysscr(a4)
 	export pause,(l)v
 pause:	move.l 4(sp),d0
 	add.l rt_frames(a4),d0
-.l:	cmp.l rt_frames(a4),d0
-	bgt.s .l
-	rts
+	move.l d0,d2
+.l:	cmp.l rt_frames(a4),d2
+	ble.s .done
+	tst.l rt_sysscr(a4)
+	beq.s .l
+	move.l rt_gfx(a4),a6
+	jsr -270(a6)			; WaitTOF
+	bra.s .l
+.done:	rts
 
 ; ---- memory ----
 
