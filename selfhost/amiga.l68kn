@@ -94,6 +94,7 @@ function cachename(string name, long kind) -> string
     -- ship.iff may stand beside ship.png: ship.iff.l68i
     if e ~= ".png" and e ~= ".wav" and e ~= ".mod" then s = srcdir .. name end
     if kind == K_IMAGE then return s .. ".l68i" end
+    if kind == K_MAP then return srcdir .. name end    -- it is ready as it is
     if kind == K_SPRITE then return s .. ".l68s" end
     if kind > 8 then return s .. ".l68s" .. chr('0' + (kind >> 3)) end
     if kind == K_MUSIC then return s .. ".l68m" end
@@ -118,6 +119,16 @@ function plat_asset(long kind, string name, long to, long at1) -> long
     infile = 0
     size = file_size(srcdir .. name)
     if size >= 0 then sum = filesum(name) end
+    if kind == K_MAP then
+        f = file_open(cache, false)
+        if f ~= 0 then
+            good = file_read(f, head, CACHEHEAD) == CACHEHEAD
+            file_close(f)
+            if good and head[0] == 0x4C363854 and n > CACHEHEAD + 320 then return n - CACHEHEAD end
+        end
+        if f == 0 then err("cannot read " .. name) else err("this is not a map of l68map") end
+        return 0
+    end
     if n > CACHEHEAD then
         f = file_open(cache, false)
         if f ~= 0 then

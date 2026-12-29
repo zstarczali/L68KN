@@ -596,7 +596,7 @@ function ainstr(long p, long n, long s)
     end
     if aop == "ds" then
         v = asum() << asize
-        if v < 0 or ncode + v + 200 > MAXCODE then
+        if v < 0 or ncode + v + 200 > codetop then
             err("too much code")
             return
         end
@@ -925,7 +925,7 @@ function aline()
             return
         end
     end
-    if ncode > MAXCODE - 200 then
+    if ncode > codetop - 200 then
         err("too much code")
         return
     end

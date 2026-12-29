@@ -1,0 +1,606 @@
+-- makedisk.l68kn -- the editor writes a program to a floppy that starts it; ide.l68kn
+-- includes it.
+--
+-- The disk is made block by block in its order, so that no copy of it is needed: the old
+-- file system, which every Kickstart reads. Block 0 and 1 start it, 880 is the root, 881 the
+-- list of the free blocks. All others come one after the other: dirs, and for each file its
+-- header, 72 blocks of data, a table for the next 72, those ...
+
+const MOSTFILES = 120
+const E_DIR = 0
+const E_FILE = 1
+const E_START = 2               -- the startup-sequence that we make
+const NAMESLOT = 32
+const PATHSLOT = 128
+long nentry                     -- names in code[n * NAMESLOT]; behind them in slots the paths
+byte ekind[MOSTFILES]
+sword eparent[MOSTFILES]        -- -1: the root
+long esize[MOSTFILES]
+long estart[MOSTFILES]          -- its first block, counted without the four above
+sword elink[MOSTFILES]          -- the next one with the same place in the table of the directory
+long edata[MOSTFILES]           -- its contents, or 0: read while writing
+long nblocks
+string startline
+bool setup                      -- an installer goes onto the disk too
+long dfilenow                   -- the file that is being read
+long dentry
+long mkbuf                      -- a track
+
+long bootcode[] = {
+    0x444F5300, 0xD2A50F19, 880, 0x43FA0018, 0x4EAEFFA0, 0x4A80670A, 0x20402068,
+    0x00167000, 0x4E7570FF, 0x4E75646F, 0x732E6C69, 0x62726172, 0x79000000
+}
+
+function slotname(long at1) -> string
+    string s = ""
+    mem_copy(addr(code) + at1, addr(s), code[at1] + 1)
+    return s
+end
+
+function pathof(long e) -> string
+    return slotname(MOSTFILES * NAMESLOT + e * PATHSLOT)
+end
+
+function nameof(long e) -> string
+    return slotname(e * NAMESLOT)
+end
+
+-- false: something is wrong, the message says what
+function addentry(long kind, long parent, string name, string path, long bytes) -> bool
+    long e = nentry
+    if nentry == MOSTFILES then
+        message = "There are more than " .. MOSTFILES .. " files for the disk"
+        return false
+    end
+    if len(name) > 30 or len(path) > 126 then
+        message = "This name is too long: " .. name
+        return false
+    end
+    mem_copy(addr(name), addr(code) + e * NAMESLOT, len(name) + 1)
+    mem_copy(addr(path), addr(code) + MOSTFILES * NAMESLOT + e * PATHSLOT, len(path) + 1)
+    ekind[e] = kind
+    eparent[e] = parent
+    esize[e] = bytes
+    edata[e] = 0
+    nentry += 1
+    return true
+end
+
+function findentry(long parent, string name) -> long
+    for e = 0, nentry - 1 do
+        if eparent[e] == parent and lower(nameof(e)) == lower(name) then return e end
+    end
+    return -1
+end
+
+function hashslot(string name) -> long
+    long h = len(name)
+    string s = upper(name)
+    for i = 0, len(s) - 1 do h = (h * 13 + s[i]) & 0x7FF end
+    return h % 72
+end
+
+-- everything in the drawer `disk` beside the program and in its drawers
+function adddrawer(string dir, long parent) -> bool
+    string s
+    if not dir_open(dir) then return true end
+    while true do
+        s = dir_next()
+        if s == "" then break end
+        if dir_is_dir() then
+            if not addentry(E_DIR, parent, s, dir .. s .. "/", 0) then
+                dir_close()
+                return false
+            end
+        else
+            if not addentry(E_FILE, parent, s, dir .. s, -1) then
+                dir_close()
+                return false
+            end
+        end
+    end
+    dir_close()
+    return true
+end
+
+-- append s at p
+function addtext(long p, string s) -> long
+    mem_copy(addr(s) + 1, p, len(s))
+    return p + len(s)
+end
+
+-- the script for the Installer: setup.script with the name and the files of this program
+function addsetup(string name) -> bool
+    string from = "setup.script"
+    string dir = ""
+    long n
+    long a
+    long p
+    long to
+    long last = nentry - 1
+    if file_size(from) < 0 then dir = "progdir:" end
+    n = file_size(dir .. from)
+    if n < 0 or file_size(dir .. "setup.icon") < 0 then
+        message = "setup.script or setup.icon is missing, they belong beside the editor"
+        return false
+    end
+    -- the script has the name 13 times, a line for a file has up to 115 letters
+    a = alloc(n * 2 + 600 + nentry * 116)
+    if a == 0 then
+        message = "Not enough memory for the installer"
+        return false
+    end
+    p = a + n + 600 + nentry * 116
+    file_load(dir .. from, p, n)
+    to = a
+    for i = 0, n - 1 do
+        if peek(p) == '@' and peek(p + 1) == 'N' and peek(p + 5) == '@' then
+            to = addtext(to, name)
+            p += 6
+            i += 5
+        elseif peek(p) == '@' and peek(p + 1) == 'F' and peek(p + 6) == '@' then
+            for e = 0, last do
+                if eparent[e] < 0 then
+                    if ekind[e] == E_FILE and lower(nameof(e)) ~= "disk.info" then
+                        to = addtext(to, "(copyfiles (source \"" .. nameof(e) .. "\") (dest #to))" .. chr(10))
+                    elseif ekind[e] == E_DIR and lower(nameof(e)) ~= "s" then
+                        to = addtext(to, "(copyfiles (source \"" .. nameof(e) .. "\") (dest (tackon #to \"" .. nameof(e) .. "\")) (all))" .. chr(10))
+                    end
+                end
+            end
+            p += 8
+            i += 7
+        else
+            poke(to, peek(p))
+            to += 1
+            p += 1
+        end
+    end
+    if not addentry(E_FILE, -1, "Install", "", to - a) then
+        free(a)
+        return false
+    end
+    edata[nentry - 1] = a
+    return addentry(E_FILE, -1, "Install.info", dir .. "setup.icon", -1)
+end
+
+function forgetfiles()
+    for e = 0, nentry - 1 do
+        if edata[e] ~= 0 then free(edata[e]) end
+        edata[e] = 0
+    end
+    nentry = 0
+end
+
+function collect() -> bool
+    string name = sub(target, len(dirof(target)), 126)
+    string s = dirof(target) .. "disk"
+    long e = 0
+    long n
+    nentry = 0
+    if file_exists(s) then
+        if not adddrawer(s .. "/", -1) then return false end
+        while e < nentry do
+            if ekind[e] == E_DIR then
+                if not adddrawer(pathof(e), e) then return false end
+            end
+            e += 1
+        end
+    end
+    if findentry(-1, name) >= 0 then
+        message = "There is another " .. name .. " in the drawer disk"
+        return false
+    end
+    if not addentry(E_FILE, -1, name, target, -1) then return false end
+    -- an icon, its own or the one for all programs
+    s = target .. ".info"
+    if not file_exists(s) then s = "program.icon" end
+    if not file_exists(s) then s = "progdir:program.icon" end
+    if file_exists(s) and findentry(-1, name .. ".info") < 0 then
+        if not addentry(E_FILE, -1, name .. ".info", s, -1) then return false end
+    end
+    if setup and findentry(-1, "install") < 0 then
+        if not addsetup(name) then return false end
+    end
+    n = findentry(-1, "s")
+    if n < 0 then
+        n = nentry
+        if not addentry(E_DIR, -1, "s", "", 0) then return false end
+    end
+    startline = "\"" .. name .. "\"" .. chr(10)
+    if findentry(n, "startup-sequence") < 0 then
+        if not addentry(E_START, n, "startup-sequence", "", len(startline)) then return false end
+    end
+    -- sizes and places
+    nblocks = 0
+    for i = 0, nentry - 1 do
+        if esize[i] < 0 then esize[i] = max(file_size(pathof(i)), 0) end
+        estart[i] = nblocks
+        nblocks += 1
+        n = (esize[i] + 487) / 488
+        if n > 0 then nblocks += n + (n - 1) / 72 end
+        elink[i] = -1
+        for j = 0, i - 1 do
+            if eparent[j] == eparent[i] then
+                if hashslot(nameof(j)) == hashslot(nameof(i)) then elink[i] = j end
+            end
+        end
+    end
+    return true
+end
+
+-- a block counted without the first two and the middle ones -> its number on the disk
+function onthedisk(long n) -> long
+    n += 2
+    if n >= 880 then n += 2 end
+    return n
+end
+
+-- the sum of 128 longs
+function blocksum(long a) -> long
+    long s = 0
+    asm
+        move.l  {a},a0
+        moveq   #0,d0
+        moveq   #127,d1
+.l:     add.l   (a0)+,d0
+        dbra    d1,.l
+        move.l  d0,{s}
+    end
+    return s
+end
+
+function samelongs(long a, long b, long n) -> bool
+    long same = 0
+    asm
+        move.l  {a},a0
+        move.l  {b},a1
+        move.l  {n},d0
+.l:     move.l  (a0)+,d1
+        cmp.l   (a1)+,d1
+        bne.s   .no
+        subq.l  #1,d0
+        bne.s   .l
+        moveq   #1,d0
+        move.l  d0,{same}
+.no:
+    end
+    return same ~= 0
+end
+
+-- the entries of directory d (-1: the root) into its block at a
+function dirtable(long d, long a)
+    for e = 0, nentry - 1 do
+        if eparent[e] == d then pokel(a + 24 + hashslot(nameof(e)) * 4, onthedisk(estart[e])) end
+    end
+end
+
+function putlabel(long a, string s)
+    mem_copy(addr(s), a + 432, len(s) + 1)
+end
+
+-- n bytes of entry e from place p on
+function filebytes(long e, long p, long a, long n) -> bool
+    if edata[e] ~= 0 then
+        mem_copy(edata[e] + p, a, n)
+        return true
+    end
+    if dentry ~= e then
+        if dfilenow ~= 0 then file_close(dfilenow) end
+        dfilenow = file_open(pathof(e), false)
+        dentry = e
+    end
+    if dfilenow == 0 then return false end
+    return file_read(dfilenow, a, n) == n
+end
+
+-- make block b at address a, the memory is clear; false: a file could not be read
+function makeblock(long b, long a) -> bool
+    long e
+    long k
+    long n
+    long x
+    long first
+    bool ok = true
+    if b < 2 then
+        if b == 0 then
+            for i = 0, 12 do pokel(a + i * 4, bootcode[i]) end
+        end
+        return true
+    end
+    if b == 881 then
+        for i = 2, 1759 do
+            k = i - 2
+            if i > 881 then k -= 2 end
+            if k >= nblocks and i ~= 880 and i ~= 881 then
+                k = a + 4 + (i - 2) / 32 * 4
+                pokel(k, peekl(k) | (1 << ((i - 2) & 31)))
+            end
+        end
+        pokel(a, -blocksum(a))
+        return true
+    end
+    if b == 880 then
+        pokel(a, 2)
+        pokel(a + 12, 72)
+        pokel(a + 312, -1)
+        pokel(a + 316, 881)
+        pokel(a + 508, 1)
+        putlabel(a, sub(target, len(dirof(target)), 30))
+        dirtable(-1, a)
+    else
+        k = b - 2
+        if b > 881 then k -= 2 end
+        if k >= nblocks then return true end
+        e = 0
+        while e < nentry - 1 and estart[e + 1] <= k do e += 1 end
+        first = estart[e]
+        k -= first
+        n = (esize[e] + 487) / 488
+        x = k / 73
+        if k ~= 0 and k % 73 ~= 0 then
+            -- data
+            k -= 1 + x
+            pokel(a, 8)
+            pokel(a + 4, onthedisk(first))
+            pokel(a + 8, k + 1)
+            x = min(esize[e] - k * 488, 488)
+            pokel(a + 12, x)
+            if k + 1 < n then pokel(a + 16, onthedisk(first + 2 + k + (k + 1) / 72)) end
+            if ekind[e] == E_START then
+                mem_copy(addr(startline) + 1, a + 24, x)
+            else
+                ok = filebytes(e, k * 488, a + 24, x)
+            end
+        else
+            pokel(a, 2)
+            pokel(a + 4, b)
+            pokel(a + 508, -3)
+            if k == 0 then
+                putlabel(a, nameof(e))
+                pokel(a + 500, 880)
+                if eparent[e] >= 0 then pokel(a + 500, onthedisk(estart[eparent[e]])) end
+                if elink[e] >= 0 then pokel(a + 496, onthedisk(estart[elink[e]])) end
+                pokel(a + 324, esize[e])
+                if ekind[e] == E_DIR then
+                    pokel(a + 508, 2)
+                    dirtable(e, a)
+                end
+                if n > 0 then pokel(a + 16, onthedisk(first + 1)) end
+            else
+                pokel(a, 16)
+                pokel(a + 500, onthedisk(first))
+            end
+            if ekind[e] ~= E_DIR then
+                -- the numbers of the next 72 blocks of data
+                n -= x * 72
+                if n > 72 then
+                    pokel(a + 504, onthedisk(first + (x + 1) * 73))
+                    n = 72
+                end
+                pokel(a + 8, n)
+                for i = 0, n - 1 do pokel(a + 308 - i * 4, onthedisk(first + k + 1 + i)) end
+            end
+        end
+    end
+    pokel(a + 20, 0)
+    pokel(a + 20, -blocksum(a))
+    return ok
+end
+
+function mktext(long row, string s, long colour1)
+    ink(colour1)
+    paper(C_BAR)
+    at(b_row + row, b_col + 3)
+    write(sub(s, 0, 62))
+    for i = len(s), 61 do write(" ") end
+end
+
+-- all 160 tracks into the drive, or into the file f if it is not 0; what went wrong or ""
+function writetracks(long drive, long f) -> string
+    string s = ""
+    long check = alloc_chip(5632)
+    long r = 0
+    dentry = -1
+    dfilenow = 0
+    mktext(12, "Esc: stop", C_MARK)
+    fill_rect((b_col + 3) * 8, (b_row + 10) * 8, 480, 8, C_BACK)
+    for t = 0, 159 do
+        mktext(8, "Track " .. t + 1 .. " of 160", C_TEXT)
+        fill_rect((b_col + 3) * 8, (b_row + 10) * 8, (t + 1) * 3, 8, C_WORD)
+        mem_fill(mkbuf, 5632, 0)
+        for i = 0, 10 do
+            if not makeblock(t * 11 + i, mkbuf + i * 512) then s = "Cannot read " .. pathof(dentry) end
+        end
+        if s == "" then
+            if f ~= 0 then
+                if not file_write(f, mkbuf, 5632) then s = "The file cannot be written, is the disk full?" end
+            else
+                r = floppy(drive, 11, mkbuf, 5632, t * 5632)
+                if r >= 0 and check ~= 0 then
+                    r = floppy(drive, 2, check, 5632, t * 5632)
+                    if r >= 0 and not samelongs(mkbuf, check, 1408) then r = -25 end
+                end
+                if r < 0 then
+                    s = "Track " .. t .. " is bad, take another disk"
+                    if r == -29 then s = "The disk was taken out" end
+                    if r == -28 then s = "The disk is write-protected" end
+                end
+            end
+        end
+        if s == "" and inkey() == 27 then s = "Stopped: the disk is not complete" end
+        if s ~= "" then break end
+    end
+    if f == 0 then
+        floppy(drive, 4, 0, 0, 0)
+        floppy(drive, 9, 0, 0, 0)
+    end
+    if dfilenow ~= 0 then file_close(dfilenow) end
+    if check ~= 0 then free(check) end
+    return s
+end
+
+function makedisk()
+    long drive = 0
+    long k
+    long f = 0
+    string s
+    string adf
+    bool same
+    if not buildprogram(false) then return end
+    nentry = 0
+    if not collect() then
+        s = message
+        forgetfiles()
+        show()
+        alert(s, "")
+        return
+    end
+    adf = target .. ".adf"
+    if nblocks > 1756 then
+        k = (nblocks - 1756 + 1) / 2
+        forgetfiles()
+        show()
+        alert("This does not fit on a disk, it is " .. k .. " KB too big.", "The program, and what is in the drawer disk")
+        return
+    end
+    mkbuf = alloc_chip(5632)
+    if mkbuf == 0 then
+        forgetfiles()
+        alert("There is not enough memory.", "")
+        return
+    end
+    show()
+    openwindow(b_row, b_col, B_LINES + 2, 68, "Make a disk that starts " .. target)
+    mouse_clicks()
+    while true do
+        s = dir_path("df" .. drive .. ":")
+        mktext(2, nentry .. " files and drawers, " .. (nblocks + 5) / 2 .. " KB of 880", C_TEXT)
+        if s == "" then
+            mktext(4, "Put a disk into DF" .. drive .. ":", C_NUMBER)
+        else
+            mktext(4, "Everything on the disk " .. sub(s, 0, 32) .. " in DF" .. drive .. ": will be lost!", C_NUMBER)
+        end
+        mktext(6, "", C_TEXT)
+        mktext(8, "Return    write the disk in DF" .. drive .. ":", C_TEXT)
+        mktext(9, "Tab       another drive", C_TEXT)
+        mktext(10, "F         write " .. sub(adf, max(len(adf) - 24, 0), 24) .. " for an emulator", C_TEXT)
+        if setup then
+            mktext(11, "S         an installer for hard disks is on it, too: yes", C_STRING)
+        else
+            mktext(11, "S         an installer for hard disks is on it, too: no", C_TEXT)
+        end
+        mktext(12, "Esc       back", C_TEXT)
+        k = 0
+        f = frames()
+        while k == 0 do
+            k = inkey()
+            if mouse_clicks() > 0 then
+                k = mouse_y() / 8 - b_row
+                if k == 8 then k = 13 elseif k == 9 then k = 9 elseif k == 10 then k = 'f' elseif k == 11 then k = 's' else k = 27 end
+            end
+            -- another disk may have been put in
+            if k == 0 and frames() - f > 100 then k = -1 end
+        end
+        f = 0
+        if k == 27 then
+            message = "No disk was made"
+            break
+        end
+        if (k | 32) == 's' then
+            setup = not setup
+            forgetfiles()
+            if not collect() then
+                mktext(6, message, C_NUMBER)
+                pause(150)
+                setup = false
+                forgetfiles()
+                collect()
+            elseif nblocks > 1756 then
+                mktext(6, "With the installer it does not fit on a disk", C_NUMBER)
+                pause(150)
+                setup = false
+                forgetfiles()
+                collect()
+            end
+        end
+        if k == 9 then
+            drive = (drive + 1) & 3
+            while drive ~= 0 and floppy(drive, 14, 0, 0, 0) < 0 do drive = (drive + 1) & 3 end
+        end
+        if (k | 32) == 'f' then
+            f = file_open(adf, true)
+            if f == 0 then
+                mktext(6, "Cannot write " .. adf, C_NUMBER)
+                k = 0
+                pause(100)
+            end
+        end
+        if k == 13 then
+            -- with one drive the files come from the disk that has to be taken out
+            for e = 0, nentry - 1 do
+                if edata[e] == 0 and ekind[e] == E_FILE and esize[e] > 0 then
+                    edata[e] = alloc(esize[e])
+                    if edata[e] ~= 0 then
+                        mktext(6, "Reading " .. pathof(e), C_TEXT)
+                        if file_load(pathof(e), edata[e], esize[e]) ~= esize[e] then
+                            free(edata[e])
+                            edata[e] = 0
+                        end
+                    end
+                end
+            end
+            same = s ~= "" and lower(sub(dir_path(dirof(target)), 0, len(s))) == lower(s)
+            if same then
+                for e = 0, nentry - 1 do
+                    if edata[e] == 0 and ekind[e] == E_FILE and esize[e] > 0 then k = 0 end
+                end
+                if k == 0 then
+                    mktext(6, "There is too little memory to do this with one drive", C_NUMBER)
+                    pause(150)
+                else
+                    -- never over the disk that the program is on
+                    mktext(6, "Take this disk out and put the new one into DF" .. drive .. ":", C_NUMBER)
+                end
+                while k == 13 and floppy(drive, 14, 0, 0, 0) == 0 do
+                    if inkey() == 27 then k = 0 end
+                end
+                while k == 13 and floppy(drive, 14, 0, 0, 0) ~= 0 do
+                    if inkey() == 27 then k = 0 end
+                end
+            end
+            if k == 13 and floppy(drive, 14, 0, 0, 0) ~= 0 then
+                mktext(6, "There is no disk in DF" .. drive .. ":", C_NUMBER)
+                k = 0
+                pause(100)
+            elseif k == 13 and floppy(drive, 15, 0, 0, 0) ~= 0 then
+                mktext(6, "The disk in DF" .. drive .. ": is write-protected", C_NUMBER)
+                k = 0
+                pause(100)
+            end
+        end
+        if k == 13 or (k | 32) == 'f' then
+            for i = 6, 12 do mktext(i, "", C_TEXT) end
+            s = writetracks(drive, f)
+            if f ~= 0 then
+                file_close(f)
+                if s ~= "" then file_delete(adf) end
+            end
+            if s == "" then
+                message = "The disk in DF" .. drive .. ": is ready. Take it out once before you use it"
+                if f ~= 0 then message = adf .. " is ready" end
+                mktext(8, message, C_STRING)
+            else
+                message = s
+                mktext(8, s, C_NUMBER)
+                beep(0, 40, 8)
+            end
+            mktext(12, "Press a key or click", C_MARK)
+            closewindow(0)
+            break
+        end
+    end
+    free(mkbuf)
+    forgetfiles()
+    forget()
+end

@@ -1,0 +1,46 @@
+-- blocks.l68kn -- floppy() reads the blocks of a disk without its files:
+-- a map of what is used on the disk in DF0: (it only reads)
+const TRACK = 5632              -- 11 blocks of 512 bytes
+long buf = alloc_chip(TRACK)    -- the drive writes into chip memory
+
+screen(320, 256, 4)
+if buf == 0 then exit(20) end
+
+-- the root of the disk is block 880, the first one of track 80
+function readtrack(long track) -> long
+    return floppy(0, 2, buf, TRACK, track * TRACK)
+end
+
+function label() -> string
+    string s = ""
+    for i = 1, min(peek(buf + 432), 30) do s = s .. chr(peek(buf + 432 + i)) end
+    return s
+end
+
+long n = 0
+long x
+long y
+if floppy(0, 14, 0, 0, 0) ~= 0 then
+    print("There is no disk in DF0:")
+elseif readtrack(80) < 0 then
+    print("The disk in DF0: cannot be read")
+elseif peekl(buf) ~= 2 or peekl(buf + 316) ~= 881 then
+    print("This is not a disk of AmigaDOS")
+else
+    print("Disk: ", label())
+    -- block 881 has a bit for every free block
+    for b = 2, 1759 do
+        x = 4 + b % 44 * 7
+        y = 24 + b / 44 * 5
+        if (peekl(buf + 512 + 4 + (b - 2) / 32 * 4) & (1 << ((b - 2) & 31))) ~= 0 then
+            fill_rect(x, y, 6, 4, DARK_GREEN)
+            n += 1
+        else
+            fill_rect(x, y, 6, 4, ORANGE)
+        end
+    end
+    at(29, 0)
+    print(n / 2, " KB are free")
+end
+floppy(0, 9, 0, 0, 0)           -- the motor off
+print("Press a key")

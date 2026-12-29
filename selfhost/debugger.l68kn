@@ -1,0 +1,734 @@
+-- debugger.l68kn -- the debugger of the editor; ide.l68kn includes it.
+--
+-- The compiler (debugging == 2) puts a call before every statement and its notes at the end
+-- of code[]: D_LINE, D_FUNC, D_VAR ... The program runs with debug_program(), its stack is
+-- the beginning of code[]. So neither the file window nor the help may be used here.
+-- The source that is shown is the one the compiler read, src[], with the included files.
+
+const MAXBREAK = 8
+-- in the editor: lines of the open texts
+long nbreak
+long breaktab[MAXBREAK]
+long breakline[MAXBREAK]        -- from 0
+
+-- while a program is debugged: where these lines are in src and in the program
+long ndstop
+long dstop[MAXBREAK]
+long dstopat[MAXBREAK]
+
+const MAXDFN = 300
+long dfn[MAXDFN]                -- the notes of the functions
+long ndfn
+long dinfo                      -- debug_info()
+long dbase                      -- where the program's code is
+long dpc                        -- the statement where it stands
+long dframe                     -- its frame
+long dcur                       -- lines of the source, by their place in src: of the cursor
+long dtop                       -- the first one on the screen
+long dhere                      -- the one of the statement
+long dafter                     -- the end of what is shown
+long ndvar                      -- listpos[]: the notes of the variables
+long ndlocal                    -- so many of them belong to the function
+long dvtop
+long dvsel
+bool dvpane                     -- the cursor is in the variables
+long drows                      -- lines of the source on the screen
+long dvrows                     -- and of the variables
+
+---------------------------------------------------------------- lines where it stops, in the editor
+
+function breakat(long t, long n) -> long
+    for i = 0, nbreak - 1 do
+        if breaktab[i] == t and breakline[i] == n then return i end
+    end
+    return -1
+end
+
+function removebreak(long i)
+    nbreak -= 1
+    breaktab[i] = breaktab[nbreak]
+    breakline[i] = breakline[nbreak]
+end
+
+function togglebreak()
+    long i = breakat(tab, curline)
+    if i >= 0 then
+        removebreak(i)
+        message = "The debugger does not stop here any more"
+    elseif nbreak == MAXBREAK then
+        message = "There can be " .. MAXBREAK .. " places to stop"
+    else
+        breaktab[nbreak] = tab
+        breakline[nbreak] = curline
+        nbreak += 1
+        message = "Ctrl D: debug, R there: run to this line"
+    end
+end
+
+-- a line end came (1) or went (-1) in line n
+function breakshift(long n, long by)
+    for i = 0, nbreak - 1 do
+        if breaktab[i] == tab and breakline[i] > n then breakline[i] += by end
+    end
+end
+
+-- text t was closed
+function breakclosed(long t)
+    long i = 0
+    while i < nbreak do
+        if breaktab[i] == t then
+            removebreak(i)
+        else
+            if breaktab[i] > t then breaktab[i] -= 1 end
+            i += 1
+        end
+    end
+end
+
+---------------------------------------------------------------- places in the source
+
+function dline(long p) -> long
+    while p > 0 do
+        if src[p - 1] == 10 then break end
+        p -= 1
+    end
+    return p
+end
+
+function dnext(long p) -> long
+    while p < srclen and src[p] ~= 10 do p += 1 end
+    if p < srclen - 1 then return p + 1 end
+    return -1
+end
+
+-- the path of file f of the program
+function dfile(long f) -> string
+    if f == 0 then return prog end
+    return srcdir .. sourcename(f)
+end
+
+-- where line n (from 1) of file f is in src, -1: nowhere
+function dplace(long f, long n) -> long
+    long p
+    long e
+    long k
+    for i = 0, nseg - 1 do
+        if segfile[i] == f and segline[i] <= n then
+            p = segat[i]
+            e = srclen
+            if i < nseg - 1 then e = segat[i + 1] end
+            k = segline[i]
+            while p < e do
+                if k == n then return p end
+                if src[p] == 10 then k += 1 end
+                p += 1
+            end
+        end
+    end
+    return -1
+end
+
+-- stop at the first statement from p on
+function dadd(long p)
+    long best = srclen
+    long at1 = 0
+    long q
+    for k = codetop, MAXCODE - 8, 8 do
+        if code[k] == D_LINE then
+            q = getl(k + 4)
+            if q >= p and q < best then
+                best = q
+                at1 = getl(k) & 0xFFFFFF
+            end
+        end
+    end
+    if best == srclen or ndstop == MAXBREAK then return end
+    best = dline(best)
+    for i = 0, ndstop - 1 do
+        if dstop[i] == best then return end
+    end
+    dstop[ndstop] = best
+    dstopat[ndstop] = at1 + 6           -- behind the call
+    ndstop += 1
+end
+
+-- the lines of the editor -> places in this program
+function dtakebreaks()
+    string s
+    long p
+    ndstop = 0
+    for i = 0, nbreak - 1 do
+        s = tabname[breaktab[i]]
+        if breaktab[i] == tab then s = filename end
+        for f = 0, nfile - 1 do
+            if lower(dfile(f)) == lower(s) then
+                p = dplace(f, breakline[i] + 1)
+                if p >= 0 then dadd(p) end
+            end
+        end
+    end
+end
+
+-- and back
+function dgivebreaks()
+    string s
+    string name
+    nbreak = 0
+    for i = 0, ndstop - 1 do
+        errpos = dstop[i]
+        errorplace()
+        s = lower(dfile(errfile))
+        for t = 0, ntab - 1 do
+            name = tabname[t]
+            if t == tab then name = filename end
+            if lower(name) == s then
+                breaktab[nbreak] = t
+                breakline[nbreak] = errline - 1
+                nbreak += 1
+                break
+            end
+        end
+    end
+end
+
+---------------------------------------------------------------- the stopped program
+
+function dname(long p) -> string
+    string s = ""
+    long n = min(namelength(p), 30)
+    if p == 0 then return "self" end
+    for i = 0, n - 1 do s = s .. chr(src[p + i]) end
+    return s
+end
+
+-- the note of the function with address a
+function dfunction(long a) -> long
+    long best = dfn[0]
+    for i = 0, ndfn - 1 do
+        if (getl(dfn[i]) & 0xFFFFFF) <= a then best = dfn[i] end
+    end
+    return best
+end
+
+-- the functions that wait for each other, the main program first
+function dcalls() -> string
+    string s = ""
+    long f = dframe
+    long a = dpc
+    long p
+    for i = 1, 8 do
+        p = getl(dfunction(a) + 4)
+        if p == 0 then return "main" .. s end
+        s = " > " .. dname(p) .. s
+        a = peekl(f + 4) - dbase
+        f = peekl(f)
+        if a < 0 or a >= ncode then break end
+    end
+    return ".." .. s
+end
+
+-- where the program is and which variables it can see there
+function dlook()
+    long k = MAXCODE - 8
+    long globals = 0
+    long n = 0
+    long f
+    long p = 0
+    dpc = peekl(dinfo + 20) - dbase - 6
+    dframe = peekl(dinfo + 24)
+    ndfn = 0
+    f = 0
+    while k >= codetop do
+        if code[k] == D_LINE then
+            if (getl(k) & 0xFFFFFF) == dpc then
+                p = getl(k + 4)
+                break
+            end
+        elseif code[k] == D_VAR then
+            if n < MAXLIST then listpos[n] = k end
+            n += 1
+        elseif code[k] == D_LIVE then
+            n = getl(k + 4)
+        elseif code[k] == D_FUNC then
+            if ndfn == 0 then globals = n end
+            if ndfn < MAXDFN then
+                dfn[ndfn] = k
+                ndfn += 1
+            end
+        end
+        k -= 8
+    end
+    -- the names of the functions behind this one too
+    while k >= codetop do
+        if code[k] == D_FUNC and ndfn < MAXDFN then
+            dfn[ndfn] = k
+            ndfn += 1
+        end
+        k -= 8
+    end
+    n = min(n, MAXLIST)
+    -- the variables of the function first, the newest one at the top
+    ndlocal = max(n - globals, 0)
+    ndvar = n
+    f = 0
+    k = n - 1
+    while f < k do
+        n = listpos[f]
+        listpos[f] = listpos[k]
+        listpos[k] = n
+        f += 1
+        k -= 1
+    end
+    -- the globals in the order of the source
+    f = ndlocal
+    k = ndvar - 1
+    while f < k do
+        n = listpos[f]
+        listpos[f] = listpos[k]
+        listpos[k] = n
+        f += 1
+        k -= 1
+    end
+    dhere = dline(p)
+    dcur = dhere
+    dvsel = 0
+    dvtop = 0
+end
+
+-- where the variable of note k is in the memory
+function daddress(long k) -> long
+    long kind = code[k + 1]
+    long off = getl(k + 12)
+    long part = 0
+    long seg
+    if kind == K_LOCAL then return dframe + off end
+    if kind == K_REF then return peekl(dframe + off) end
+    if kind == K_DATA then return dbase + off end
+    if kind == K_SMALL then return peekl(dinfo + 28) + off end
+    -- big variables: the hunk number 2, then 4, 5 ...
+    while part < nparts - 1 and pstart[part + 1] <= off do part += 1 end
+    off -= pstart[part]
+    if part == 0 then part = 2 else part += 3 end
+    seg = peekl(dinfo + 80)
+    while part > 0 do
+        seg = peekl(seg) << 2
+        part -= 1
+    end
+    return seg + 4 + off
+end
+
+fixed dfix
+string dtext
+
+function dvalue(long t, long a, long depth) -> string
+    string s = ""
+    long v
+    if t == TBOOL then
+        if peek(a) ~= 0 then return "true" end
+        return "false"
+    end
+    if t == TBYTE then return str(peek(a)) end
+    if t == TSBYTE then
+        v = peek(a)
+        if v > 127 then v -= 256 end
+        return str(v)
+    end
+    if t == TWORD then return str(peekw(a)) end
+    if t == TSWORD then
+        v = peekw(a)
+        if v > 32767 then v -= 65536 end
+        return str(v)
+    end
+    if t == TLONG then return str(peekl(a)) end
+    if t == TFIXED then
+        pokel(addr(dfix), peekl(a))
+        return str(dfix)
+    end
+    if t == TSTRING then
+        mem_copy(a, addr(dtext), min(peek(a), 70) + 1)
+        poke(addr(dtext), min(peek(a), 70))
+        return "\"" .. dtext .. "\""
+    end
+    if t < TSTRUCT then return hex(peekl(a), 8) end
+    if depth > 0 then return "{..}" end
+    -- the fields, those of the parent classes too
+    while t >= TSTRUCT do
+        v = MAXCODE - 8
+        while v >= codetop and len(s) < 70 do
+            if code[v] == D_FIELD and code[v + 1] == t then
+                if s ~= "" then s = s .. "  " end
+                s = s .. dname(getl(v + 4)) .. "=" .. dvalues(v, a + getl(v + 12), 1)
+            end
+            v -= 8
+        end
+        t = stparent[t - TSTRUCT]
+    end
+    return s
+end
+
+-- the value of a variable or field with note k, for an array the first ones
+function dvalues(long k, long a, long depth) -> string
+    string s = "{"
+    long t = code[k + 2]
+    long n = getl(k + 8) & 0xFFFFFF
+    if code[k + 3] == 0 then return dvalue(t, a, depth) end
+    if depth > 0 then return "{..}" end
+    if n == 0 then n = 8 end            -- an array of the caller
+    for i = 0, n - 1 do
+        if len(s) > 60 then return s .. ", .." end
+        if i > 0 then s = s .. ", " end
+        s = s .. dvalue(t, a + i * sizeof(t), 1)
+    end
+    return s .. "}"
+end
+
+---------------------------------------------------------------- the screen
+
+function dtitle()
+    string s
+    errpos = dhere
+    errorplace()
+    s = " Debugger   " .. dfile(errfile) .. ", line " .. errline .. "   " .. dcalls()
+    bar(0, s)
+end
+
+-- a line of the source; returns the next one, -1 at the end
+function dsource(long row, long p) -> long
+    long n = 2
+    long q = p
+    mem_fill(rowtext, width, 32)
+    mem_fill(rowcol, width, C_TEXT)
+    if p < 0 then
+        cells(row, 0)
+        return -1
+    end
+    while q < srclen and src[q] ~= 10 and n < 380 do
+        rowtext[n] = max(src[q], 32)
+        n += 1
+        q += 1
+    end
+    rowtext[n] = 0
+    colour(n)
+    while n < width do
+        rowtext[n] = 32
+        rowcol[n] = C_TEXT
+        n += 1
+    end
+    for i = 0, ndstop - 1 do
+        if dstop[i] == p then
+            rowtext[0] = '*'
+            mem_fill(rowcol, width, C_BACK + 16 * C_NUMBER)
+        end
+    end
+    if p == dhere then
+        rowtext[1] = '>'
+        mem_fill(rowcol, width, C_BACK + 16 * C_MARK)
+    end
+    if p == dcur and not dvpane then
+        for i = 0, width - 1 do
+            if rowcol[i] < 16 then rowcol[i] += 16 * C_BAR end
+        end
+        if p == dhere or rowcol[0] == C_BACK + 16 * C_NUMBER then rowcol[0] = C_TEXT + 16 * C_BAR end
+    end
+    cells(row, 0)
+    return dnext(p)
+end
+
+function dshowsource()
+    long p = dtop
+    long n = 0
+    while p >= 0 and p < dcur and n < drows do
+        p = dnext(p)
+        n += 1
+    end
+    if dcur < dtop or n >= drows then
+        dtop = dcur
+        for i = 1, drows / 2 do
+            if dtop > 0 then dtop = dline(dtop - 1) end
+        end
+    end
+    p = dtop
+    for r = 0, drows - 1 do
+        if p >= 0 then dafter = p end
+        p = dsource(TOP + r, p)
+    end
+    thumb(drows, dtop, dafter - dtop + 1, srclen)
+    scrollbar(TOP, textw, drows, C_BAR)
+end
+
+function dvariable(long row, long i)
+    string s = ""
+    string v
+    long k
+    long c = C_TEXT
+    mem_fill(rowtext, width, 32)
+    mem_fill(rowcol, width, C_NUMBER)
+    if i < ndvar then
+        k = listpos[i]
+        s = dname(getl(k + 4))
+        if i < ndlocal then c = C_WORD end
+        mem_copy(addr(s) + 1, addr(rowtext) + 2, len(s))
+        mem_fill(rowcol, max(len(s), 17) + 3, c)
+        v = dvalues(k, daddress(k), 0)
+        c = max(len(s), 17) + 3
+        mem_copy(addr(v) + 1, addr(rowtext) + c, clamp(width - c, 0, len(v)))
+        for x = 0, width - 1 do
+            if rowtext[x] < 32 then rowtext[x] = '.' end
+        end
+        if dvpane and i == dvsel then mem_fill(rowcol, width, C_BACK + 16 * C_MARK) end
+    end
+    cells(row, 0)
+end
+
+function dshowvars()
+    string s = " Variables:  Tab, then the cursor keys; Return: another value"
+    if dvsel < dvtop then dvtop = dvsel end
+    if dvsel >= dvtop + dvrows then dvtop = dvsel - dvrows + 1 end
+    bar(TOP + drows, s)
+    for r = 0, dvrows - 1 do dvariable(TOP + drows + 1 + r, dvtop + r) end
+    thumb(dvrows, dvtop, dvrows, ndvar)
+    scrollbar(TOP + drows + 1, textw, dvrows, C_BAR)
+end
+
+function dkeys()
+    bar(status, " Space step  O over  U out  R run  C to cursor  B stop here  P picture  Esc end")
+end
+
+-- a new value for the marked variable
+function dchange()
+    long k = listpos[dvsel]
+    long a = daddress(k)
+    long t = code[k + 2]
+    long v
+    string s
+    if code[k + 3] ~= 0 or t == TPOINTER or t >= TSTRUCT then
+        bar(status, " Only single numbers, texts, true and false can be changed. Press a key")
+        wait_key()
+        return
+    end
+    s = ask(dname(getl(k + 4)) .. " =", "")
+    if esc then return end
+    v = val(s)
+    if t == TBOOL then
+        poke(a, 0)
+        if lower(s) == "true" or v ~= 0 then poke(a, 1) end
+    elseif t == TBYTE or t == TSBYTE then
+        poke(a, v)
+    elseif t == TWORD or t == TSWORD then
+        pokew(a, v)
+    elseif t == TLONG then
+        pokel(a, v)
+    elseif t == TFIXED then
+        v = v << 16
+        k = find(s, ".")
+        if k ~= NOT_FOUND then
+            t = 65536
+            for i = k + 1, min(len(s) - 1, k + 4) do
+                t = t / 10
+                if s[0] == '-' then v -= (s[i] - '0') * t else v += (s[i] - '0') * t end
+            end
+        end
+        pokel(a, v)
+    else
+        mem_copy(addr(s), a, len(s) + 1)
+    end
+end
+
+function dstophere()
+    for i = 0, ndstop - 1 do
+        if dstop[i] == dcur then
+            ndstop -= 1
+            dstop[i] = dstop[ndstop]
+            dstopat[i] = dstopat[ndstop]
+            return
+        end
+    end
+    dadd(dcur)
+end
+
+-- The program has stopped: look at it until it goes on; what debug_go() gets.
+function dwindow() -> long
+    long k
+    long x
+    long y
+    long p
+    drows = rows * 3 / 5
+    dvrows = status - TOP - drows - 1
+    dtitle()
+    dkeys()
+    dshowsource()
+    dshowvars()
+    grab = -1
+    mouse_clicks()
+    while true do
+        k = inkey()
+        if k == 0 and grab >= 0 then
+            if dvpane then
+                p = bardrag(TOP + drows + 1, dvrows, dvtop, dvrows, ndvar)
+                if p ~= dvtop then
+                    dvtop = p
+                    dvsel = clamp(dvsel, p, p + dvrows - 1)
+                    dshowvars()
+                end
+            else
+                p = dline(bardrag(TOP, drows, dtop, dafter - dtop + 1, srclen))
+                if p ~= dtop then
+                    dtop = p
+                    dcur = p
+                    dshowsource()
+                end
+            end
+        end
+        if mouse_clicks() > 0 then
+            x = mouse_x() / 8
+            y = mouse_y() / 8 - TOP
+            if y == status - TOP then
+                -- the keys in the last line
+                if x < 13 then k = 32 elseif x < 21 then k = 'o' elseif x < 28 then k = 'u' elseif x < 35 then k = 'r' elseif x < 48 then k = 'c' elseif x < 61 then k = 'b' elseif x < 72 then k = 'p' else k = 27 end
+            elseif y >= 0 and y < drows then
+                dvpane = false
+                if x >= textw then
+                    p = dline(barpress(TOP, drows, dtop, dafter - dtop + 1, srclen))
+                    if p ~= dtop then
+                        dtop = p
+                        dcur = p
+                    end
+                else
+                    p = dtop
+                    while y > 0 and p >= 0 do
+                        p = dnext(p)
+                        y -= 1
+                    end
+                    if p >= 0 then dcur = p end
+                    if x < 2 then dstophere() end
+                end
+                dshowsource()
+                dshowvars()
+            elseif y > drows then
+                dvpane = true
+                if x >= textw then
+                    dvtop = barpress(TOP + drows + 1, dvrows, dvtop, dvrows, ndvar)
+                    dvsel = clamp(dvsel, dvtop, dvtop + dvrows - 1)
+                else
+                    dvsel = min(dvtop + y - drows - 1, ndvar - 1)
+                end
+                dshowsource()
+                dshowvars()
+            end
+        end
+        if k >= 'A' and k <= 'Z' then k += 32 end
+        if k == 32 then return 1 end
+        if k == 'o' then return 2 end
+        if k == 'u' then return 3 end
+        if k == 'r' or k == 0x154 then return 0 end
+        if k == 27 then return 4 end
+        if k == 'p' then return 5 end
+        if k == 'c' then return 6 end
+        if k == 9 then dvpane = not dvpane and ndvar > 0 end
+        if k == 'b' or k == 0x158 then
+            dvpane = false
+            dstophere()
+        end
+        if dvpane then
+            if k == K_UP then dvsel = max(dvsel - 1, 0) end
+            if k == K_DOWN then dvsel = min(dvsel + 1, ndvar - 1) end
+            if k == 13 then
+                dchange()
+                dkeys()
+            end
+        else
+            if k == K_UP and dcur > 0 then dcur = dline(dcur - 1) end
+            if k == K_DOWN then
+                p = dnext(dcur)
+                if p >= 0 then dcur = p end
+            end
+        end
+        if k == 9 or k == 'b' or k == 0x158 or k == K_UP or k == K_DOWN or k == 13 then
+            if k == 9 or not dvpane then dshowsource() end
+            if k == 9 or dvpane then dshowvars() end
+        end
+    end
+    return 0
+end
+
+function debugprogram()
+    long r
+    long n
+    long how = 0
+    bool open = false
+    string name
+    debugging = 2
+    r = 0
+    if buildprogram(false) then r = 1 end
+    debugging = 0
+    if r == 0 then return end
+    name = target
+    if codetop < 65536 then
+        file_delete(name)
+        show()
+        alert("This program is too long for the debugger.", "")
+        return
+    end
+    dtakebreaks()
+    dinfo = debug_info()
+    dvpane = false
+    dtop = 0
+    pokel(dinfo + 36, 0)                -- the first stop is at the first statement
+    screen_close()
+    program_stack(addr(code))
+    r = debug_program(name)
+    dbase = peekl(dinfo + 80) + 4
+    while r == -2 do
+        if not open then
+            -- without room for the screen the program goes on alone
+            if not tryscreen() then
+                pokel(dinfo + 36, 0)
+                r = debug_go(0)
+                if r == -2 then r = debug_go(4) end
+                r = 103
+                break
+            end
+            mouse_show(true)
+            open = true
+            forget()
+            paper(C_BACK)
+            cls(C_BACK)
+        elseif workbench then
+            forget()
+        end
+        if how ~= 5 then dlook() end
+        how = dwindow()
+        n = ndstop
+        for i = 0, n - 1 do pokel(dinfo + 40 + i * 4, dstopat[i]  + dbase) end
+        if how == 6 then
+            -- one stop for this time only
+            if n == MAXBREAK then ndstop -= 1 end
+            r = ndstop
+            dadd(dcur)
+            n = ndstop
+            if n > 0 then pokel(dinfo + 36 + n * 4, dstopat[n - 1] + dbase) end
+            ndstop = r
+            how = 0
+        end
+        pokel(dinfo + 36, n)
+        if how == 0 then
+            -- the program may need the memory of the screen
+            screen_close()
+            open = false
+        end
+        r = debug_go(how)
+    end
+    file_delete(name)
+    if not open then
+        openscreen()
+        mouse_show(true)
+    end
+    dgivebreaks()
+    fullscreen()
+    if r == -1 or r == 103 then
+        show()
+        alert("There is not enough memory for the debugger.", "Close other texts (Ctrl W) or other programs.")
+    else
+        message = "The program ended with code " .. r
+    end
+end

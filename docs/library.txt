@@ -6,6 +6,11 @@ aga() -> bool | Is this an Amiga with the AGA chips (A1200, A4000)?
 console() | print and write go to the Shell window; no screen is opened.
 run_program(name) -> long | Run another L68KN program and come back: its exit code, -1 if it could not be loaded.
 program_stack(address) | The program started by the next run_program uses these 64 KB of yours as its stack, for example an array, instead of taking new memory.
+program_args(text) | What args() gives the program started by the next run_program.
+shell(command) -> bool | Give AmigaDOS a command, such as "copy a to ram:". Our own screen is away until it has ended; Run in front of it lets both go on. false: it could not be started.
+debug_program(name) -> long | For debuggers: like run_program, for a program that the editor made for its debugger. -2: it has stopped at its first statement and waits.
+debug_go(how) -> long | The program goes on; -2 when it stops again. 0: to a breakpoint or F10, 1: one statement, 2: not into functions, 3: out of the function, 4: end it, 5: show its picture until a key is pressed.
+debug_info() -> long | The address of longs about the stopped program: +20 where it stands, +24 its frame (a5), +28 its small variables (a4), +36 the number of breakpoints and from +40 on their addresses, +80 its first hunk.
 # Time
 frames() -> long | Frames since the program started, 50 a second.
 vsync() | Wait for the next frame.
@@ -91,6 +96,12 @@ bobs_restore() | Put back what was behind all objects drawn on this screen. Call
 image_width(picture) -> long | The width in pixels.
 image_height(picture) -> long | The height in pixels.
 image_palette(picture) | Take over the colours of a picture.
+draw_map(map, picture, x, y, column, row, columns, rows) | Draw a part of a map asset with the tiles of a picture: so many cells from this one on. Cells with 0 stay free.
+map_get(map, column, row) -> long | The tile in this cell: 0 nothing, 1 the first one of the picture. 0 outside the map.
+map_set(map, column, row, tile) | Another tile in this cell; draw_map shows it.
+map_flags(map, column, row) -> long | The flags that l68map gave to the tile there, 1 + 2 + 4 ... + 128.
+map_width(map) -> long | The width of a map in cells.
+map_height(map) -> long | The height in cells.
 sprite_set(n, asset, frame) -> bool | Give hardware sprite 0-7 a picture. 0+1, 2+3, 4+5 and 6+7 share colours; 0 is the mouse pointer. A picture with 15 colours takes such a pair. False if it is wider than sprite_width.
 sprite_width(pixels) -> bool | How wide sprites may be from now on: 16, 32 or 64. More than 16 needs AGA, otherwise it returns false. All sprites are hidden.
 sprite_move(n, x, y) | Place a sprite, in pixels of a 320 wide screen.
@@ -154,6 +165,7 @@ dir_is_dir() -> bool | Is the last name a directory?
 dir_close() | End the list.
 dir_drives() | Start listing the drives: dir_next then returns DF0:, DH0:, RAM: ...
 dir_path(name) -> string | The whole path of a directory, such as Work:games/; "" is the current one. An empty text if there is none.
+floppy(drive, command, address, length, place) -> long | For whole tracks: a command of trackdisk.device for drive 0 to 3, the address is chip memory. 2: read, 3: write, 4: write what waits, 9: motor (length 1 or 0), 11: format, 14: is no disk in the drive?, 15: is it write-protected? Less than 0: an error.
 # Memory
 alloc(bytes) -> long | Memory full of zeros, or 0. It is given back at the end.
 alloc_chip(bytes) -> long | Memory the chips can reach.

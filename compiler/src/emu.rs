@@ -15,6 +15,7 @@ const TASK: u32 = 0x12000;
 const MAGIC: u32 = 0x14000;
 /// The device list of AmigaDOS.
 const DEVICES: u32 = 0x16000;
+const TRACKDISK: u32 = 0x7d000;
 const INTUI: u32 = 0x1A000;
 const SCREEN: u32 = 0x1B000;
 const WINDOW: u32 = 0x1B400;
@@ -27,6 +28,8 @@ pub struct Bus {
     aga: bool,
     pub joy1: u16,
     pub fire: bool,
+    /// What the keyboard sent last, as in the CIA.
+    pub keycode: u8,
     pub audio: Vec<(u32, u16)>,
     pub wild: Option<u32>,
     /// Who has the blitter.
@@ -336,6 +339,7 @@ impl AddressBus for Bus {
     fn read_byte(&mut self, a: u32) -> u8 {
         let a = a & 0xffffff;
         match a {
+            0xbfec01 => self.keycode,
             0xbfe001 => if self.fire { 0x7f } else { 0xff },
             0xdff000..=0xdfffff => (self.read_word(a & !1) >> if a & 1 == 0 { 8 } else { 0 }) as u8,
             _ if (a as usize) < MEM => self.ram[a as usize],
@@ -421,6 +425,11 @@ pub struct Amiga {
     next_handle: u32,
     vbl: u32,
     handler: u32,
+    /// The disks in the drives for trackdisk.device; no bytes: no disk, one: write-protected.
+    pub floppies: HashMap<u32, Vec<u8>>,
+    pub bad_track: Option<usize>,
+    /// What AmigaDOS should do.
+    pub commands: Vec<String>,
     /// Raw key code and qualifier, one per frame; mouse events as (class 2 code, x, y).
     pub events: VecDeque<(u8, u16, u16, i16, i16)>,
     pub instructions: u64,
@@ -486,7 +495,7 @@ fn key_char(code: u16, q: u16) -> u8 {
 
 impl Amiga {
     pub fn new(aga: bool) -> Amiga {
-        let mut bus = Bus { ram: vec![0; MEM], regs: vec![0; 256], aga, joy1: 0, fire: false, audio: vec![], wild: None, owned: false, system: None };
+        let mut bus = Bus { ram: vec![0; MEM], regs: vec![0; 256], aga, joy1: 0, fire: false, keycode: 0, audio: vec![], wild: None, owned: false, system: None };
         bus.put(4, EXEC);
         bus.put(TASK + 172, CLI / 4); // started from the CLI
         bus.put(CLI + 16, (CLI + 64) / 4);
@@ -517,6 +526,9 @@ impl Amiga {
             vbl: 0,
             handler: 0,
             events: VecDeque::new(),
+            floppies: HashMap::new(),
+            bad_track: None,
+            commands: vec![],
             instructions: 0,
             start_hunks: 0,
             limit: MEM as u32,
@@ -589,6 +601,13 @@ impl Amiga {
                         }
                         p += 1 + k;
                     },
+                    0x3f0 => {
+                        while l(p)? != 0 {
+                            p += l(p)? as usize + 2;
+                        }
+                        p += 1;
+                    }
+                    0x3f1 => p += 1 + l(p)? as usize,
                     0x3f2 => break,
                     x => panic!("unknown hunk {x:x}"),
                 }
@@ -743,10 +762,39 @@ impl Amiga {
             (EXEC, 444) => {
                 let io = a(1);
                 self.bus.put(io + 20, DEV);
+                self.bus.put(io + 24, 0);
+                if self.cstr(a(0)) == "trackdisk.device" {
+                    if self.floppies.contains_key(&d(0)) { self.bus.put(io + 24, TRACKDISK + d(0)) } else { r = 32 }
+                }
             }
             (EXEC, 456) => {
                 let io = a(1);
+                let unit = self.bus.long(io + 24);
                 match self.bus.w16(io + 28) {
+                    c if unit >= TRACKDISK => {
+                        assert!(!self.bus.owned, "the floppy driver needs the blitter");
+                        let (n, data, at) = (self.bus.long(io + 36) as usize, self.bus.long(io + 40) as usize, self.bus.long(io + 44) as usize);
+                        let disk = self.floppies.get_mut(&(unit - TRACKDISK)).unwrap();
+                        let mut error = 0;
+                        self.bus.put(io + 32, 0);
+                        match c {
+                            2..=4 | 11 if disk.is_empty() => error = 29,
+                            3 | 11 if disk.len() == 1 => error = 28,
+                            2 => {
+                                self.bus.ram[data..][..n].copy_from_slice(&disk[at..][..n]);
+                                // a bad place
+                                if self.bad_track == Some(at / 5632) {
+                                    self.bus.ram[data + 9] ^= 1;
+                                }
+                            }
+                            3 | 11 => disk[at..][..n].copy_from_slice(&self.bus.ram[data..][..n]),
+                            4 | 9 => {}
+                            14 => self.bus.put(io + 32, disk.is_empty() as u32),
+                            15 => self.bus.put(io + 32, (disk.len() == 1) as u32),
+                            _ => panic!("trackdisk command {c}"),
+                        }
+                        self.bus.ram[io as usize + 31] = error;
+                    }
                     9 => self.handler = self.bus.long(io + 40),
                     10 => self.handler = 0,
                     c => panic!("unknown input.device command {c}"),
@@ -907,6 +955,9 @@ impl Amiga {
             }
             (DOS, 30) => {
                 let n = self.cstr(d(1));
+                if n == "NIL:" {
+                    self.files.entry("nil:".into()).or_default();
+                }
                 let write = d(2) == 1006;
                 let key = self.file(&n);
                 let full = self.full(&n);
@@ -923,6 +974,11 @@ impl Amiga {
             }
             (DOS, 36) => {
                 assert!(self.open.remove(&d(1)).is_some(), "Close of a file that is not open");
+            }
+            (DOS, 222) => {
+                assert!(!self.bus.owned);
+                self.commands.push(self.cstr(d(1)));
+                r = 1;
             }
             (DOS, 42) => {
                 let (h, to, n) = (d(1), d(2) as usize, d(3) as usize);
@@ -1097,6 +1153,10 @@ impl Amiga {
 
     pub fn frame(&mut self) {
         self.frames += 1;
+        // the serial register of the keyboard keeps the last code
+        if let Some((1, code, ..)) = self.events.front() {
+            self.bus.keycode = !(*code as u8).rotate_left(1);
+        }
         if self.handler != 0 {
             if let Some((class, code, q, x, y)) = self.events.pop_front() {
                 let e = 0x15000;

@@ -238,6 +238,19 @@ impl Tr {
         if n == "true" || n == "false" {
             return (n.into(), Ty::Bool);
         }
+        if n == "len" || n == "asc" {
+            self.exp("(");
+            let (e, _) = self.expr(1);
+            let v = if n == "asc" {
+                self.exp(",");
+                let i = self.expr(1).0;
+                format!("(({e}).as_bytes()[({i}) as usize] as i32)")
+            } else {
+                format!("(({e}).len() as i32)")
+            };
+            self.exp(")");
+            return (v, Ty::Long);
+        }
         if n == "chr" {
             self.exp("(");
             let e = self.expr(1).0;

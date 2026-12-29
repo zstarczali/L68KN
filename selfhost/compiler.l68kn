@@ -51,6 +51,22 @@ long pstart[MAXPART]    -- where each of them starts
 long nparts
 bool aga_only
 
+-- What debuggers need, kept at the end of code[], from codetop up to MAXCODE:
+-- records of two longs, the oldest one last. The high byte of the first is D_...
+long debugging      -- 0: nothing, 1: lines and names for other debuggers, 2: calls of ours too
+long codetop
+long dlive          -- variables that can be seen at this place
+bool inframe        -- interrupt frame: the debugger cannot stop there
+string mainname
+
+const D_LINE = 1    -- where a statement's code starts; its place in src
+const D_FUNC = 2    -- where a function starts; the place of its name (0: the main program)
+const D_LIVE = 3    -- from this address only so many variables are left;
+const D_VAR = 4     -- kind << 16 | type << 8 | dimensions; the place of its name. The record
+                    -- after it (the older one) has the number of elements and the offset
+const D_FIELD = 5   -- owner << 16 | type << 8 | dimensions; the same
+const D_MORE = 6
+
 long shash[MAXSYM]
 byte slen[MAXSYM]
 word snext[MAXSYM]
@@ -259,7 +275,8 @@ const R_CLEAR = 18
 const R_CALLMAIN = 19
 const R_TARGET = 20
 const R_USERVBL = 21
-const R_COUNT = 22
+const R_STEP = 22
+const R_COUNT = 23
 
 const STRSIZE = 128
 
@@ -739,7 +756,7 @@ end
 ---------------------------------------------------------------- machine code
 
 function w(long v)
-    if ncode >= MAXCODE - 8 then
+    if ncode >= codetop - 8 then
         err("the program's code is too long")
         return
     end
@@ -758,6 +775,54 @@ function setl(long p, long v)
     code[p + 1] = v >> 16
     code[p + 2] = v >> 8
     code[p + 3] = v
+end
+
+function getl(long p) -> long
+    return (code[p] << 24) | (code[p + 1] << 16) | (code[p + 2] << 8) | code[p + 3]
+end
+
+function dnote(long kind, long a, long b)
+    if codetop < ncode + 300 then
+        err("this program is too big to debug it here")
+        return
+    end
+    codetop -= 8
+    setl(codetop, (kind << 24) | (a & 0xFFFFFF))
+    setl(codetop + 4, b)
+end
+
+-- symbol s is a variable (or a field of the struct `owner`) whose name is at p
+function notevar(long s, long p, long owner)
+    if debugging == 0 or failed then return end
+    if skind[s] == K_REF and snd[s] ~= 0 then
+        dnote(D_MORE, 0, sval[s])        -- an array of the caller: its size is not known
+    else
+        dnote(D_MORE, stride(s, 0), sval[s])
+    end
+    if owner ~= 0 then
+        dnote(D_FIELD, (owner << 16) | (stype[s] << 8) | snd[s], p)
+    else
+        dnote(D_VAR, (skind[s] << 16) | (stype[s] << 8) | snd[s], p)
+        dlive += 1
+    end
+end
+
+function noteend(long live)
+    if debugging ~= 0 and live ~= dlive then
+        dlive = live
+        dnote(D_LIVE, ncode, live)
+    end
+end
+
+-- the statement at p starts here
+function noteline(long p)
+    if debugging == 0 or failed then return end
+    dnote(D_LINE, ncode, p)
+    if debugging == 2 and not inframe then
+        w(0x206C)                       -- movea.l rt_step(a4),a0
+        w(rtsym[R_STEP])
+        w(0x4E90)                       -- jsr (a0)
+    end
 end
 
 -- an address in hunk h
@@ -2377,7 +2442,10 @@ function declaration(long t)
     end
     next()
     if tok == '[' then
+        nextpos = tpos
+        tpos = p
         s = addsym(h, k, K_LOCAL, t, 0)
+        tpos = nextpos
         dimensions(s)
         if failed then return end
         if dims[sdim[s]] == 0 then err("this array needs a size") end
@@ -2388,6 +2456,7 @@ function declaration(long t)
         end
         sval[s] = grow(symsize(s))
         clearlocal(s)
+        notevar(s, p, 0)
         return
     end
     if tok == '=' then
@@ -2420,15 +2489,18 @@ function declaration(long t)
     else
         clearlocal(s)
     end
+    notevar(s, p, 0)
 end
 
 -- statements up to a word that ends the block; it stays the current token
 function block()
+    long live = dlive
     long scope = nsym
     long oldbase = scopebase
     long frame = framecur
     scopebase = nsym
     while tok ~= T_EOF and tok ~= T_END and tok ~= T_ELSE and tok ~= T_ELSEIF and tok ~= T_UNTIL do statement() end
+    noteend(live)
     leavescope(scope)
     scopebase = oldbase
     framecur = frame
@@ -2478,8 +2550,9 @@ function whilestatement()
     long oldc = contlab
     breaklab = done
     contlab = top
-    next()
     place(top)
+    noteline(tpos)                      -- here, so that an empty loop can be stopped too
+    next()
     condition(done, false)
     expect(T_DO, "do")
     block()
@@ -2501,8 +2574,9 @@ function repeatstatement()
     next()
     place(top)
     block()
-    expect(T_UNTIL, "until")
     place(again)
+    if tok == T_UNTIL then noteline(tpos) end
+    expect(T_UNTIL, "until")
     condition(top, false)
     place(done)
     breaklab = old
@@ -2525,7 +2599,10 @@ function forstatement()
     long limit = 0
     long lval = 0
     long step = 1
+    long p
+    long live = dlive
     next()
+    p = tpos
     h = thash
     k = tlen
     if tok ~= T_NAME then
@@ -2562,6 +2639,7 @@ function forstatement()
     if failed then return end
     scopebase = nsym
     e = addsym(h, k, K_LOCAL, TLONG, i)
+    notevar(e, p, 0)
     breaklab = done
     contlab = again
     place(top)
@@ -2592,6 +2670,7 @@ function forstatement()
     place(done)
     breaklab = old
     contlab = oldc
+    noteend(live)
     leavescope(scope)
     scopebase = oldbase
     framecur = frame
@@ -2738,7 +2817,22 @@ function enumdecl()
     expect(T_END, "end")
 end
 
+-- a statement and, for the debugger, the place where it starts
 function statement()
+    long start = ncode
+    long top = codetop
+    long after
+    if tok ~= T_WHILE then noteline(tpos) end
+    after = ncode
+    dostatement()
+    if ncode == after and debugging ~= 0 and not failed then
+        -- no stop where nothing is done
+        ncode = start
+        codetop = top
+    end
+end
+
+function dostatement()
     long t = tok
     long n
     long e
@@ -2865,7 +2959,7 @@ function endfn(long start)
         code[p + 1] = d
     end
     for i = 0, nlituse - 1 do setl(litpos[i], ncode + litoff[i]) end
-    if ncode + nlit >= MAXCODE - 8 then
+    if ncode + nlit >= codetop - 8 then
         err("the program's code is too long")
         return
     end
@@ -2919,6 +3013,7 @@ function header(long f, long own, long make)
             else
                 s = addsym(thash, tlen, K_LOCAL, t, at0 + 4 - sizeof(t))
             end
+            notevar(s, tpos, 0)
         end
         next()
         if tok == '[' then
@@ -2950,9 +3045,11 @@ function functiondef(long own)
     long me
     long f
     long start
+    long live = dlive
     if own ~= 0 then s = lookup(memberkey(thash, own), tlen) else s = lookup(thash, tlen) end
     if failed or s == 0 then return end
     f = sval[s]
+    if debugging ~= 0 then dnote(D_FUNC, ncode, tpos) end
     next()
     start = ncode
     faddr[f] = start
@@ -2962,6 +3059,7 @@ function functiondef(long own)
     s = nsym
     if own ~= 0 then
         me = addsym(selfhash(), 4, K_REF, own, 4 + fnp[f] * 4)
+        notevar(me, 0, 0)               -- 0: self
         me = stparent[own - TSTRUCT]
         -- `super` is self seen as the parent class
         if me ~= 0 then me = addsym(superhash(), 5, K_REF, me, 4 + fnp[f] * 4) end
@@ -2971,6 +3069,7 @@ function functiondef(long own)
     block()
     if tok ~= T_END and not failed then err("end is expected here") end
     endfn(start)
+    noteend(live)
     leavescope(s)
     scopebase = 1
     next()
@@ -3089,6 +3188,7 @@ function structdecl()
     long k
     long s
     long f
+    long p
     bool cls = tok == T_CLASS
     next()
     if tok ~= T_NAME then
@@ -3153,12 +3253,14 @@ function structdecl()
             end
             if sizeof(k) > 1 then size = (size + 1) & ~1 end
             s = addsym(memberkey(thash, t), tlen, K_FIELD, k, size)
+            p = tpos
             next()
             dimensions(s)
             if failed then return end
             if snd[s] ~= 0 then
                 if dims[sdim[s]] == 0 then err("this array needs a size") end
             end
+            notevar(s, p, t)
             size += sizeof(k) * stride(s, 0)
             if tok == '=' then
                 next()
@@ -3199,13 +3301,14 @@ function assetdecl()
     end
     next()
     expect('=', "=")
-    -- image, sprite, sample or music
+    -- image, sprite, sample, music or map
     if tok == T_NAME and tlen == 5 and src[tpos] == 'i' then kind = 1 end
     if tok == T_NAME and tlen == 6 and src[tpos + 1] == 'p' then kind = 2 end
     if tok == T_NAME and tlen == 6 and src[tpos + 1] == 'a' then kind = 3 end
     if tok == T_NAME and tlen == 5 and src[tpos] == 'm' then kind = 4 end
+    if tok == T_NAME and tlen == 3 and src[tpos] == 'm' then kind = 5 end
     if kind == 0 then
-        err("image(...), sprite(...), sample(...) or music(...) is expected here")
+        err("image(...), sprite(...), sample(...), music(...) or map(...) is expected here")
         return
     end
     next()
@@ -3346,7 +3449,7 @@ function listvalues(long s, long d) -> long
 end
 
 function databyte(long v)
-    if ncode >= MAXCODE - 8 then
+    if ncode >= codetop - 8 then
         err("the program's data is too long")
         return
     end
@@ -3382,6 +3485,7 @@ function globaldecl(long t)
     long start
     long n
     long row
+    long p = tpos
     if tok ~= T_NAME then
         if t == TVOID then err("a name is expected here") end
         return                          -- a conversion such as byte(x)
@@ -3405,6 +3509,7 @@ function globaldecl(long t)
             if (ncode & 1) ~= 0 then databyte(0) end
             skind[s] = K_DATA
             sval[s] = start
+            notevar(s, p, 0)
             return
         end
         if dims[sdim[s]] == 0 then
@@ -3442,6 +3547,7 @@ function globaldecl(long t)
         sval[s] = bigsize
         bigsize += size
     end
+    notevar(s, p, 0)
 end
 
 function pass1()
@@ -3475,10 +3581,13 @@ function interruptdef()
     if vbladdr ~= 0 then err("there can be one interrupt frame") end
     next()
     curret = TVOID
+    if debugging ~= 0 then dnote(D_FUNC, start, tpos) end
+    inframe = true
     beginfn()
     block()
     if tok ~= T_END and not failed then err("end is expected here") end
     endfn(start)
+    inframe = false
     next()
     vbladdr = start
 end
@@ -3576,6 +3685,7 @@ function pass2()
     inmain = true
     curret = TVOID
     start = ncode
+    if debugging ~= 0 then dnote(D_FUNC, start, 0) end
     beginfn()
     if vbladdr ~= 0 then
         w(0x297C)                       -- move.l #handler,rt_uservbl(a4)
@@ -3684,6 +3794,10 @@ function compile(long libn, string name) -> bool
     ncode = 0
     ncall = 0
     nchip = 0
+    codetop = MAXCODE
+    dlive = 0
+    inframe = false
+    mainname = name
     bigsize = 0
     nparts = 1
     pstart[0] = 0
@@ -3723,6 +3837,117 @@ function partsize(long i) -> long
     return (pstart[i + 1] - pstart[i]) / 4
 end
 
+-- the line of place p in src, quickly if the places come in order
+long lineseg
+long linepos
+long lineno
+function findline(long p)
+    long s = 0
+    for i = 1, nseg - 1 do
+        if segat[i] <= p then s = i end
+    end
+    if s ~= lineseg or p < linepos then
+        lineseg = s
+        linepos = segat[s]
+        lineno = segline[s]
+    end
+    while linepos < p do
+        if src[linepos] == 10 then lineno += 1 end
+        linepos += 1
+    end
+end
+
+function namelength(long p) -> long
+    long n = 0
+    while isname(src[p + n]) do n += 1 end
+    return n
+end
+
+-- n letters at p in src as longs, filled up with zeros
+function putname(long p, long n)
+    long v = 0
+    for i = 0, ((n + 3) & -4) - 1 do
+        v = v << 8
+        if i < n then v = v | src[p + i] end
+        if (i & 3) == 3 then
+            plat_long(v)
+            v = 0
+        end
+    end
+end
+
+-- the names of the functions (HUNK_SYMBOL) and the lines (HUNK_DEBUG, "LINE") in the
+-- form that the debuggers for the Amiga know, one for each source file
+function writedebug()
+    long n
+    long k
+    long p
+    string name
+    plat_long(0x3F0)
+    k = MAXCODE - 8
+    while k >= codetop do
+        p = getl(k + 4)
+        if code[k] == D_FUNC and p ~= 0 then
+            n = namelength(p)
+            plat_long((n + 3) / 4)
+            putname(p, n)
+            plat_long(getl(k) & 0xFFFFFF)
+        end
+        k -= 8
+    end
+    plat_long(0)
+    for f = 0, nfile - 1 do
+        n = 0
+        lineseg = -1
+        for pass = 1, 2 do
+            if pass == 2 then
+                if n == 0 then break end
+                name = mainname
+                if f ~= 0 then name = "" end
+                k = len(name)
+                if srclen + k + 8 > MAXSRC then k = 0 end
+                if f ~= 0 then
+                    while src[fname[f] + k] ~= 10 do k += 1 end
+                end
+                plat_long(0x3F1)
+                plat_long(3 + (k + 3) / 4 + n * 2)
+                plat_long(0)
+                plat_long(0x4C494E45)   -- LINE
+                plat_long((k + 3) / 4)
+                if f ~= 0 then
+                    putname(fname[f], k)
+                else
+                    -- behind the source there is room for it
+                    for i = 0, k - 1 do src[srclen + 4 + i] = asc(name, i) end
+                    putname(srclen + 4, k)
+                end
+            end
+            k = MAXCODE - 8
+            while k >= codetop do
+                if code[k] == D_LINE then
+                    p = getl(k + 4)
+                    if pass == 1 then
+                        if fileof(p) == f then n += 1 end
+                    elseif fileof(p) == f then
+                        findline(p)
+                        plat_long(lineno)
+                        plat_long(getl(k) & 0xFFFFFF)
+                    end
+                end
+                k -= 8
+            end
+        end
+    end
+end
+
+function fileof(long p) -> long
+    long f = 0
+    for i = 1, nseg - 1 do
+        if segat[i] <= p then f = segfile[i] end
+    end
+    return f
+end
+
 function writeprogram()
     long n
     long cl = (ncode + 3) / 4
@@ -3760,6 +3985,7 @@ function writeprogram()
         end
     end
     plat_long(0)
+    if debugging ~= 0 then writedebug() end
     plat_long(0x3F2)
     plat_long(0x3EB)
     plat_long(sl)

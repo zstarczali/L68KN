@@ -43,4 +43,4 @@ jobs:
         if: runner.os == 'Linux'
         with:
           name: l68kn-adf
-          path: dist/l68kn.adf
+          path: dist/l68kn*.adf

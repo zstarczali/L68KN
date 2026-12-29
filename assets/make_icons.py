@@ -1,4 +1,5 @@
-"""Makes the Workbench icons in this directory: l68ide.info and l68wb.info (the editor), Install.info, examples.info
+"""Makes the Workbench icons in this directory: l68ide.info and l68wb.info (the editor), l68paint.info, l68map.info,
+program.icon (for the programs on the disks that the editor makes), Install.info, examples.info
 (a drawer), disk.info (the floppy) and drawer.icon, which becomes the .info of the drawer L68KN is
 installed in (it is not called .info: the Workbench would show a drawer that is not there). Plain Python.
 
@@ -100,6 +101,38 @@ p.stripes(9, 25, 11, 4)
 icon("l68wb.icon", TOOL, p)
 icon("l68wb.info", PROJECT, p, tool=":l68ide")
 
+# the paint program: big pixels and a pencil
+p = tile()
+for y, row in enumerate(["..11..", ".1221.", "112211", "1.22.1"]):
+    for x, c in enumerate(row):
+        if c != ".":
+            p.box(9 + x * 5, 6 + y * 5, 4, 4, int(c))
+for i in range(14):
+    p.box(38 + i, 24 - i, 6, 1, 2 if i > 2 else 1)
+    p.box(37 + i, 24 - i, 1, 1, 1)
+    p.box(44 + i, 24 - i, 1, 1, 1)
+icon("l68paint.info", TOOL, p, stack=8000)
+
+# the map program: tiles
+p = tile()
+for y in range(4):
+    for x in range(8):
+        c = [2, 1, 2, 2, 1, 2, 2, 1][(x + y * 3) % 8]
+        p.box(9 + x * 6, 5 + y * 6, 5, 5, c)
+        if c == 2 and (x * y) % 3 == 1:
+            p.box(10 + x * 6, 6 + y * 6, 3, 3, 1)
+icon("l68map.info", TOOL, p, stack=8000)
+
+# a program made with L68KN: a joystick
+p = tile()
+p.box(18, 20, 28, 6, 1)
+p.box(20, 21, 24, 4, 2)
+p.box(30, 9, 4, 12, 1)
+p.box(27, 4, 10, 7, 1)
+p.box(28, 5, 8, 5, 2)
+p.box(22, 18, 6, 3, 1)
+icon("program.icon", TOOL, p, stack=8000)
+
 # the script for the Installer of the system: an arrow into a hard disk
 p = tile()
 p.box(27, 3, 10, 8, 2)
@@ -109,6 +142,8 @@ p.box(10, 19, 44, 8, 1)
 p.box(12, 20, 40, 6, 2)
 p.box(44, 22, 6, 2, 1)
 icon("Install.info", PROJECT, p, tool="Installer", stack=10000, types=("APPNAME=L68KN", "MINUSER=NOVICE", "DEFUSER=AVERAGE"))
+# the same for the disks that the editor and l68knc --setup make
+icon("setup.icon", PROJECT, p, tool="Installer", stack=10000, types=("MINUSER=NOVICE", "DEFUSER=AVERAGE"))
 
 # the drawers
 def drawer(h=26):

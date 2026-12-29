@@ -146,7 +146,7 @@ jobs:
           # this version's section of CHANGELOG.md
           awk -v v="$v" '$0 ~ "^## "v {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
           mkdir files
-          cp artifacts/l68kn-"$v"-*.zip artifacts/l68kn-"$v"-*.tar.gz artifacts/l68kn-"$v".vsix artifacts/l68kn.adf artifacts/manual.pdf files/
+          cp artifacts/l68kn-"$v"-*.zip artifacts/l68kn-"$v"-*.tar.gz artifacts/l68kn-"$v".vsix artifacts/l68kn*.adf artifacts/manual.pdf files/
           sed "s/@VERSION@/$v/g; s/@PLATFORM@/all platforms/g" tools/README.txt > files/README.txt
           (cd files && sha256sum * > SHA256SUMS.txt)
           ls -l files

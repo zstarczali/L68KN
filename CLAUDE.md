@@ -25,7 +25,8 @@ A1200 in WinUAE; the picture is `build/name.png`. WinUAE needs `gfx_api=directdr
 
 The test Amiga is kinder than the real chips: look at new drawing code in WinUAE too.
 
-Releases: raise the version in `compiler/Cargo.toml` (+ lock), `editors/vscode/package.json`, `selfhost/ide.l68kn`, README and CHANGELOG, then
+Releases: raise the version in `compiler/Cargo.toml` (+ lock), `editors/vscode/package.json`, `langver` in `selfhost/ide.l68kn`, README and
+CHANGELOG. The editor has its own version, `idever` there: raise it when the editor changes, and name it in the CHANGELOG. Then
 push a tag `v…`; `.github/workflows` builds the archives (`tools/package.py`).
 
 Commits carry only the owner's name, no co-author line.

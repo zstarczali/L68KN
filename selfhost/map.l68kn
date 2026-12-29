@@ -1,0 +1,638 @@
+-- map.l68kn -- l68map, maps made of the tiles of a picture.
+--   l68map map|picture as .l68i|its name in the program
+-- The editor starts it for a line with map("level.map") (F6), and makes the .l68i of the
+-- picture. What is in a map file is described in runtime/map.s; draw_map shows it.
+
+const VIEW = 8                  -- the map on the screen
+const VIEWH = 192
+const BAR = 200                 -- the words of the tools
+const PICK = 210                -- the tiles
+const PICKH = 46
+
+long map                        -- 320 bytes, then the cells
+long undo
+long pic                        -- the picture, chip memory
+long wide
+long high
+long tw = 16                    -- a tile
+long th = 16
+long vx                         -- the cell in the left top corner
+long vy
+long cols                       -- so many cells are seen
+long rows
+long py                         -- the picture is seen from this row on
+long tile = 1
+long tool
+bool grid
+bool all                        -- the tiles cover the map
+bool changed
+bool saved
+string name
+string picname
+string note1
+string shown                    -- the first line as it is on the screen
+long dark                       -- colours of the picture that can be read
+long light
+long third
+
+const T_DRAW = 0
+const T_BOX = 1
+const T_FILL = 2
+const T_PICK = 3
+string words = "Draw Box Fill Pick Undo Flag Size Save ?"
+byte wordat[] = {0, 5, 9, 14, 19, 24, 29, 34, 39, 40}
+byte wordkey[] = {'d', 'b', 'f', 'p', 'u', 'g', 'z', 's', 'h'}
+
+function cells() -> long
+    return wide * high
+end
+
+function ntiles() -> long
+    return min((image_width(pic) / tw) * (image_height(pic) / th), 255)
+end
+
+function header()
+    pokew(map, wide)
+    pokew(map + 2, high)
+    pokew(map + 4, tw)
+    pokew(map + 6, th)
+end
+
+function newmap(long w1, long h1) -> bool
+    long a = alloc(320 + w1 * h1)
+    long b = alloc(w1 * h1)
+    if a == 0 or b == 0 then
+        free(a)
+        free(b)
+        note1 = "Not enough memory"
+        return false
+    end
+    if map ~= 0 then
+        -- what fits stays, the flags too
+        mem_copy(map, a, 320)
+        for y = 0, min(high, h1) - 1 do mem_copy(map + 320 + y * wide, a + 320 + y * w1, min(wide, w1)) end
+        free(map)
+        free(undo)
+    end
+    map = a
+    undo = b
+    wide = w1
+    high = h1
+    header()
+    mem_copy(map + 320, undo, cells())
+    return true
+end
+
+function remember()
+    mem_copy(map + 320, undo, cells())
+    changed = true
+end
+
+---------------------------------------------------------------- the screen
+
+function put(long row, long col, string s, long c, long back)
+    ink(c)
+    paper(back)
+    at(row, col)
+    write(s)
+end
+
+function info()
+    string s = name
+    long f = peek(map + 64 + tile)
+    long x = vx + mouse_x() / tw
+    long y = vy + (mouse_y() - VIEW) / th
+    if len(s) > 14 then s = ".." .. sub(s, len(s) - 12, 12) end
+    if changed then s = s .. "*" end
+    s = s .. " " .. wide .. "x" .. high .. " Tile " .. tile
+    if f ~= 0 then
+        s = s .. ":"
+        for i = 0, 7 do
+            if (f & (1 << i)) ~= 0 then s = s .. (i + 1) end
+        end
+    end
+    while len(s) < 32 do s = s .. " " end
+    s = sub(s, 0, 32)
+    if mouse_y() >= VIEW and mouse_y() < VIEW + rows * th and x < wide and y < high then s = s .. x .. "," .. y end
+    if note1 ~= "" then s = note1 end
+    while len(s) < 40 do s = s .. " " end
+    s = sub(s, 0, 40)
+    if s == shown then return end
+    shown = s
+    put(0, 0, s, light, dark)
+end
+
+function toolbar()
+    put(BAR / 8, 0, words, dark, light)
+    put(BAR / 8, wordat[tool], sub(words, wordat[tool], wordat[tool + 1] - wordat[tool]), light, dark)
+end
+
+function cell(long x, long y)
+    long sx = (x - vx) * tw
+    long sy = VIEW + (y - vy) * th
+    if x < vx or y < vy or x >= vx + cols or y >= vy + rows or x >= wide or y >= high then return end
+    fill_rect(sx, sy, tw, th, 0)
+    draw_map(map, pic, sx, sy, x, y, 1, 1)
+    if map_get(map, x, y) == 0 then plot(sx + tw / 2, sy + th / 2, third) end
+    if grid then
+        vline(sx, sy, th, third)
+        hline(sx, sy, tw, third)
+    end
+end
+
+function view()
+    cols = 320 / tw
+    rows = VIEWH / th
+    vx = clamp(vx, 0, max(wide - cols, 0))
+    vy = clamp(vy, 0, max(high - rows, 0))
+    fill_rect(0, VIEW, 320, VIEWH, dark)
+    fill_rect(0, VIEW, min(wide - vx, cols) * tw, min(high - vy, rows) * th, 0)
+    draw_map(map, pic, 0, VIEW, vx, vy, cols, rows)
+    for y = vy, min(vy + rows, high) - 1 do
+        for x = vx, min(vx + cols, wide) - 1 do
+            if map_get(map, x, y) == 0 then plot((x - vx) * tw + tw / 2, VIEW + (y - vy) * th + th / 2, third) end
+        end
+    end
+    if grid then
+        for x = 1, min(wide - vx, cols) do vline(x * tw, VIEW, min(high - vy, rows) * th, third) end
+        for y = 1, min(high - vy, rows) do hline(0, VIEW + y * th, min(wide - vx, cols) * tw, third) end
+    end
+end
+
+-- the tiles: as in the picture, or over the whole map
+function tiles()
+    long y0 = PICK
+    long h1 = PICKH
+    long n = image_width(pic) / tw
+    long x
+    long y
+    if all then
+        y0 = VIEW
+        h1 = VIEWH
+    end
+    x = (tile - 1) % n * tw
+    y = (tile - 1) / n * th
+    if y < py or y + th > py + h1 then py = y end
+    if image_height(pic) <= h1 then py = 0 end
+    fill_rect(0, y0, 320, h1, dark)
+    draw_image_part(pic, 0, y0, 0, py, 320, h1)
+    if tile > 0 then
+        rect(x, y0 + y - py, tw, th, light)
+        rect(x + 1, y0 + y - py + 1, tw - 2, th - 2, dark)
+    end
+end
+
+-- three colours of the picture for the letters: the darkest, the brightest, one between
+function choosecolours()
+    long c
+    long v
+    long least = 9999
+    long most = -1
+    long best = 9999
+    if peekw(pic + 8) <= 28 then
+        -- the picture leaves some free
+        dark = 28
+        light = 31
+        third = 30
+        color(dark, 0x101828)
+        color(light, 0xffe080)
+        color(third, 0x506890)
+        return
+    end
+    for i = 0, 31 do
+        c = get_color(i)
+        v = ((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)
+        if v < least then
+            least = v
+            dark = i
+        end
+        if v > most then
+            most = v
+            light = i
+        end
+    end
+    for i = 0, 31 do
+        c = get_color(i)
+        v = abs(((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255) - (least + most) / 2)
+        if v < best then
+            best = v
+            third = i
+        end
+    end
+end
+
+function everything()
+    cls(dark)
+    shown = ""
+    view()
+    toolbar()
+    tiles()
+    info()
+end
+
+function ask(string question, string start) -> string
+    string s = start
+    long k
+    while true do
+        note1 = question .. " " .. s .. "_"
+        info()
+        k = wait_key()
+        if k == 27 or k == 13 then
+            note1 = ""
+            if k == 27 then return "" end
+            return s
+        end
+        if k == 8 and len(s) > 0 then s = sub(s, 0, len(s) - 1)
+        elseif k >= 32 and k < 127 and len(s) < 60 then s = s .. chr(k) end
+    end
+    return ""
+end
+
+---------------------------------------------------------------- files
+
+function load() -> bool
+    long n = file_size(name)
+    long a
+    if n < 336 then return false end
+    a = alloc(n)
+    if a == 0 then return false end
+    file_load(name, a, n)
+    if peekl(a) ~= 0x4C363854 or n < 336 + peekw(a + 16) * peekw(a + 18) then
+        free(a)
+        note1 = "This is not a map"
+        return false
+    end
+    tw = max(peekw(a + 20), 8)
+    th = max(peekw(a + 22), 8)
+    if not newmap(peekw(a + 16), peekw(a + 18)) then exit(103) end
+    mem_copy(a + 16, map, 320 + cells())
+    mem_copy(map + 320, undo, cells())
+    free(a)
+    return true
+end
+
+function save()
+    long head[4]
+    long f
+    bool ok
+    if name == "" then name = ask("Save as:", "") end
+    if name == "" then return end
+    head[0] = 0x4C363854                -- L68T
+    head[1] = 1
+    header()
+    if picname ~= "" then
+        mem_fill(map + 8, 56, 0)
+        mem_copy(addr(picname), map + 8, min(len(picname), 54) + 1)
+    end
+    f = file_open(name, true)
+    ok = f ~= 0
+    if ok then
+        ok = file_write(f, head, 16) and file_write(f, map, 320 + cells())
+        file_close(f)
+    end
+    if ok then
+        note1 = "Saved: " .. name
+        changed = false
+        saved = true
+    else
+        note1 = "Cannot write " .. name
+        beep(0, 40, 10)
+    end
+end
+
+---------------------------------------------------------------- drawing
+
+const STACK = 1500
+sword stackx[STACK]
+sword stacky[STACK]
+
+function flood(long x, long y, long c)
+    long old = map_get(map, x, y)
+    long n = 1
+    long a
+    long k
+    if old == c then return end
+    stackx[0] = x
+    stacky[0] = y
+    while n > 0 do
+        n -= 1
+        a = stackx[n]
+        y = stacky[n]
+        while a > 0 and map_get(map, a - 1, y) == old do a -= 1 end
+        while a < wide and map_get(map, a, y) == old do
+            map_set(map, a, y, c)
+            for d = -1, 1, 2 do
+                k = y + d
+                if k >= 0 and k < high and n < STACK then
+                    if map_get(map, a, k) == old then
+                        stackx[n] = a
+                        stacky[n] = k
+                        -- one for each stretch of cells is enough
+                        if a == 0 or map_get(map, a - 1, k) ~= old or map_get(map, a - 1, y) ~= c then n += 1 end
+                    end
+                end
+            end
+            a += 1
+        end
+    end
+end
+
+function cellx() -> long
+    return min(vx + clamp(mouse_x() / tw, 0, cols - 1), wide - 1)
+end
+
+function celly() -> long
+    return min(vy + clamp((mouse_y() - VIEW) / th, 0, rows - 1), high - 1)
+end
+
+function draw(long b)
+    long x = cellx()
+    long y = celly()
+    long x0 = x
+    long y0 = y
+    long nx
+    long ny
+    long c = tile
+    if b == 1 then c = 0 end
+    if tool == T_PICK then
+        tile = max(map_get(map, x, y), 1)
+        tool = T_DRAW
+        toolbar()
+        tiles()
+        return
+    end
+    remember()
+    note1 = ""
+    if tool == T_FILL then
+        flood(x, y, c)
+        view()
+    end
+    if tool == T_DRAW then
+        map_set(map, x, y, c)
+        cell(x, y)
+    end
+    if tool == T_BOX then rect((x - vx) * tw, VIEW + (y - vy) * th, tw, th, light) end
+    while mouse_button(b) do
+        nx = cellx()
+        ny = celly()
+        if nx ~= x or ny ~= y then
+            if tool == T_DRAW then
+                map_set(map, nx, ny, c)
+                cell(nx, ny)
+            elseif tool == T_BOX then
+                -- the frame around the old cells away, the new one there
+                for i = min(x0, x), max(x0, x) do
+                    cell(i, y0)
+                    cell(i, y)
+                end
+                for i = min(y0, y), max(y0, y) do
+                    cell(x0, i)
+                    cell(x, i)
+                end
+                rect((min(x0, nx) - vx) * tw, VIEW + (min(y0, ny) - vy) * th, (abs(nx - x0) + 1) * tw, (abs(ny - y0) + 1) * th, light)
+            end
+            x = nx
+            y = ny
+        end
+        vsync()
+        info()
+    end
+    if tool == T_BOX then
+        for j = min(y0, y), max(y0, y) do
+            for i = min(x0, x), max(x0, x) do
+                map_set(map, i, j, c)
+                cell(i, j)
+            end
+        end
+    end
+end
+
+-- a click on the tiles
+function choose()
+    long n = image_width(pic) / tw
+    long y = mouse_y() - PICK
+    long k
+    if all then y = mouse_y() - VIEW end
+    k = (y + py) / th * n + mouse_x() / tw + 1
+    if mouse_x() / tw < n and k > 0 and k <= ntiles() then tile = k end
+end
+
+function setflags()
+    long k
+    long c
+    while true do
+        tiles()
+        note1 = "Tile " .. tile .. " 1-8:"
+        c = peek(map + 64 + tile)
+        for i = 0, 7 do
+            if (c & (1 << i)) ~= 0 then note1 = note1 .. (i + 1) else note1 = note1 .. "." end
+        end
+        note1 = note1 .. "  Return"
+        info()
+        k = 0
+        while k == 0 do
+            k = inkey()
+            if mouse_clicks() > 0 then
+                if mouse_y() < PICK then k = 13 else
+                    choose()
+                    k = -1
+                end
+            end
+            vsync()
+        end
+        if k >= '1' and k <= '8' then
+            poke(map + 64 + tile, c ~ (1 << (k - '1')))
+            changed = true
+        end
+        if k == '[' and tile > 1 then tile -= 1 end
+        if k == ']' and tile < ntiles() then tile += 1 end
+        if k == 13 or k == 27 then break end
+    end
+    note1 = ""
+end
+
+function newsize()
+    long w1 = val(ask("Columns:", str(wide)))
+    long h1
+    long a
+    long b
+    if w1 < 1 or w1 > 1000 then return end
+    h1 = val(ask("Rows:", str(high)))
+    if h1 < 1 or h1 > 1000 or w1 * h1 > 32000 then
+        note1 = "At most 32000 cells"
+        return
+    end
+    a = val(ask("A tile is wide (8-64):", str(tw)))
+    if a < 8 or a > 64 or a > image_width(pic) then return end
+    b = val(ask("and high (8-64):", str(th)))
+    if b < 8 or b > 64 or b > image_height(pic) then return end
+    tw = a
+    th = b
+    if newmap(w1, h1) then changed = true end
+    header()
+    tile = clamp(tile, 1, ntiles())
+    vx = 0
+    vy = 0
+    py = 0
+end
+
+string helptext[] = {
+    "Left button: the tile", "Right button: nothing there", "Cursor keys: move, with Shift faster",
+    "D draw  B box  F fill  P pick", "[ ] another tile  T all tiles", "U undo, then redo  R grid",
+    "G flags of the tile, for map_flags:", "  such as 1 a wall, 2 deadly", "Z size of the map and the tiles",
+    "S save  Esc quit"
+}
+
+function help()
+    fill_rect(0, VIEW, 320, 104, dark)
+    rect(1, VIEW + 1, 318, 102, light)
+    for i = 0, 9 do put(2 + i, 0, sub(helptext[i], 0, 40), light, dark) end
+    mouse_clicks()
+    while inkey() == 0 and mouse_clicks() == 0 do vsync() end
+    view()
+end
+
+-- false: the end
+function command(long k) -> bool
+    long n = 1
+    if k >= 'A' and k <= 'Z' then k += 32 end
+    note1 = ""
+    if all then
+        all = false
+        view()
+        if k == 27 or k == 't' then return true end
+    end
+    for i = 0, 3 do
+        if k == wordkey[i] then
+            tool = i
+            toolbar()
+        end
+    end
+    if key_shift() then n = 8 end
+    if k == 0x14C then vy -= n
+    elseif k == 0x14D then vy += n
+    elseif k == 0x14E then vx += n
+    elseif k == 0x14F then vx -= n end
+    if k >= 0x14C and k <= 0x14F then view() end
+    if k == 'u' then
+        for i = 0, cells() - 1 do
+            n = peek(map + 320 + i)
+            poke(map + 320 + i, peek(undo + i))
+            poke(undo + i, n)
+        end
+        view()
+    elseif k == 'r' then
+        grid = not grid
+        view()
+    elseif k == '[' or k == ']' then
+        if k == '[' then tile = max(tile - 1, 1) else tile = min(tile + 1, ntiles()) end
+        tiles()
+    elseif k == 't' or k == 9 then
+        all = true
+        py = 0
+        tiles()
+    elseif k == 'g' then
+        setflags()
+    elseif k == 'z' then
+        newsize()
+        n = len(note1)
+        everything()
+    elseif k == 's' then
+        save()
+    elseif k == 'h' or k == '?' or k == 0x15F or k == 0x150 then
+        help()
+    elseif k == 27 then
+        if not changed then return false end
+        note1 = "Save it first? Y, N or Esc"
+        info()
+        n = wait_key() | 32
+        note1 = ""
+        if n == 'n' then return false end
+        if n == 'y' then
+            save()
+            if not changed then return false end
+        end
+    end
+    return true
+end
+
+string arg = args()
+long k = find(arg, "|")
+long n
+name = arg
+if k ~= NOT_FOUND then
+    name = sub(arg, 0, k)
+    arg = sub(arg, k + 1, 127)
+    k = find(arg, "|")
+    if k ~= NOT_FOUND then
+        picname = sub(arg, k + 1, 127)
+        arg = sub(arg, 0, k)
+    end
+    n = file_size(arg) - 16
+    if n > 0 then pic = alloc_chip(n) end
+end
+if pic == 0 then
+    print("l68map is started by the editor:")
+    print("F6 in a line such as")
+    print("asset level = map(\"level.map\")")
+    exit(5)
+end
+k = file_open(arg, false)
+file_seek(k, 16)
+if file_read(k, pic, n) ~= n then exit(20) end
+file_close(k)
+n = 5
+if aga() then n = max(peekw(pic + 4), 5) end
+if not screen(320, 256, n) then exit(103) end
+mouse_show(true)
+image_palette(pic)
+choosecolours()
+if image_width(pic) < 16 or image_height(pic) < 16 then
+    tw = 8
+    th = 8
+end
+if not load() then
+    if note1 ~= "" then name = "" else note1 = "A new map: " .. name end
+    if not newmap(40, 12) then exit(103) end
+end
+if tw > image_width(pic) or th > image_height(pic) then
+    tw = 8
+    th = 8
+    header()
+end
+everything()
+bool go = true
+long x
+long y
+while go do
+    k = inkey()
+    x = mouse_x()
+    y = mouse_y()
+    if mouse_button(0) or mouse_button(1) then
+        mouse_clicks()
+        if all then
+            choose()
+            all = false
+            view()
+            tiles()
+        elseif y >= VIEW and y < VIEW + min(high - vy, rows) * th and x < min(wide - vx, cols) * tw then
+            if mouse_button(0) then draw(0) else draw(1) end
+        elseif mouse_button(0) and y >= PICK then
+            choose()
+            tiles()
+        elseif mouse_button(0) and y >= BAR and y < BAR + 8 then
+            for i = 0, 8 do
+                if x / 8 >= wordat[i] and x / 8 < wordat[i + 1] then k = wordkey[i] end
+            end
+        end
+        while mouse_button(0) or mouse_button(1) do vsync() end
+        mouse_clicks()
+    end
+    if k ~= 0 then go = command(k) end
+    if go then
+        vsync()
+        info()
+    end
+end
+if saved then exit(1) end
+exit(0)

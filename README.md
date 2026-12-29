@@ -7,7 +7,7 @@
 <p align="center"><em>The simplicity of Lua. The power of the 68000.</em></p>
 
 <p align="center">
-  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.3.0" src="https://img.shields.io/badge/version-1.3.0-brightgreen"></a>
+  <a href="https://github.com/zstarczali/L68KN"><img alt="version: 1.4.0" src="https://img.shields.io/badge/version-1.4.0-brightgreen"></a>
   <a href="https://github.com/zstarczali/L68KN/actions/workflows/ci.yml"><img alt="build" src="https://img.shields.io/github/actions/workflow/status/zstarczali/L68KN/ci.yml?label=build"></a>
   <a href="https://github.com/zstarczali/L68KN/blob/main/LICENSE"><img alt="license" src="https://img.shields.io/github/license/zstarczali/L68KN?color=blue"></a>
 </p>
@@ -29,13 +29,13 @@
 <p align="center">
   <a href="docs/language.md"><img alt="manual: English" src="https://img.shields.io/badge/manual-English-0a7bbb"></a>
   <a href="docs/library.md"><img alt="library: all functions" src="https://img.shields.io/badge/library-all%20functions-0a7bbb"></a>
-  <a href="examples/"><img alt="examples: 41 programs" src="https://img.shields.io/badge/examples-41%20programs-2ea44f"></a>
+  <a href="examples/"><img alt="examples: 43 programs" src="https://img.shields.io/badge/examples-43%20programs-2ea44f"></a>
 </p>
 
 A statically typed, Lua-like language that compiles to native 68000 machine code for the Commodore Amiga.
 No VM, no garbage collector. One program runs on an A500 (OCS, Kickstart 1.3) and on an A1200 (AGA).
 
-Status: **1.3.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
+Status: **1.4.0** — a complete compiler for the PC, and the same compiler with an editor on the Amiga itself:
 32-bit `long`, 16.16 `fixed`, strings, multi-dimensional arrays with initialisers, structs and classes with
 inheritance and virtual methods, screens with up to 32 colours on OCS and 256 on AGA, hardware scrolling in one or two
 layers, blitter graphics (lines, circles, ellipses,
@@ -87,6 +87,12 @@ beside it, and Amiga M goes from screen to screen.
 | Ctrl L | format the code |
 | Ctrl R or F5 | save, compile and run; a key or click ends a finished program |
 | Ctrl B or F7 | save and compile; an error puts the cursor on its place |
+| Ctrl D | debugger: steps, places to stop, variables; F10 stops a running program |
+| F9 | the debugger stops at this line |
+| Ctrl K | main program: Ctrl R, B and D take this text, whichever is in front |
+| Ctrl P | save the project: main program, open texts, places to stop; Ctrl O opens it again |
+| F6 | open the file the line names: maps in `l68map`, pictures in `l68paint` or a program of your choice, sounds, included texts |
+| F8 | write the program to a floppy that starts it, or to an `.adf` file; with an installer for hard disks if you like |
 | Ctrl X, C, V, Z | cut, copy, paste, undo; without a selection X and C take the line |
 | Shift + cursor keys, mouse | select |
 | Ctrl + cursor keys | page up and down, start and end of the line |
@@ -94,7 +100,11 @@ beside it, and Amiga M goes from screen to screen.
 | F1 or Help | the manual at the word under the cursor; C: contents, N P: pages, F: find |
 | F10 or mouse | menus |
 
-`l68knc prog.l68kn [output]` is the same compiler for the Shell. It has bigger tables, needs about 1 MB of
+With these keys nothing needs a PC. `l68paint` is a small program for sprites and pictures of up to 16 colours, with frames
+that can be seen moving; it reads and writes IFF ILBM. `l68map` makes maps from the tiles of a picture. The [manual](docs/language.md) has a chapter about all of this.
+
+`l68knc prog.l68kn [output]`, on the second floppy `l68kn2.adf` with all sources, is the same compiler for the Shell, `-g` in front adds lines and names for debuggers such as
+MonAm. It has bigger tables, needs about 1 MB of
 free memory, and can compile itself.
 
 ## Build and run
@@ -102,16 +112,17 @@ free memory, and can compile itself.
 You need [Rust](https://rustup.rs) and Python 3.
 
 ```sh
-sh tools/build.sh                                  # everything into dist/, with the floppy l68kn.adf
+sh tools/build.sh                                  # everything into dist/, with the floppies l68kn.adf, l68kn2.adf
 cd compiler && cargo test                          # all tests, some seconds
 dist/l68knc prog.l68kn                             # an Amiga program: prog
 dist/l68knc prog.l68kn --adf prog.adf              # and a floppy that starts it
+dist/l68knc prog.l68kn --setup prog.adf            # that also installs it on a hard disk
 dist/l68knc --convert image ship.png               # optional: saves the Amiga compiler the work
 python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in build/uae.png
 ```
 
 `--convert` knows `image` and `sprite` (PNG, IFF ILBM; `sprite32`, `sprite16x15` ... for wide ones and 15 colours), `sample` (WAV, IFF 8SVX) and `music` (ProTracker .mod). The VS Code extension is
-`dist/l68kn-1.3.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
+`dist/l68kn-1.4.0.vsix`: F5 runs a program on an A1200, Shift+F5 on an A500 in WinUAE.
 
 ## Examples
 
@@ -141,6 +152,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `objects.l68kn` | balls over a picture: `bob`, `bobs_restore` |
 | `flip.l68kn` | mirrored pictures (`draw_image_flip` with `FLIP_X`, `FLIP_Y`) |
 | `tiles.l68kn` | a map drawn from the tiles of one picture (`draw_image_part`) |
+| `village.l68kn` | a map made with `l68map`: `draw_map`, `map_flags` |
 | `bigmap.l68kn` | a big array: a cave of 720 x 22 cells made by chance |
 | `scroll.l68kn` | a landscape that scrolls 2 pixels in every frame |
 | `world.l68kn` | a world of 640 x 512 pixels: `big_screen`, `scroll_to` |
@@ -156,6 +168,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `files.l68kn` | a high score table that is kept on the disk |
 | `logfile.l68kn` | files read and written piece by piece |
 | `drives.l68kn` | the drives of the Amiga and what is on them: `dir_drives`, `dir_path` |
+| `blocks.l68kn` | a map of the used blocks of a disk: `floppy` |
 | `screens.l68kn` | a screen among those of the system: `system_screen`, `menu_add`, `menu_item` |
 | `asm.l68kn` | 68000 assembler blocks inside a program: a plasma-like colour wash |
 
