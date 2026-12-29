@@ -4,6 +4,8 @@
 
 A program can be made from the first line to the finished floppy without a PC.
 
+The editor has a version of its own from now on. This is **IDE 2.0.0**; Help -> About shows both.
+
 - Debugger in the editor (Ctrl D): steps, over and out of functions, places to stop (F9), F10 stops a running program,
   the variables with their values, which can be changed, and the functions that called each other
 - `l68paint`, a program for sprites and pictures of up to 16 colours, with frames that can be seen moving; IFF ILBM

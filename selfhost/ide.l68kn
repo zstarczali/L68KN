@@ -9,7 +9,9 @@ include "asm68k.l68kn"
 include "convert.l68kn"
 include "amiga.l68kn"
 
-string idever = "1.4.0"
+-- the editor has a version of its own, whatever the version of the language is
+string idever = "2.0.0"
+string langver = "1.4.0"
 
 string mainprog         -- what Build, Run and Debug take; "": the text being edited
 string prog             -- the program of the last Build
@@ -499,7 +501,7 @@ function drawmenubar()
         return
     end
     if ntab == 1 and not workbench then
-        name = "L68KN 1.4  F10: menu"
+        name = "L68KN IDE  F10: menu"
         mem_copy(addr(name) + 1, addr(rowtext) + width - 21, len(name))
     else
         for i = 0, ntab - 1 do
@@ -780,8 +782,8 @@ function splash()
         for x = 0, 3 do fill_rect((ox + 53 + x * 2 - y) * 8, (oy + 13 + y) * 8, 16, 8, logocolour[x]) end
     end
     centre(18, "The L68KN compiler and editor on the Amiga", C_TEXT)
-    centre(20, "v" .. idever .. " - github.com/zstarczali/L68KN", C_TEXT)
-    centre(21, "Zsolt Tarczali", C_TEXT)
+    centre(20, "IDE " .. idever .. " - L68KN " .. langver, C_TEXT)
+    centre(21, "Zsolt Tarczali - github.com/zstarczali/L68KN", C_TEXT)
     centre(23, "Press a key or click", C_MARK)
 end
 
@@ -1750,7 +1752,7 @@ function buildprogram(bool stay) -> bool
     nlog = 0
     -- for the debugger another file, so that the program itself stays as it is
     if debugging ~= 0 then target = target .. ".debug" end
-    logline("L68KN " .. idever, C_WORD, -2)
+    logline("L68KN " .. langver, C_WORD, -2)
     t = frames()
     if not build(prog) then
         errorplace()
@@ -1810,7 +1812,7 @@ function tryscreen() -> bool
     long total
     if workbench then
         -- as big as the Workbench, but big enough for our windows
-        system_screen("L68KN " .. idever)
+        system_screen("L68KN IDE " .. idever)
         if not screen(640, 256, 3) then return false end
         mosttabs = MAXTAB
         width = min(text_columns(), MOSTCOLS)
@@ -2415,7 +2417,7 @@ function command(long k) -> bool
         splash()
         closewindow(0)
         endsplash()
-        message = "L68KN " .. idever .. ", a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
+        message = "IDE " .. idever .. ", L68KN " .. langver .. ", a Lua-like language for the Amiga. " .. free_memory() / 1024 .. " KB free"
     elseif k == K_UP or k == K_DOWN then
         vertical = true
         if key_ctrl() then total = rows - 1 else total = 1 end
