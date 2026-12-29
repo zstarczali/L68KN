@@ -68,8 +68,10 @@
 (copyfiles (source "l68ide.info") (dest #to))
 (copyfiles (source "l68paint.info") (dest #to))
 (copyfiles (source "l68map.info") (dest #to))
-; the editor gives it to the programs on the disks that it makes
+; the editor puts these on the disks that it makes
 (copyfiles (source "program.icon") (dest #to))
+(copyfiles (source "setup.icon") (dest #to))
+(copyfiles (source "setup.script") (dest #to))
 (copyfiles (source "l68wb.icon") (dest #to) (newname "l68wb.info"))
 (if (not (exists (cat #to ".info") (noreq)))
 	(copyfiles (source "drawer.icon") (dest #where) (newname "L68KN.info"))

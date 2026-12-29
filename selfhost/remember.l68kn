@@ -33,6 +33,7 @@ function setpref(string line1, string dir, bool files)
     if i == NOT_FOUND then return end
     s = sub(line1, 0, i)
     v = sub(line1, i + 1, 127)
+    if s == "setup" then setup = v == "yes" end
     if s == "paint" then painter = v end
     if s == "sound" then player = v end
     if not files or v == "" then return end
@@ -117,6 +118,7 @@ end
 function putstate(string dir)
     long n
     if mainprog ~= "" then putpref("main", relative(dir, mainprog)) end
+    if setup then putpref("setup", "yes") end
     for i = 0, ntab - 1 do
         n = tabcurline[i]
         if i == tab then n = curline end
@@ -171,6 +173,7 @@ function leaveproject() -> bool
     closetab()
     project = ""
     mainprog = ""
+    setup = false
     nbreak = 0
     drawmenubar()
     return true

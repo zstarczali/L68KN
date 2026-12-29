@@ -750,6 +750,14 @@
  Everything that was on the floppy is lost. F in this window writes a file for
  an emulator instead, prog.adf.
 
+ An installer for hard disks. S in the same window puts one on the disk, too.
+ The disk still starts the program, but on the Workbench it has an icon
+ Install: with the Installer of AmigaOS (Kickstart 2.04 or newer) it asks
+ where to, makes a drawer there and copies the program, its icon and
+ everything from the drawer disk. On a PC l68knc prog.l68kn --setup prog.adf
+ makes the same disk, and --setup directory the same files to pack them. An
+ icon of your own is prog.info beside the source.
+
  A program can do some of this itself. floppy reads and writes whole tracks,
  shell gives AmigaDOS a command:
 

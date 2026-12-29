@@ -21,6 +21,7 @@ sword elink[MOSTFILES]          -- the next one with the same place in the table
 long edata[MOSTFILES]           -- its contents, or 0: read while writing
 long nblocks
 string startline
+bool setup                      -- an installer goes onto the disk too
 long dfilenow                   -- the file that is being read
 long dentry
 long mkbuf                      -- a track
@@ -102,6 +103,75 @@ function adddrawer(string dir, long parent) -> bool
     return true
 end
 
+-- append s at p
+function addtext(long p, string s) -> long
+    mem_copy(addr(s) + 1, p, len(s))
+    return p + len(s)
+end
+
+-- the script for the Installer: setup.script with the name and the files of this program
+function addsetup(string name) -> bool
+    string from = "setup.script"
+    string dir = ""
+    long n
+    long a
+    long p
+    long to
+    long last = nentry - 1
+    if file_size(from) < 0 then dir = "progdir:" end
+    n = file_size(dir .. from)
+    if n < 0 or file_size(dir .. "setup.icon") < 0 then
+        message = "setup.script or setup.icon is missing, they belong beside the editor"
+        return false
+    end
+    -- the script has the name 13 times, a line for a file has up to 115 letters
+    a = alloc(n * 2 + 600 + nentry * 116)
+    if a == 0 then
+        message = "Not enough memory for the installer"
+        return false
+    end
+    p = a + n + 600 + nentry * 116
+    file_load(dir .. from, p, n)
+    to = a
+    for i = 0, n - 1 do
+        if peek(p) == '@' and peek(p + 1) == 'N' and peek(p + 5) == '@' then
+            to = addtext(to, name)
+            p += 6
+            i += 5
+        elseif peek(p) == '@' and peek(p + 1) == 'F' and peek(p + 6) == '@' then
+            for e = 0, last do
+                if eparent[e] < 0 then
+                    if ekind[e] == E_FILE and lower(nameof(e)) ~= "disk.info" then
+                        to = addtext(to, "(copyfiles (source \"" .. nameof(e) .. "\") (dest #to))" .. chr(10))
+                    elseif ekind[e] == E_DIR and lower(nameof(e)) ~= "s" then
+                        to = addtext(to, "(copyfiles (source \"" .. nameof(e) .. "\") (dest (tackon #to \"" .. nameof(e) .. "\")) (all))" .. chr(10))
+                    end
+                end
+            end
+            p += 8
+            i += 7
+        else
+            poke(to, peek(p))
+            to += 1
+            p += 1
+        end
+    end
+    if not addentry(E_FILE, -1, "Install", "", to - a) then
+        free(a)
+        return false
+    end
+    edata[nentry - 1] = a
+    return addentry(E_FILE, -1, "Install.info", dir .. "setup.icon", -1)
+end
+
+function forgetfiles()
+    for e = 0, nentry - 1 do
+        if edata[e] ~= 0 then free(edata[e]) end
+        edata[e] = 0
+    end
+    nentry = 0
+end
+
 function collect() -> bool
     string name = sub(target, len(dirof(target)), 126)
     string s = dirof(target) .. "disk"
@@ -128,6 +198,9 @@ function collect() -> bool
     if not file_exists(s) then s = "progdir:program.icon" end
     if file_exists(s) and findentry(-1, name .. ".info") < 0 then
         if not addentry(E_FILE, -1, name .. ".info", s, -1) then return false end
+    end
+    if setup and findentry(-1, "install") < 0 then
+        if not addsetup(name) then return false end
     end
     n = findentry(-1, "s")
     if n < 0 then
@@ -375,8 +448,10 @@ function makedisk()
     string adf
     bool same
     if not buildprogram(false) then return end
+    nentry = 0
     if not collect() then
         s = message
+        forgetfiles()
         show()
         alert(s, "")
         return
@@ -384,12 +459,14 @@ function makedisk()
     adf = target .. ".adf"
     if nblocks > 1756 then
         k = (nblocks - 1756 + 1) / 2
+        forgetfiles()
         show()
         alert("This does not fit on a disk, it is " .. k .. " KB too big.", "The program, and what is in the drawer disk")
         return
     end
     mkbuf = alloc_chip(5632)
     if mkbuf == 0 then
+        forgetfiles()
         alert("There is not enough memory.", "")
         return
     end
@@ -408,6 +485,11 @@ function makedisk()
         mktext(8, "Return    write the disk in DF" .. drive .. ":", C_TEXT)
         mktext(9, "Tab       another drive", C_TEXT)
         mktext(10, "F         write " .. sub(adf, max(len(adf) - 24, 0), 24) .. " for an emulator", C_TEXT)
+        if setup then
+            mktext(11, "S         an installer for hard disks is on it, too: yes", C_STRING)
+        else
+            mktext(11, "S         an installer for hard disks is on it, too: no", C_TEXT)
+        end
         mktext(12, "Esc       back", C_TEXT)
         k = 0
         f = frames()
@@ -415,7 +497,7 @@ function makedisk()
             k = inkey()
             if mouse_clicks() > 0 then
                 k = mouse_y() / 8 - b_row
-                if k == 8 then k = 13 elseif k == 9 then k = 9 elseif k == 10 then k = 'f' else k = 27 end
+                if k == 8 then k = 13 elseif k == 9 then k = 9 elseif k == 10 then k = 'f' elseif k == 11 then k = 's' else k = 27 end
             end
             -- another disk may have been put in
             if k == 0 and frames() - f > 100 then k = -1 end
@@ -424,6 +506,23 @@ function makedisk()
         if k == 27 then
             message = "No disk was made"
             break
+        end
+        if (k | 32) == 's' then
+            setup = not setup
+            forgetfiles()
+            if not collect() then
+                mktext(6, message, C_NUMBER)
+                pause(150)
+                setup = false
+                forgetfiles()
+                collect()
+            elseif nblocks > 1756 then
+                mktext(6, "With the installer it does not fit on a disk", C_NUMBER)
+                pause(150)
+                setup = false
+                forgetfiles()
+                collect()
+            end
         end
         if k == 9 then
             drive = (drive + 1) & 3
@@ -502,8 +601,6 @@ function makedisk()
         end
     end
     free(mkbuf)
-    for e = 0, nentry - 1 do
-        if edata[e] ~= 0 then free(edata[e]) end
-    end
+    forgetfiles()
     forget()
 end

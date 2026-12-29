@@ -92,7 +92,7 @@ beside it, and Amiga M goes from screen to screen.
 | Ctrl K | main program: Ctrl R, B and D take this text, whichever is in front |
 | Ctrl P | save the project: main program, open texts, places to stop; Ctrl O opens it again |
 | F6 | open the file the line names: maps in `l68map`, pictures in `l68paint` or a program of your choice, sounds, included texts |
-| F8 | write the program to a floppy that starts it, or to an `.adf` file |
+| F8 | write the program to a floppy that starts it, or to an `.adf` file; with an installer for hard disks if you like |
 | Ctrl X, C, V, Z | cut, copy, paste, undo; without a selection X and C take the line |
 | Shift + cursor keys, mouse | select |
 | Ctrl + cursor keys | page up and down, start and end of the line |
@@ -116,6 +116,7 @@ sh tools/build.sh                                  # everything into dist/, with
 cd compiler && cargo test                          # all tests, some seconds
 dist/l68knc prog.l68kn                             # an Amiga program: prog
 dist/l68knc prog.l68kn --adf prog.adf              # and a floppy that starts it
+dist/l68knc prog.l68kn --setup prog.adf            # that also installs it on a hard disk
 dist/l68knc --convert image ship.png               # optional: saves the Amiga compiler the work
 python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in build/uae.png
 ```

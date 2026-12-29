@@ -13,8 +13,11 @@ use std::process::ExitCode;
 
 const HELP: &str = "l68knc - the L68KN compiler for the Amiga (OCS and AGA)
 
-  l68knc prog.l68kn [-o prog] [--adf prog.adf] [-g]
-      compile to an Amiga executable; --adf also makes a floppy that starts it,
+  l68knc prog.l68kn [-o prog] [--adf prog.adf | --setup prog.adf] [-g]
+      compile to an Amiga executable; --adf also makes a floppy that starts it, with its icon
+      and all that is in the directory `disk` beside the source; --setup puts an installer
+      for hard disks on it too (it uses the Installer of AmigaOS);
+      without the ending .adf --setup makes a directory with the same files
       -g adds the lines and the names of the functions for a debugger
   l68knc --check prog.l68kn
       only look for errors
@@ -48,6 +51,64 @@ fn write(path: &Path, data: &[u8]) -> Result<(), String> {
 fn compile(path: &Path, debug: bool) -> Result<compiler::Program, String> {
     let dir = path.parent().unwrap_or(Path::new(""));
     compiler::compile_for(path, None, debug as i32).map_err(|e| format!("{}:{}:{}: error: {}", dir.join(&e.file).display(), e.line, e.col, e.msg))
+}
+
+/// Everything below a directory: (path on the disk, contents).
+fn tree(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) -> Result<(), String> {
+    let Ok(list) = std::fs::read_dir(dir) else { return Ok(()) };
+    let mut list: Vec<_> = list.flatten().map(|e| e.path()).collect();
+    list.sort();
+    for p in list {
+        let n = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        // .DS_Store and the like are not for the Amiga
+        if n.starts_with('.') || n == "Thumbs.db" || n == "desktop.ini" {
+            continue;
+        }
+        if p.is_dir() {
+            tree(&p, &format!("{prefix}{n}/"), out)?;
+        } else {
+            out.push((format!("{prefix}{n}"), std::fs::read(&p).map_err(|e| format!("{}: {e}", p.display()))?));
+        }
+    }
+    Ok(())
+}
+
+/// The files on the floppy of a program, the same that the editor on the Amiga makes: `name` starts it, the files of the
+/// directory `disk` beside it are there and, for `setup`, an installer.
+fn game_files(name: &str, exe: &[u8], dir: &Path, setup: bool) -> Result<Vec<(String, Vec<u8>)>, String> {
+    let mut files = vec![];
+    tree(&dir.join("disk"), "", &mut files)?;
+    let has = |files: &[(String, Vec<u8>)], n: &str| files.iter().any(|f| f.0.eq_ignore_ascii_case(n));
+    if has(&files, name) {
+        return Err(format!("there is another {name} in the directory disk"));
+    }
+    files.push((name.into(), exe.to_vec()));
+    let info = format!("{name}.info");
+    if !has(&files, &info) {
+        let own = std::fs::read(dir.join(&info));
+        files.push((info, own.unwrap_or_else(|_| include_bytes!("../../assets/program.icon").to_vec())));
+    }
+    if setup && !has(&files, "Install") {
+        let mut lines = vec![];
+        for (n, _) in &files {
+            let line = match n.split_once('/') {
+                Some((d, _)) if d.eq_ignore_ascii_case("s") => continue,
+                Some((d, _)) => format!("(copyfiles (source \"{d}\") (dest (tackon #to \"{d}\")) (all))\n"),
+                None if n.eq_ignore_ascii_case("disk.info") => continue,
+                None => format!("(copyfiles (source \"{n}\") (dest #to))\n"),
+            };
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        let text = include_str!("../../assets/setup.script").replace('\r', "").replace("@FILES@\n", &lines.concat()).replace("@NAME@", name);
+        files.push(("Install".into(), text.into_bytes()));
+        files.push(("Install.info".into(), include_bytes!("../../assets/setup.icon").to_vec()));
+    }
+    if !has(&files, "s/startup-sequence") {
+        files.push(("s/startup-sequence".into(), format!("\"{name}\"\n").into_bytes()));
+    }
+    Ok(files)
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -116,6 +177,7 @@ fn run(args: &[String]) -> Result<(), String> {
             let path = Path::new(src);
             let mut out: PathBuf = path.with_extension("");
             let mut disk = None;
+            let mut setup = false;
             let mut it = rest.iter();
             let mut debug = false;
             while let Some(o) = it.next() {
@@ -127,6 +189,10 @@ fn run(args: &[String]) -> Result<(), String> {
                 match *o {
                     "-o" => out = v.into(),
                     "--adf" => disk = Some(PathBuf::from(v)),
+                    "--setup" => {
+                        setup = true;
+                        disk = Some(PathBuf::from(v));
+                    }
                     _ => return Err(format!("unknown option {o}\n\n{HELP}")),
                 }
             }
@@ -138,10 +204,21 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("{}: {} bytes ({} of code: {} program + {} library)", out.display(), p.exe.len(), p.code_size, p.own_size, p.code_size - p.own_size);
             if let Some(f) = disk {
                 let name = out.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                let mut d = adf::Disk::new(&name);
-                d.add(&name, &p.exe)?;
-                d.add("s/startup-sequence", format!("{name}\n").as_bytes())?;
-                write(&f, &d.finish())?;
+                let files = game_files(&name, &p.exe, path.parent().unwrap_or(Path::new("")), setup)?;
+                if setup && !f.extension().is_some_and(|e| e.eq_ignore_ascii_case("adf")) {
+                    // a directory, to pack it or to copy it to the Amiga
+                    for (n, c) in files.iter().filter(|n| n.0 != "s/startup-sequence") {
+                        let to = f.join(n);
+                        std::fs::create_dir_all(to.parent().unwrap()).map_err(|e| format!("{}: {e}", to.display()))?;
+                        write(&to, c)?;
+                    }
+                } else {
+                    let mut d = adf::Disk::new(&name);
+                    for (n, c) in &files {
+                        d.add(n, c)?;
+                    }
+                    write(&f, &d.finish())?;
+                }
                 println!("{}", f.display());
             }
             Ok(())

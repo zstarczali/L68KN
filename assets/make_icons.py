@@ -142,6 +142,8 @@ p.box(10, 19, 44, 8, 1)
 p.box(12, 20, 40, 6, 2)
 p.box(44, 22, 6, 2, 1)
 icon("Install.info", PROJECT, p, tool="Installer", stack=10000, types=("APPNAME=L68KN", "MINUSER=NOVICE", "DEFUSER=AVERAGE"))
+# the same for the disks that the editor and l68knc --setup make
+icon("setup.icon", PROJECT, p, tool="Installer", stack=10000, types=("MINUSER=NOVICE", "DEFUSER=AVERAGE"))
 
 # the drawers
 def drawer(h=26):

@@ -13,6 +13,8 @@ A program can be made from the first line to the finished floppy without a PC.
 - F6 opens what the line at the cursor names: a map in `l68map`, a picture in `l68paint` or another program that you set, a sound, an
   included text
 - F8 writes the program to a floppy that starts it, with its icon and the files of the drawer `disk`; or to an `.adf` file
+- An installer for your own programs on that floppy, with the Installer of AmigaOS: S in the same window, on the PC
+  `l68knc --setup`. `--adf` puts the icon and the directory `disk` on the floppy, too
 - Ctrl K makes a text the main program, which Ctrl R, Ctrl B and Ctrl D then take. An error in an included file opens it
 - The editor opens the texts of the last time again
 - `l68knc -g`, on the PC and the Amiga: lines and names of functions in the program for debuggers such as MonAm

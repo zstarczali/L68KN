@@ -1233,6 +1233,43 @@ fn ide_makes_disks() {
     settle(&mut a);
     a.run(2500);
     assert!(a.files["game.adf"] == a.floppies[&1]);
+    // with an installer: the same script as the compiler on the PC writes
+    let dir = Path::new("target/setup");
+    let _ = std::fs::remove_dir_all(dir);
+    std::fs::create_dir_all(dir.join("disk/levels")).unwrap();
+    std::fs::write(dir.join("disk/readme"), "read me").unwrap();
+    std::fs::write(dir.join("disk/levels/one"), &big).unwrap();
+    let pc = crate::game_files("game", &a.files["game"], dir, true).unwrap();
+    let pc = |n: &str| pc.iter().find(|f| f.0 == n).unwrap().1.clone();
+    a.files.insert("setup.script".into(), file("assets/setup.script"));
+    a.files.insert("setup.icon".into(), file("assets/setup.icon"));
+    a.keys("esc F8");
+    settle(&mut a);
+    a.run(400);
+    a.text("s");
+    settle(&mut a);
+    a.run(300);
+    a.save_png("target/ide-setup.png");
+    a.text("f");
+    settle(&mut a);
+    a.run(2500);
+    let d = a.files["game.adf"].clone();
+    let lines = |t: Vec<u8>| {
+        let mut l: Vec<String> = String::from_utf8(t).unwrap().lines().map(String::from).collect();
+        l.sort(); // the files come in another order
+        l
+    };
+    assert_eq!(lines(on_disk(&d, "Install").unwrap()), lines(pc("Install")));
+    assert!(lines(pc("Install")).contains(&"(copyfiles (source \"levels\") (dest (tackon #to \"levels\")) (all))".to_string()));
+    assert_eq!(on_disk(&d, "install.info").unwrap(), pc("Install.info"));
+    check(&a, &d);
+    a.keys("esc F8");
+    settle(&mut a);
+    a.run(400);
+    a.text("s");
+    settle(&mut a);
+    a.keys("esc");
+    settle(&mut a);
     // a bad track, then a write-protected disk
     a.bad_track = Some(3);
     a.keys("esc F8");

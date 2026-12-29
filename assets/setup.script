@@ -1,0 +1,28 @@
+; Installs @NAME@ on a hard disk, with the Installer of AmigaOS. Made by L68KN.
+
+(set @app-name "@NAME@")
+(if (not (exists "@NAME@" (noreq)))
+	(abort "The files of @NAME@ are not here. Please start this from its disk.")
+)
+(set @default-dest
+	(if (= 2 (exists "Work:" (noreq))) "Work:" "SYS:")
+)
+(welcome "\nThis installs @NAME@.\n")
+(set #where
+	(askdir
+		(prompt "Where shall the drawer \"@NAME@\" be made?")
+		(help "The drawer @NAME@ is made in the place that you choose, with all files of the program in it.\n\n"
+		      @askdir-help)
+		(default @default-dest)
+	)
+)
+(set #to (tackon #where "@NAME@"))
+(set @default-dest #to)
+(if (<> 2 (exists #to (noreq)))
+	(makedir #to (infos) (help @makedir-help))
+)
+(working "Copying @NAME@")
+@FILES@
+(complete 100)
+(message "\n@NAME@ is installed.\n\nIts icon is in the drawer \"@NAME@\".")
+(exit)
