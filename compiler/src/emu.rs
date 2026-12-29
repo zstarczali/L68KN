@@ -27,6 +27,17 @@ const ICON: u32 = 0x19000;
 /// A DrawInfo and its pens.
 const DRAWINFO: u32 = 0x1BC00;
 
+/// The window behind a dialog.
+struct Behind {
+    system: System,
+    gadgets: Vec<Gadget>,
+    title: String,
+    flags: u32,
+    /// A requester blocks it, the pointer is the busy one.
+    blocked: bool,
+    busy: bool,
+}
+
 /// What gadtools.library made; the Gadget itself is in the memory of the Amiga.
 pub struct Gadget {
     pub at: u32,
@@ -450,6 +461,12 @@ pub struct Amiga {
     pub gadgets: Vec<Gadget>,
     window_flags: u32,
     told: u32,
+    /// The window in front; the others behind it.
+    win: u32,
+    blocked: (bool, bool),
+    /// Messages that wait for the window behind the dialog.
+    late: VecDeque<u32>,
+    behind_it: Vec<Behind>,
     title: String,
     pens: i32,
     /// What the user answers to the next requesters: the number of a button (0: the last one), a file.
@@ -567,6 +584,10 @@ impl Amiga {
             gadgets: vec![],
             window_flags: 0,
             told: 0,
+            win: WINDOW,
+            blocked: (false, false),
+            late: VecDeque::new(),
+            behind_it: vec![],
             title: String::new(),
             pens: 0,
             answers: VecDeque::new(),
@@ -805,13 +826,37 @@ impl Amiga {
         self.title.clone()
     }
     pub fn close_window(&mut self) {
-        self.tell(0x200, 0, WINDOW);
+        self.tell(0x200, 0, self.win);
     }
     /// The user makes the window another size inside.
     pub fn size_window(&mut self, w: usize, h: usize) {
         assert!(self.window_flags & 1 != 0, "it has no size gadget");
         self.new_window(w + 8, h + 13);
-        self.tell(2, 0, WINDOW);
+        self.tell(2, 0, self.win);
+    }
+    /// A window opens in front of the one that is there.
+    fn window_in_front(&mut self) {
+        let Some(system) = self.bus.system.take() else { return };
+        assert!(system.top == 0 && self.behind_it.len() < 3);
+        self.behind_it.push(Behind { system, gadgets: std::mem::take(&mut self.gadgets), title: self.title.clone(), flags: self.window_flags, blocked: false, busy: false });
+        self.win += 0x200;
+        self.messages.clear();
+    }
+    /// The window behind the dialog gets another size.
+    pub fn size_behind(&mut self, w: usize, h: usize) {
+        let now = (self.bus.system.take(), std::mem::take(&mut self.behind_it), std::mem::take(&mut self.messages));
+        self.win -= 0x200;
+        self.new_window(w + 8, h + 13);
+        self.tell(2, 0, self.win);
+        self.win += 0x200;
+        let new = self.bus.system.take().unwrap();
+        (self.bus.system, self.behind_it) = (now.0, now.1);
+        self.late = std::mem::replace(&mut self.messages, now.2);
+        let last = self.behind_it.last_mut().unwrap();
+        last.system = System { colours: last.system.colours.clone(), ..new };
+    }
+    pub fn dialogs(&self) -> usize {
+        self.behind_it.len()
     }
     fn new_window(&mut self, w: usize, h: usize) {
         let mut s = System::new(w, h);
@@ -819,6 +864,9 @@ impl Amiga {
         s.text = vec![vec![b' '; (w - 8) / 8]; (h - 13) / 8];
         for (i, c) in [[170, 170, 170], [0, 0, 0], [255, 255, 255], [102, 136, 187]].into_iter().enumerate() {
             s.colours[i] = c;
+        }
+        if let Some(b) = self.behind_it.last() {
+            s.colours = b.system.colours.clone();
         }
         for y in 0..h {
             for x in 0..w {
@@ -828,13 +876,13 @@ impl Amiga {
             }
         }
         self.bus.system = Some(s);
-        self.bus.put(WINDOW + 46, SCREEN + 0x100);
-        self.bus.set16(WINDOW + 8, w as u16);
-        self.bus.set16(WINDOW + 10, h as u16);
-        self.bus.put(WINDOW + 54, 0x040b0402);
-        self.bus.put(WINDOW + 82, 0x75a);
-        self.bus.put(WINDOW + 86, WINDOW + 200);
-        self.bus.put(WINDOW + 50, WINDOW + 0x100);
+        self.bus.put(self.win + 46, SCREEN + 0x100);
+        self.bus.set16(self.win + 8, w as u16);
+        self.bus.set16(self.win + 10, h as u16);
+        self.bus.put(self.win + 54, 0x040b0402);
+        self.bus.put(self.win + 82, 0x75a);
+        self.bus.put(self.win + 86, self.win + 200);
+        self.bus.put(self.win + 50, self.win + 0x100);
     }
     /// Use a gadget: a button, or what the user makes of the others.
     pub fn use_gadget(&mut self, text: &str, value: i32) {
@@ -846,14 +894,17 @@ impl Amiga {
         if kind == 2 {
             self.bus.set16(at + 12, if value != 0 { 0x80 } else { 0 });
         }
-        if kind == 11 {
+        if kind == 11 || kind == 9 {
             self.tell(0x10, value, at);
+        }
+        if kind == 5 {
+            return self.tell(0x20, value, at);
         }
         self.tell(0x40, value, at);
     }
     /// Type into a field.
     pub fn fill_field(&mut self, id: u16, text: &str) {
-        let at = self.gadgets.iter().find(|g| g.id == id && g.kind == 12).unwrap().at;
+        let at = self.gadgets.iter().find(|g| g.id == id && (g.kind == 12 || g.kind == 3)).unwrap().at;
         self.set_field(at, text);
         self.tell(0x40, 0, at);
     }
@@ -876,12 +927,21 @@ impl Amiga {
                     let s = self.cstr(v);
                     self.set_field(self.gadgets[i].at, &s);
                 }
+                (3, 0x8008002f) => self.set_field(self.gadgets[i].at, &(v as i32).to_string()),
+                (3, 0x80080030) => assert!((1..=11).contains(&v)),
+                (9, 0x80080016) => self.gadgets[i].range.1 = v as i32,
+                (9, 0x80080017) => self.gadgets[i].range.0 = v as i32,
+                (9, 0x80080015) => self.gadgets[i].value = v as i32,
+                (9, 0x80030016) | (5, 0x8008003d) => {}
+                (9, 0x8008003b) => assert!(v == 16 || v == 10),
+                (9, 0x80031001) => assert_eq!(v, if self.gadgets[i].place[3] > self.gadgets[i].place[2] { 2 } else { 1 }),
+                (5, 0x8008000a) => self.gadgets[i].value = v as i32,
                 (12, 0x8008002e) => assert!((1..=127).contains(&v)),
                 (11, 0x80080026) => self.gadgets[i].range.0 = v as i32,
                 (11, 0x80080027) => self.gadgets[i].range.1 = v as i32,
                 (11, 0x80080028) | (7, 0x8008000f) | (4, 0x80080036) => self.gadgets[i].value = v as i32,
                 (11, 0x80080029..=0x8008002b | 0x80030016) | (4, 0x80080005 | 0x80080035) => {}
-                (7, 0x8008000e) => {
+                (7, 0x8008000e) | (5, 0x80080009) => {
                     let mut p = v;
                     while self.bus.long(p) != 0 {
                         let s = self.cstr(self.bus.long(p));
@@ -920,11 +980,14 @@ impl Amiga {
             let lines: Vec<(i32, i32, String)> = match g.kind {
                 1 => vec![(x + (w - g.text.len() as i32 * 8) / 2, y + (h - 8) / 2, g.text.clone())],
                 2 => vec![(x + w + 8, y + 2, g.text.clone()), (x + 9, y + 2, if g.value != 0 { "x" } else { "" }.into())],
-                12 => vec![(x + 5, y + 3, self.cstr(self.bus.long(self.bus.long(g.at + 34))))],
+                5 => g.labels.iter().enumerate().map(|(i, l)| (x + 25, y + 1 + i as i32 * 12, format!("{l}{}", if i as i32 == g.value { " <" } else { "" }))).collect(),
+                9 => vec![],
+                12 | 3 => vec![(x + 5, y + 3, self.cstr(self.bus.long(self.bus.long(g.at + 34))))],
                 7 => vec![(x + 24, y + 3, g.labels[g.value as usize].clone())],
                 11 => vec![(x + w + 8, y + 2, g.value.to_string())],
                 _ => g.labels.iter().take(h as usize / 8).enumerate().map(|(i, l)| (x + 4, y + 2 + i as i32 * 8, l.clone())).collect(),
             };
+            let h = if g.kind == 5 { g.labels.len() as i32 * 12 } else { h };
             let knob = (g.kind == 11).then(|| x + 2 + (w - 8) * (g.value - g.range.0) / (g.range.1 - g.range.0).max(1));
             let s = self.bus.system.as_mut().unwrap();
             for i in 0..w {
@@ -1077,7 +1140,7 @@ impl Amiga {
                 r = self.workbench.unwrap().2;
             }
             (GFX, 66 | 342 | 348 | 354 | 240 | 246 | 306 | 396 | 60) => {
-                assert_eq!(a(1), WINDOW + 0x100, "not the RastPort of the window");
+                assert_eq!(a(1), self.win + 0x100, "not the RastPort of the window");
                 let text = if off == 60 { self.bus.ram[a(0) as usize..][..d(0) as usize].to_vec() } else { vec![] };
                 let v: Vec<i32> = (0..6).map(|i| self.cpu.d(i) as i16 as i32).collect();
                 let s = self.bus.system.as_mut().expect("no screen");
@@ -1181,6 +1244,7 @@ impl Amiga {
             (INTUI, 696) => assert_eq!(a(1), DRAWINFO),
             (INTUI, 606) => {
                 let (mut t, mut w, mut h) = (a(1), 0, 0);
+                self.window_in_front();
                 while self.bus.long(t) != 0 {
                     let v = self.bus.long(t + 4);
                     match self.bus.long(t) - 0x80000063 {
@@ -1195,18 +1259,25 @@ impl Amiga {
                     }
                     t += 8;
                 }
-                self.menus = 0;
+                if self.behind_it.is_empty() {
+                    self.menus = 0;
+                }
                 self.new_window(w as usize + 8, h as usize + 13);
-                r = WINDOW;
+                r = self.win;
             }
             (INTUI, 204) if self.bus.w16(a(0) + 46) == 1 => {
-                self.window_flags = self.bus.long(a(0) + 14);
-                self.menus = 0;
-                self.new_window(self.bus.w16(a(0) + 4) as usize, self.bus.w16(a(0) + 6) as usize);
-                r = WINDOW;
+                let n = a(0);
+                self.window_in_front();
+                self.window_flags = self.bus.long(n + 14);
+                self.title = self.cstr(self.bus.long(n + 26));
+                if self.behind_it.is_empty() {
+                    self.menus = 0;
+                }
+                self.new_window(self.bus.w16(n + 4) as usize, self.bus.w16(n + 6) as usize);
+                r = self.win;
             }
             (INTUI, 276) => {
-                assert_eq!((a(0), a(2)), (WINDOW, u32::MAX));
+                assert_eq!((a(0), a(2)), (self.win, u32::MAX));
                 self.title = self.cstr(a(1));
             }
             (INTUI, 318) => {
@@ -1215,15 +1286,15 @@ impl Amiga {
             }
             (INTUI, 150) => assert_eq!(d(0) & 0x75a, 0x75a),
             (INTUI, 438) => {
-                assert_eq!((a(0), a(1)), (WINDOW, self.gadgets[0].at));
+                assert_eq!((a(0), a(1)), (self.win, self.gadgets[0].at));
             }
-            (INTUI, 444) => assert_eq!((a(0), a(1)), (WINDOW, self.gadgets[0].at)),
+            (INTUI, 444) => assert_eq!((a(0), a(1)), (self.win, self.gadgets[0].at)),
             (INTUI, 432) => {
-                assert_eq!((a(0), a(1)), (self.gadgets[0].at, WINDOW));
+                assert_eq!((a(0), a(1)), (self.gadgets[0].at, self.win));
                 self.draw_gadgets();
             }
             (INTUI, 462) => {
-                assert!(self.gadgets.iter().any(|g| g.at == a(0) && g.kind == 12 && g.shown));
+                assert!(self.gadgets.iter().any(|g| g.at == a(0) && (g.kind == 12 || g.kind == 3) && g.shown));
             }
             (INTUI, 588) => {
                 let e = a(1);
@@ -1271,7 +1342,7 @@ impl Amiga {
                 }
             }
             (GADTOOLS, 72) => {
-                assert_eq!(a(0), WINDOW + 200);
+                assert_eq!(a(0), self.win + 200);
                 r = self.messages.pop_front().unwrap_or(0);
                 self.unreplied += (r != 0) as u32;
             }
@@ -1349,22 +1420,51 @@ impl Amiga {
                 let s = self.bus.system.as_ref().unwrap();
                 assert_eq!((self.bus.long(a(0) + 10), self.bus.long(a(0) + 30)), (0x508, SCREEN));
                 assert_eq!((self.bus.w16(a(0) + 2) as usize, self.bus.w16(a(0) + 6) as usize), (BAR, s.h - BAR));
-                self.bus.put(WINDOW + 86, WINDOW + 200);
-                self.bus.put(WINDOW + 50, WINDOW + 0x100);
-                self.bus.put(WINDOW + 12, 0);
-                r = WINDOW;
+                self.bus.put(self.win + 86, self.win + 200);
+                self.bus.put(self.win + 50, self.win + 0x100);
+                self.bus.put(self.win + 12, 0);
+                r = self.win;
             }
+            (INTUI, 72) if !self.behind_it.is_empty() => {
+                assert_eq!((a(0), self.unreplied, self.gadgets.len()), (self.win, 0, 0));
+                self.bus.put(self.win + 86, 0);
+                self.win -= 0x200;
+                let b = self.behind_it.pop().unwrap();
+                (self.bus.system, self.gadgets, self.window_flags) = (Some(b.system), b.gadgets, b.flags);
+                self.title = b.title;
+                self.blocked = (b.blocked, b.busy);
+                self.messages = std::mem::take(&mut self.late);
+            }
+            (INTUI, 240) => {
+                assert_eq!(a(1), self.win - 0x200);
+                self.behind_it.last_mut().unwrap().blocked = true;
+                r = 1;
+            }
+            (INTUI, 120) => {
+                assert_eq!((a(1), self.blocked.0), (self.win, true));
+                self.blocked.0 = false;
+            }
+            (INTUI, 816) => {
+                if self.bus.long(a(1)) == 0 {
+                    assert_eq!(a(0), self.win);
+                    self.blocked.1 = false;
+                } else {
+                    assert_eq!((a(0), self.bus.long(a(1)), self.bus.long(a(1) + 4), self.bus.long(a(1) + 8)), (self.win - 0x200, 0x80000098, 1, 0));
+                    self.behind_it.last_mut().unwrap().busy = true;
+                }
+            }
+            (INTUI, 450) => assert_eq!((a(0), self.blocked), (self.win, (false, false))),
             (INTUI, 72) => {
-                assert_eq!((a(0), self.unreplied, self.menus, self.pens), (WINDOW, 0, 0, 0));
+                assert_eq!((a(0), self.unreplied, self.menus, self.pens), (self.win, 0, 0, 0));
                 assert!(self.gadgets.is_empty());
                 if self.bus.system.as_ref().unwrap().top == 0 {
                     self.bus.system = None;
                 }
-                self.bus.put(WINDOW + 86, 0);
+                self.bus.put(self.win + 86, 0);
                 self.messages.clear();
             }
             (INTUI, 66) => {
-                assert_eq!((a(0), self.bus.long(WINDOW + 86)), (SCREEN, 0));
+                assert_eq!((a(0), self.bus.long(self.win + 86)), (SCREEN, 0));
                 self.bus.system = None;
             }
             (INTUI, 246) => self.behind = true,
@@ -1380,7 +1480,7 @@ impl Amiga {
             (EXEC, 378) if a(1) == 0x15900 => {}
             (EXEC, 318) => assert_eq!(d(0), 1),
             (EXEC, 372) => {
-                assert_eq!(a(0), WINDOW + 200);
+                assert_eq!(a(0), self.win + 200);
                 r = self.messages.pop_front().unwrap_or(0);
                 self.unreplied += (r != 0) as u32;
             }
@@ -1612,13 +1712,13 @@ impl Amiga {
             }
         }
         // one at a time, so that no event waits when the program is through with them
-        if self.bus.system.is_some() && self.bus.long(WINDOW + 86) != 0 && self.messages.is_empty() {
+        if self.bus.system.is_some() && self.bus.long(self.win + 86) != 0 && self.messages.is_empty() {
             if let Some((class, code, q, x, y)) = self.events.pop_front() {
                 let (w, h) = self.bus.system.as_ref().map(|s| (s.w, s.h - s.top)).unwrap();
-                let mx = (self.bus.w16(WINDOW + 14) as i32 + x as i32 * 2).clamp(0, w as i32 - 1);
-                let my = (self.bus.w16(WINDOW + 12) as i32 + y as i32).clamp(0, h as i32 - 1);
-                self.bus.set16(WINDOW + 14, mx as u16);
-                self.bus.set16(WINDOW + 12, my as u16);
+                let mx = (self.bus.w16(self.win + 14) as i32 + x as i32 * 2).clamp(0, w as i32 - 1);
+                let my = (self.bus.w16(self.win + 12) as i32 + y as i32).clamp(0, h as i32 - 1);
+                self.bus.set16(self.win + 14, mx as u16);
+                self.bus.set16(self.win + 12, my as u16);
                 if class != 2 || code != 0 {
                     let m = MESSAGES + self.frames % 128 * 64;
                     self.bus.put(m + 20, [0, 0x400, 8, 0x100][class as usize]);

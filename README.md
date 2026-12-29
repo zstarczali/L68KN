@@ -156,6 +156,7 @@ python tools/uae.py prog.adf [--aga]               # run in WinUAE, picture in b
 | `bigmap.l68kn` | a big array: a cave of 720 x 22 cells made by chance |
 | `window.l68kn` | a program for the Workbench: a window, menus, buttons, a list, files |
 | `degrees.l68kn` | a window made with `l68win`: sliders, fields, a choice |
+| `dialog.l68kn` | settings in a dialog in front of the window, with all kinds of buttons |
 | `scroll.l68kn` | a landscape that scrolls 2 pixels in every frame |
 | `world.l68kn` | a world of 640 x 512 pixels: `big_screen`, `scroll_to` |
 | `parallax.l68kn` | two layers that scroll without end: `dual_screen` |

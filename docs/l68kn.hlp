@@ -672,9 +672,11 @@
     print("frames:", frames() - t)
 
 = 18. Programs for the Workbench =
-: workbench window open_window add_button add_checkbox add_field add_slider
-: add_choice add_list ask_user ask_file icon_files icon_setting gadget_value
-: gadget_text WINDOW_CLOSE WINDOW_SIZE l68win win icon gadget requester
+: workbench window dialog open_window open_dialog close_dialog add_button
+: add_checkbox add_field add_number add_slider add_choice add_radio
+: add_scrollbar add_list ask_user ask_file icon_files icon_setting
+: gadget_value gadget_text WINDOW_CLOSE WINDOW_SIZE l68win win icon gadget
+: requester
 
  open_window opens a window on the Workbench instead of a screen of your own.
  The other programs go on beside it:
@@ -718,45 +720,113 @@
  Things in the window have a number, a place and a width. They look as the
  user's Kickstart draws them:
 
-                                 High  wait_key returns its number  then
- add_button(n, x, y, width,      14    when it is pressed
+                                 High     wait_key returns its number  then
+ add_button(n, x, y, width,      14       when it is pressed
  text)
- add_checkbox(n, x, y, text,     11    at each change               gadget_va
- on)                                                                lue(n) is
-                                                                    0 or 1
- add_field(n, x, y, width,       14    after Return                 gadget_te
- text, letters)                                                     xt(n), at
-                                                                    any time
- add_slider(n, x, y, width,      12    while it moves               gadget_va
- low, high, value)                                                  lue(n);
-                                                                    the
-                                                                    number
-                                                                    stands on
-                                                                    its right
- add_choice(n, x, y, width,      14    at each change               gadget_va
- texts, which)                                                      lue(n), 0
-                                                                    is the
-                                                                    first; ga
-                                                                    dget_text
-                                                                    (n)
- add_list(n, x, y, width,              when a line is clicked       gadget_va
- height)                                                            lue(n),
-                                                                    -1: none;
-                                                                    gadget_te
-                                                                    xt(n)
+ add_checkbox(n, x, y, text,     11       at each change               gadget
+ on)                                                                   _value
+                                                                       (n) is
+                                                                       0 or 1
+ add_field(n, x, y, width,       14       after Return                 gadget
+ text, letters)                                                        _text(
+                                                                       n), at
+                                                                       any
+                                                                       time
+ add_number(n, x, y, width,      14       after Return                 gadget
+ value, digits)                                                        _value
+                                                                       (n),
+                                                                       at any
+                                                                       time
+ add_slider(n, x, y, width,      12       while it moves               gadget
+ low, high, value)                                                     _value
+                                                                       (n);
+                                                                       the
+                                                                       number
+                                                                       stands
+                                                                       on its
+                                                                       right
+ add_choice(n, x, y, width,      14       at each change               gadget
+ texts, which)                                                         _value
+                                                                       (n), 0
+                                                                       is the
+                                                                       first;
+                                                                       gadget
+                                                                       _text(
+                                                                       n)
+ add_radio(n, x, y, texts,       12 each  at each change               the
+ which)                                                                same,
+                                                                       but
+                                                                       all
+                                                                       texts
+                                                                       are
+                                                                       seen
+ add_scrollbar(n, x, y, width,            while it moves               gadget
+ height, total, seen, first)                                           _value
+                                                                       (n):
+                                                                       the
+                                                                       first
+                                                                       that
+                                                                       is
+                                                                       seen
+ add_list(n, x, y, width,                 when a line is clicked       gadget
+ height)                                                               _value
+                                                                       (n),
+                                                                       -1:
+                                                                       none;
+                                                                       gadget
+                                                                       _text(
+                                                                       n)
 
- The texts of a choice have a | between them: "One|Two|Three".
- gadget_add_line(n, text) and gadget_clear_lines(n) fill a list. gadget_set
- and gadget_set_text change what is shown, gadget_enable(n, false) makes it
- grey, gadget_select(n) puts the cursor into a field. gadgets_clear() and
- cls(0) make room for another page. All add_... need Kickstart 2.0; with an
- older one they return false, the window itself, menus and drawing work with
- 1.3 too.
+ The texts of a choice and of radio buttons have a | between them:
+ "One|Two|Three". gadget_add_line(n, text) and gadget_clear_lines(n) fill a
+ list. gadget_set and gadget_set_text change what is shown, gadget_enable(n,
+ false) makes it grey, gadget_select(n) puts the cursor into a field.
+ gadgets_clear() and cls(0) make room for another page. All add_... need
+ Kickstart 2.0; with an older one they return false, the window itself, menus
+ and drawing work with 1.3 too.
 
  The size. window_sizes(200, 80, 600, 400) before open_window lets the user
  change it. Then wait_key returns WINDOW_SIZE: the inside is empty but for the
  gadgets, screen_width() and screen_height() are the new ones, and the program
  draws again.
+
+ Dialogs. open_dialog opens a small window in front of the first, for settings
+ or questions of your own. The one behind it stays as it is and waits.
+ Everything belongs to the dialog now: drawing, add_..., the events; its
+ numbers may be the same as those of the window. close_dialog() goes back.
+ Read what is in the fields before that:
+
+    const NAME = 510
+    const LOUD = 511
+    const OK = 512
+    string name = "Player 1"
+    long loud = 40
+
+    function settings()
+        if not open_dialog("Settings", 240, 60) then return end
+        add_field(NAME, 8, 6, 200, name, 20)
+        add_slider(LOUD, 8, 24, 160, 0, 64, loud)
+        add_button(OK, 8, 42, 80, "OK")
+        long e = 0
+        repeat
+            e = wait_key()
+        until e == OK or e == WINDOW_CLOSE
+        if e == OK then
+            name = gadget_text(NAME)
+            loud = gadget_value(LOUD)
+        end
+        close_dialog()
+    end
+
+    if not open_window("Sound", 300, 100) then exit(20) end
+    add_button(500, 8, 80, 96, "Settings...")
+    long e = 0
+    repeat
+        at(1, 1)
+        write(name, ", ", loud, "      ")
+        e = wait_key()
+        if e == 500 then settings() end
+    until e == WINDOW_CLOSE
 
  Windows of the system. ask_user(text, "Save|Forget it|Cancel") asks a
  question and returns 1, 2 or 3; \n begins a new line. ask_file(title, name,
@@ -804,8 +874,9 @@
     until e == OK or e == WINDOW_CLOSE
 
  You may add functions of your own at the end of the .win file; l68win keeps
- what is below its last line. The examples window.l68kn and degrees.l68kn are
- whole programs.
+ what is below its last line. Window... makes a dialog of it: then main_open()
+ opens it in front of the window that is there. The examples window.l68kn,
+ degrees.l68kn and dialog.l68kn are whole programs.
 
 = 19. Debugger, pictures, disks: the tools of the editor =
 : debugger debug breakpoint l68paint paint l68map map draw_map project disk
@@ -1150,6 +1221,13 @@ open_window(title, width, height) -> bool
     Open a window on the Workbench, so big inside; all that draws and prints
     goes there. false: it does not fit or there is no memory. screen_close()
     closes it.
+open_dialog(title, width, height) -> bool
+    A small window in front of the other: until close_dialog() everything is
+    drawn there, and the buttons, fields and events are those of the dialog.
+    The window behind it stays as it is and waits. A dialog can open another
+    one. Without a window it is one itself.
+close_dialog()
+    Close the dialog; the window behind it goes on.
 window_sizes(low_width, low_height, high_width, high_height)
     Before open_window: the user may change the size within these limits;
     inkey() then returns WINDOW_SIZE. 0, 0, 0, 0: it stays as it is.
@@ -1167,6 +1245,16 @@ add_field(number, x, y, width, text, letters) -> bool
 add_slider(number, x, y, width, lowest, highest, value) -> bool
     A slider, 12 high; the value stands on its right. Its number comes while
     it is moved.
+add_number(number, x, y, width, value, digits) -> bool
+    A field for a whole number, 14 high; gadget_value(number) tells it at any
+    time.
+add_radio(number, x, y, texts, which) -> bool
+    One of several texts, "Red|Green|Blue", all of them to be seen, one under
+    the other, 12 points each. 0 is the first.
+add_scrollbar(number, x, y, width, height, total, seen, first) -> bool
+    A scroll bar with arrows, upright if it is higher than wide: so many lines
+    there are, so many of them are seen, the first one of them. Its number
+    comes while it is moved.
 add_choice(number, x, y, width, texts, which) -> bool
     One of several texts, "Red|Green|Blue"; a click shows the next one. 0 is
     the first.
@@ -1177,14 +1265,18 @@ gadget_add_line(number, text) -> bool
 gadget_clear_lines(number)
     Empty a list.
 gadget_value(number) -> long
-    A checkbox: 0 or 1; a slider: its value; a choice or a list: the line, 0
-    is the first, -1: none.
+    A checkbox: 0 or 1; a slider or a number: its value; a scroll bar: the
+    first line that is seen; a choice, radio buttons or a list: the line, 0 is
+    the first, -1: none.
 gadget_set(number, value)
     Set what gadget_value returns.
 gadget_text(number) -> string
-    What is in a field, or the text of the chosen line of a choice or a list.
+    What is in a field, or the text of the chosen line of a choice, radio
+    buttons or a list.
 gadget_set_text(number, text)
     Another text in a field.
+gadget_set_total(number, total, seen)
+    Another length for a scroll bar.
 gadget_enable(number, on)
     false: it is grey and does nothing.
 gadget_select(number)

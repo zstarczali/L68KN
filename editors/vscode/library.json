@@ -272,6 +272,14 @@
    "open_window(title, width, height) -> bool",
    "Open a window on the Workbench, so big inside; all that draws and prints goes there. false: it does not fit or there is no memory. screen_close() closes it."
   ],
+  "open_dialog": [
+   "open_dialog(title, width, height) -> bool",
+   "A small window in front of the other: until close_dialog() everything is drawn there, and the buttons, fields and events are those of the dialog. The window behind it stays as it is and waits. A dialog can open another one. Without a window it is one itself."
+  ],
+  "close_dialog": [
+   "close_dialog()",
+   "Close the dialog; the window behind it goes on."
+  ],
   "window_sizes": [
    "window_sizes(low_width, low_height, high_width, high_height)",
    "Before open_window: the user may change the size within these limits; inkey() then returns WINDOW_SIZE. 0, 0, 0, 0: it stays as it is."
@@ -296,6 +304,18 @@
    "add_slider(number, x, y, width, lowest, highest, value) -> bool",
    "A slider, 12 high; the value stands on its right. Its number comes while it is moved."
   ],
+  "add_number": [
+   "add_number(number, x, y, width, value, digits) -> bool",
+   "A field for a whole number, 14 high; gadget_value(number) tells it at any time."
+  ],
+  "add_radio": [
+   "add_radio(number, x, y, texts, which) -> bool",
+   "One of several texts, \"Red|Green|Blue\", all of them to be seen, one under the other, 12 points each. 0 is the first."
+  ],
+  "add_scrollbar": [
+   "add_scrollbar(number, x, y, width, height, total, seen, first) -> bool",
+   "A scroll bar with arrows, upright if it is higher than wide: so many lines there are, so many of them are seen, the first one of them. Its number comes while it is moved."
+  ],
   "add_choice": [
    "add_choice(number, x, y, width, texts, which) -> bool",
    "One of several texts, \"Red|Green|Blue\"; a click shows the next one. 0 is the first."
@@ -314,7 +334,7 @@
   ],
   "gadget_value": [
    "gadget_value(number) -> long",
-   "A checkbox: 0 or 1; a slider: its value; a choice or a list: the line, 0 is the first, -1: none."
+   "A checkbox: 0 or 1; a slider or a number: its value; a scroll bar: the first line that is seen; a choice, radio buttons or a list: the line, 0 is the first, -1: none."
   ],
   "gadget_set": [
    "gadget_set(number, value)",
@@ -322,11 +342,15 @@
   ],
   "gadget_text": [
    "gadget_text(number) -> string",
-   "What is in a field, or the text of the chosen line of a choice or a list."
+   "What is in a field, or the text of the chosen line of a choice, radio buttons or a list."
   ],
   "gadget_set_text": [
    "gadget_set_text(number, text)",
    "Another text in a field."
+  ],
+  "gadget_set_total": [
+   "gadget_set_total(number, total, seen)",
+   "Another length for a scroll bar."
   ],
   "gadget_enable": [
    "gadget_enable(number, on)",

@@ -27,6 +27,8 @@
 	var rt_wtags,120
 	var rt_es,20			; EasyStruct
 	var rt_iconlib,4
+	var rt_dlg,4			; the window behind an open dialog, as it was: DNEXT and so on
+	var rt_dlgonly,1		; open_dialog() was called without a window
 
 ; a record: next, gadget, number, kind, value, text or labels, pointers to labels, how many, id, List
 GNEXT	equ 0
@@ -41,6 +43,17 @@ GID	equ 32
 GHID	equ 36				; the list is not shown at the moment
 GLIST	equ 40				; 14 bytes
 GSIZE	equ 56
+
+; what is kept of the window behind a dialog
+DNEXT	equ 0
+DWIN	equ 4				; 14 longs
+DTITLE	equ 60
+DSIZES	equ 144
+DEVENTS	equ 160				; the queue, its two ends
+DREQ	equ 232				; a Requester without a picture: it blocks the window
+DREQON	equ 344
+DGREC	equ 348
+DSIZE	equ 352
 
 	const WINDOW_CLOSE,400
 	const WINDOW_SIZE,401
@@ -84,9 +97,9 @@ rt_settitle:
 open_window:
 	move.l 8(sp),rt_want(a4)
 	move.l 4(sp),rt_want+4(a4)
+	bsr screen_close
 	move.l 12(sp),a0
 	bsr.s rt_settitle
-	bsr screen_close
 	bsr rt_sysinit
 	tst.l d0
 	beq .bad
@@ -137,103 +150,17 @@ open_window:
 	move.w 18(a0),d5		; BARDETAILPEN
 .pens:	move.l a2,a0
 	jsr -696(a6)			; FreeScreenDrawInfo
-.nodri:	lea rt_wtags(a4),a3
-	move.l #$8000006b,(a3)+		; WA_Flags
-	bsr .flags
-	move.l d0,(a3)+
-	move.l #$8000006a,(a3)+		; WA_IDCMP
-	move.l #$75a,(a3)+
-	move.l #$8000006e,(a3)+		; WA_Title
-	lea rt_wtitle(a4),a0
-	move.l a0,(a3)+
-	move.l #$80000076,(a3)+		; WA_InnerWidth
-	move.l rt_want(a4),(a3)+
-	move.l #$80000077,(a3)+		; WA_InnerHeight
-	move.l rt_want+4(a4),(a3)+
-	move.l #$80000079,(a3)+		; WA_PubScreen
-	move.l a2,(a3)+
-	move.l #$80000090,(a3)+		; WA_AutoAdjust
-	move.l a2,(a3)+
-	move.l #$80000093,(a3)+		; WA_NewLookMenus
-	move.l a2,(a3)+
-	move.l #$80000064,(a3)+		; WA_Left
-	moveq #0,d0
-	move.w 12(a2),d0
-	sub.l rt_want(a4),d0
-	bsr .half
-	move.l d0,(a3)+
-	move.l #$80000065,(a3)+		; WA_Top
-	moveq #0,d0
-	move.w 14(a2),d0
-	sub.l rt_want+4(a4),d0
-	bsr .half
-	move.l d0,(a3)+
-	clr.l (a3)
-	sub.l a0,a0
-	lea rt_wtags(a4),a1
-	jsr -606(a6)			; OpenWindowTagList
-	move.l d0,d7
+.nodri:	bsr rt_wopen
 	sub.l a0,a0
 	move.l a2,a1
 	jsr -516(a6)			; UnlockPubScreen: the window holds it
 	bra .opened
-; half of what is left over, not less than 0
-.half:	asr.l #1,d0
-	bpl.s .pos
-	moveq #0,d0
-.pos:	rts
-.flags:	move.l #$2100e,d0		; close, move, front and back, ACTIVATE, NOCAREREFRESH
-	tst.l rt_wsize(a4)
-	beq.s .fix
-	or.w #$21,d0			; SIZEGADGET, SIZEBBOTTOM
-.fix:	tst.l rt_menus(a4)
-	bne.s .menus
-	or.l #$10000,d0			; RMBTRAP
-.menus:	rts
-; Kickstart 1.x: borders of 4 and 11 points
+; Kickstart 1.x
 .old:	jsr -210(a6)			; OpenWorkBench
 	tst.l d0
 	beq .lib
 	move.l d0,a2
-	lea rt_new(a4),a0
-	moveq #11,d0
-.c:	clr.l (a0)+
-	dbra d0,.c
-	lea rt_new(a4),a3
-	move.l rt_want(a4),d0
-	addq.l #8,d0
-	move.w 12(a2),d1
-	cmp.w d1,d0
-	bls.s .wok
-	move.w d1,d0
-.wok:	move.w d0,4(a3)
-	sub.w d0,d1
-	lsr.w #1,d1
-	move.w d1,(a3)
-	move.l rt_want+4(a4),d0
-	add.w #13,d0
-	tst.l rt_wsize(a4)
-	beq.s .nosize
-	addq.w #8,d0
-.nosize:
-	move.w 14(a2),d1
-	cmp.w d1,d0
-	bls.s .hok
-	move.w d1,d0
-.hok:	move.w d0,6(a3)
-	sub.w d0,d1
-	lsr.w #1,d1
-	move.w d1,2(a3)
-	move.b #1,9(a3)
-	move.l #$75a,10(a3)
-	bsr .flags
-	move.l d0,14(a3)
-	lea rt_wtitle(a4),a0
-	move.l a0,26(a3)
-	move.w #1,46(a3)		; WBENCHSCREEN
-	move.l a3,a0
-	jsr -204(a6)			; OpenWindow
-	move.l d0,d7
+	bsr rt_wopenold
 .opened:
 	tst.l d7
 	beq .lib
@@ -276,6 +203,368 @@ open_window:
 .close:	bsr screen_close
 .bad:	moveq #0,d0
 	rts
+
+; open the window with the size rt_want on the screen a2 -> d7; a6 = intuition.library
+rt_wopen:
+	lea rt_wtags(a4),a3
+	move.l #$8000006b,(a3)+		; WA_Flags
+	bsr rt_wflags
+	move.l d0,(a3)+
+	move.l #$8000006a,(a3)+		; WA_IDCMP
+	move.l #$75a,(a3)+
+	move.l #$8000006e,(a3)+		; WA_Title
+	lea rt_wtitle(a4),a0
+	move.l a0,(a3)+
+	move.l #$80000076,(a3)+		; WA_InnerWidth
+	move.l rt_want(a4),(a3)+
+	move.l #$80000077,(a3)+		; WA_InnerHeight
+	move.l rt_want+4(a4),(a3)+
+	move.l #$80000079,(a3)+		; WA_PubScreen
+	move.l a2,(a3)+
+	move.l #$80000090,(a3)+		; WA_AutoAdjust
+	move.l a2,(a3)+
+	move.l #$80000093,(a3)+		; WA_NewLookMenus
+	move.l a2,(a3)+
+	bsr rt_wplace
+	move.l #$80000064,(a3)+		; WA_Left
+	move.l d0,(a3)+
+	move.l #$80000065,(a3)+		; WA_Top
+	move.l d1,(a3)+
+	clr.l (a3)
+	sub.l a0,a0
+	lea rt_wtags(a4),a1
+	jsr -606(a6)			; OpenWindowTagList
+	move.l d0,d7
+	rts
+
+; the same for Kickstart 1.x, borders of 4 and 11 points
+rt_wopenold:
+	lea rt_new(a4),a0
+	moveq #11,d0
+.c:	clr.l (a0)+
+	dbra d0,.c
+	lea rt_new(a4),a3
+	move.l rt_want(a4),d0
+	addq.l #8,d0
+	move.w 12(a2),d1
+	cmp.w d1,d0
+	bls.s .wok
+	move.w d1,d0
+.wok:	move.w d0,4(a3)
+	move.l rt_want+4(a4),d0
+	add.w #13,d0
+	tst.l rt_wsize(a4)
+	beq.s .nosize
+	addq.w #8,d0
+.nosize:
+	move.w 14(a2),d1
+	cmp.w d1,d0
+	bls.s .hok
+	move.w d1,d0
+.hok:	move.w d0,6(a3)
+	bsr rt_wplace
+	move.w 12(a2),d2		; it has to fit there
+	sub.w 4(a3),d2
+	cmp.w d2,d0
+	bls.s .left
+	move.w d2,d0
+.left:	move.w d0,(a3)
+	move.w 14(a2),d2
+	sub.w 6(a3),d2
+	cmp.w d2,d1
+	bls.s .top
+	move.w d2,d1
+.top:	move.w d1,2(a3)
+	move.b #1,9(a3)
+	move.l #$75a,10(a3)
+	bsr rt_wflags
+	move.l d0,14(a3)
+	lea rt_wtitle(a4),a0
+	move.l a0,26(a3)
+	move.w #1,46(a3)		; WBENCHSCREEN
+	move.l a3,a0
+	jsr -204(a6)			; OpenWindow
+	move.l d0,d7
+	rts
+
+rt_wflags:
+	move.l #$2100e,d0		; close, move, front and back, ACTIVATE, NOCAREREFRESH
+	tst.l rt_wsize(a4)
+	beq.s .fix
+	or.w #$21,d0			; SIZEGADGET, SIZEBBOTTOM
+.fix:	tst.l rt_dlg(a4)
+	bne.s .none
+	tst.l rt_menus(a4)
+	bne.s .menus
+.none:	or.l #$10000,d0			; RMBTRAP
+.menus:	rts
+
+; d0, d1 = the place of a window on the screen a2: in its middle, a dialog in the middle of the window behind it
+rt_wplace:
+	moveq #0,d0
+	move.w 12(a2),d0
+	moveq #0,d1
+	move.w 14(a2),d1
+	sub.l a0,a0
+	move.l rt_dlg(a4),d2
+	beq.s .size
+	move.l d2,a0
+	move.l DWIN(a0),a0
+	move.w 8(a0),d0
+	move.w 10(a0),d1
+.size:	sub.l rt_want(a4),d0
+	asr.l #1,d0
+	sub.l rt_want+4(a4),d1
+	asr.l #1,d1
+	tst.l d2
+	beq.s .low
+	move.w 4(a0),d2
+	ext.l d2
+	add.l d2,d0
+	move.w 6(a0),d2
+	ext.l d2
+	add.l d2,d1
+.low:	tst.l d0
+	bpl.s .x
+	moveq #0,d0
+.x:	tst.l d1
+	bpl.s .y
+	moveq #0,d1
+.y:	rts
+
+; ---- a window in front of the window ----
+
+	export open_dialog,(sll)b	; a small window in front of the other, which waits until it is closed
+open_dialog:
+	tst.l rt_wbwin(a4)
+	bne.s .front
+	tst.b rt_on(a4)			; a screen of our own?
+	bne .bad
+	move.l 12(sp),-(sp)		; there is no window: it is one
+	move.l 12(sp),-(sp)
+	move.l 12(sp),-(sp)
+	bsr open_window
+	lea 12(sp),sp
+	move.b d0,rt_dlgonly(a4)
+	rts
+.front:	bsr rt_gdraw
+	move.l #DSIZE,d0
+	moveq #0,d1
+	bsr rt_alloc
+	tst.l d0
+	beq .bad
+	move.l d0,a3
+	bsr rt_dkeep
+	move.l rt_dlg(a4),(a3)
+	move.l a3,rt_dlg(a4)
+	lea DTITLE(a3),a1		; its title needs a place of its own
+	bsr rt_dtitle
+	move.l 8(sp),rt_want(a4)
+	move.l 4(sp),rt_want+4(a4)
+	move.l 12(sp),a0
+	bsr rt_settitle
+	clr.l rt_wsize(a4)
+	move.l rt_sysscr(a4),a2
+	move.l rt_intui(a4),a6
+	cmp.w #36,20(a6)
+	bcs.s .old
+	bsr rt_wopen
+	bra.s .open
+.old:	bsr rt_wopenold
+.open:	move.l rt_dlg(a4),a3
+	tst.l d7
+	beq .failed
+	move.l rt_intui(a4),a6
+	cmp.w #36,20(a6)
+	bcs.s .free			; 1.x: what happens in the other is thrown away later
+	lea DREQ(a3),a0
+	move.l DWIN(a3),a1
+	jsr -240(a6)			; Request
+	move.l d0,DREQON(a3)
+	cmp.w #39,20(a6)
+	bcs.s .free
+	lea rt_busy(pc),a1
+	move.l DWIN(a3),a0
+	jsr -816(a6)			; SetWindowPointerA
+.free:	move.l d7,rt_syswin(a4)
+	move.l d7,rt_wbwin(a4)
+	move.l d7,a3
+	move.l 50(a3),rt_sysrp(a4)
+	bsr rt_wsized
+	moveq #0,d0
+	move.l d0,rt_col(a4)
+	move.l d0,rt_row(a4)
+	move.l d0,rt_glist(a4)
+	move.l d0,rt_glast(a4)
+	move.l d0,rt_grec(a4)
+	move.b d0,rt_gdirty(a4)
+	move.l d0,rt_wevin(a4)
+	move.l d0,rt_wevout(a4)
+	move.l d0,rt_mclick(a4)
+	move.l d0,rt_mbut(a4)
+	move.l rt_sysfont(a4),d0
+	beq.s .nofont
+	move.l d0,a0
+	move.l rt_sysrp(a4),a1
+	move.l rt_gfx(a4),a6
+	jsr -66(a6)			; SetFont
+.nofont:
+	moveq #1,d0
+	rts
+.failed:
+	bsr rt_dback
+.bad:	moveq #0,d0
+	rts
+rt_busy:	dc.l $80000098,1,0	; WA_BusyPointer
+rt_idle0:	dc.l 0
+
+; the title of the window is now the text at a1
+rt_dtitle:
+	move.l rt_syswin(a4),a0
+	moveq #-1,d0
+	move.l d0,a2
+	move.l rt_intui(a4),a6
+	jmp -276(a6)			; SetWindowTitles
+
+; keep the window in the block a3
+rt_dkeep:
+	lea DWIN(a3),a1
+	move.l rt_syswin(a4),(a1)+
+	move.l rt_sysrp(a4),(a1)+
+	move.l rt_wox(a4),(a1)+
+	move.l rt_woy(a4),(a1)+
+	move.l rt_vw(a4),(a1)+
+	move.l rt_vh(a4),(a1)+
+	move.l rt_cols(a4),(a1)+
+	move.l rt_rows(a4),(a1)+
+	move.l rt_col(a4),(a1)+
+	move.l rt_row(a4),(a1)+
+	move.l rt_ink(a4),(a1)+
+	move.l rt_paper(a4),(a1)+
+	move.l rt_glist(a4),(a1)+
+	move.l rt_glast(a4),(a1)+
+	lea rt_wtitle(a4),a0
+	moveq #20,d0
+.t:	move.l (a0)+,(a1)+
+	dbra d0,.t
+	lea rt_wsize(a4),a0
+	moveq #3,d0
+.s:	move.l (a0)+,(a1)+
+	dbra d0,.s
+	lea rt_wev(a4),a0
+	moveq #15,d0
+.e:	move.l (a0)+,(a1)+
+	dbra d0,.e
+	move.l rt_wevin(a4),(a1)+
+	move.l rt_wevout(a4),(a1)
+	move.l rt_grec(a4),DGREC(a3)
+	rts
+
+; the window of the block rt_dlg is the one of the program again
+rt_dback:
+	move.l rt_dlg(a4),a3
+	move.l (a3),rt_dlg(a4)
+	lea DWIN(a3),a1
+	move.l (a1),rt_wbwin(a4)
+	move.l (a1)+,rt_syswin(a4)
+	move.l (a1)+,rt_sysrp(a4)
+	move.l (a1)+,rt_wox(a4)
+	move.l (a1)+,rt_woy(a4)
+	move.l (a1)+,rt_vw(a4)
+	move.l (a1)+,rt_vh(a4)
+	move.l (a1)+,rt_cols(a4)
+	move.l (a1)+,rt_rows(a4)
+	move.l (a1)+,rt_col(a4)
+	move.l (a1)+,rt_row(a4)
+	move.l (a1)+,rt_ink(a4)
+	move.l (a1)+,rt_paper(a4)
+	move.l (a1)+,rt_glist(a4)
+	move.l (a1)+,rt_glast(a4)
+	lea rt_wtitle(a4),a0
+	moveq #20,d0
+.t:	move.l (a1)+,(a0)+
+	dbra d0,.t
+	lea rt_wsize(a4),a0
+	moveq #3,d0
+.s:	move.l (a1)+,(a0)+
+	dbra d0,.s
+	lea rt_wev(a4),a0
+	moveq #15,d0
+.e:	move.l (a1)+,(a0)+
+	dbra d0,.e
+	move.l (a1)+,rt_wevin(a4)
+	move.l (a1),rt_wevout(a4)
+	move.l DGREC(a3),rt_grec(a4)
+	clr.b rt_gdirty(a4)
+	lea rt_wtitle(a4),a1
+	bsr rt_dtitle
+	move.l a3,d0
+	bra rt_free
+
+	export close_dialog,()v		; the window behind it goes on, with all that is in it
+close_dialog:
+	tst.l rt_dlg(a4)
+	bne.s .front
+	tst.b rt_dlgonly(a4)
+	beq.s .no
+	clr.b rt_dlgonly(a4)
+	bra screen_close
+.no:	rts
+.front:	bsr rt_gremove
+	move.l rt_intui(a4),a6
+	move.l rt_syswin(a4),a0
+	jsr -72(a6)			; CloseWindow
+	moveq #0,d0
+	move.l d0,rt_mclick(a4)
+	move.l d0,rt_mbut(a4)
+	move.l rt_dlg(a4),a3
+	move.l DWIN(a3),a0
+	tst.l DREQON(a3)
+	beq.s .noreq
+	lea DREQ(a3),a0
+	move.l DWIN(a3),a1
+	jsr -120(a6)			; EndRequest
+.noreq:	cmp.w #39,20(a6)
+	bcs.s .nobusy
+	move.l DWIN(a3),a0
+	lea rt_idle0(pc),a1
+	jsr -816(a6)			; SetWindowPointerA: the user's pointer
+.nobusy:
+	move.l DWIN(a3),a0
+	jsr -450(a6)			; ActivateWindow
+	bsr rt_dback
+	bsr rt_wdrain			; what the user did there meanwhile
+	move.l rt_syswin(a4),a3		; only its size counts
+	move.l rt_vw(a4),d4
+	move.l rt_vh(a4),d5
+	bsr rt_wsized
+	cmp.l rt_vw(a4),d4
+	bne rt_wresized
+	cmp.l rt_vh(a4),d5
+	bne rt_wresized
+	rts
+
+; throw the messages of the window away
+rt_wdrain:
+	move.l rt_syswin(a4),a0
+	move.l 86(a0),a0
+	move.l 4.w,a6
+	tst.l rt_gtlib(a4)
+	beq.s .plain
+	move.l rt_gtlib(a4),a6
+	jsr -72(a6)			; GT_GetIMsg
+	tst.l d0
+	beq.s .no
+	move.l d0,a1
+	jsr -78(a6)			; GT_ReplyIMsg
+	bra.s rt_wdrain
+.plain:	jsr -372(a6)			; GetMsg
+	tst.l d0
+	beq.s .no
+	move.l d0,a1
+	jsr -378(a6)			; ReplyMsg
+	bra.s rt_wdrain
+.no:	rts
 
 ; the texts in the menus get the pen d5
 rt_menupen:
@@ -322,6 +611,12 @@ rt_wsized:
 
 ; the part of rt_sysclose for a window on the Workbench
 rt_wbclose:
+	clr.b rt_dlgonly(a4)
+.dlg:	tst.l rt_dlg(a4)
+	beq.s .main
+	bsr close_dialog
+	bra.s .dlg
+.main:
 	bsr rt_glose
 	bsr rt_wfreepens
 	move.l rt_task(a4),a0
@@ -715,11 +1010,12 @@ rt_wmessage:
 	cmp.l #$200,d2
 	bne.s .size
 	move.l #400,d0
-	bra.s rt_event_put
+	bra rt_event_put
 .size:	cmp.l #2,d2
-	bne.s .gadget
+	bne rt_wgadget
 	move.l rt_syswin(a4),a3
 	bsr rt_wsized
+rt_wresized:
 	moveq #0,d0			; its frame could still be there
 	moveq #0,d1
 	move.l rt_vw(a4),d2
@@ -729,17 +1025,18 @@ rt_wmessage:
 	st rt_gdirty(a4)
 	move.l rt_wevin(a4),d0		; once is enough
 	cmp.l rt_wevout(a4),d0
-	beq.s .put
+	beq.s .send
 	lea rt_wev(a4),a0
 	subq.l #4,d0
 	and.w #63,d0
 	cmp.l #401,0(a0,d0.l)
-	beq.s .no
-.put:	move.l #401,d0
+	beq.s .there
+.send:	move.l #401,d0
 	bra rt_event_put
-.gadget:
+.there:	rts
+rt_wgadget:
 	move.l d2,d0
-	and.l #$50,d0			; GADGETUP, MOUSEMOVE
+	and.l #$70,d0			; GADGETUP, GADGETDOWN, MOUSEMOVE
 	beq.s .no
 	move.l d4,a0
 	moveq #0,d0
@@ -755,9 +1052,17 @@ rt_wmessage:
 .found:	swap d3				; the code
 	ext.l d3
 	move.l GKIND(a3),d1
-	cmp.w #1,d1			; a button
+	cmp.w #$20,d2			; only radio buttons speak at once
+	bne.s .up
+	cmp.w #5,d1
+	bne.s .no
+	move.l d3,GVAL(a3)
+	bra.s .go
+.up:	cmp.w #1,d1			; a button
 	beq.s .tell
 	cmp.w #12,d1			; a field
+	beq.s .tell
+	cmp.w #3,d1
 	beq.s .tell
 	cmp.w #2,d1
 	bne.s .value
@@ -767,12 +1072,17 @@ rt_wmessage:
 	moveq #0,d3
 	move.w d0,d3
 	bra.s .set
-.value:	cmp.w #11,d1
+.value:	cmp.w #9,d1
+	beq.s .moves
+	cmp.w #11,d1
 	bne.s .set
+.moves:
 	cmp.l GVAL(a3),d3		; a slider tells only what is new
 	beq.s .no
 .set:	move.l d3,GVAL(a3)
 .tell:	cmp.w #11,d1
+	beq.s .go
+	cmp.w #9,d1
 	beq.s .go
 	cmp.w #$40,d2
 	bne.s .no
@@ -791,6 +1101,9 @@ rt_gready:
 	move.l rt_intui(a4),a6
 	cmp.w #36,20(a6)
 	bcs.s .no
+	move.l rt_gtlib(a4),a6
+	tst.l rt_gvis(a4)
+	bne.s .there
 	lea rt_gtname(pc),a1
 	moveq #36,d0
 	move.l 4.w,a6
@@ -804,11 +1117,11 @@ rt_gready:
 	jsr -126(a6)			; GetVisualInfoA
 	move.l d0,rt_gvis(a4)
 	beq.s .lib
-	lea rt_glist(a4),a0
+.there:	lea rt_glist(a4),a0
 	clr.l (a0)
 	jsr -114(a6)			; CreateContext
 	move.l d0,rt_glast(a4)
-	beq.s .vis
+	beq.s .none
 	move.l rt_syswin(a4),a0
 	move.l rt_glist(a4),a1
 	moveq #-1,d0
@@ -818,10 +1131,8 @@ rt_gready:
 	jsr -438(a6)			; AddGList
 .yes:	moveq #1,d0
 	rts
-.vis:	clr.l rt_glist(a4)
-	move.l rt_gvis(a4),a0
-	jsr -132(a6)			; FreeVisualInfo
-	clr.l rt_gvis(a4)
+.none:	clr.l rt_glist(a4)
+	bra.s .no
 .lib:	move.l rt_gtlib(a4),a1
 	clr.l rt_gtlib(a4)
 	move.l 4.w,a6
@@ -848,10 +1159,6 @@ rt_glose:
 
 	export gadgets_clear,()v	; take all buttons and so on away; cls() wipes their pictures
 gadgets_clear:
-	bsr.s rt_gremove
-	tst.l rt_gtlib(a4)
-	beq.s rt_gnone
-	bra rt_glose
 rt_gremove:
 	tst.l rt_glist(a4)
 	beq.s rt_gnone
@@ -860,6 +1167,7 @@ rt_gremove:
 	moveq #-1,d0
 	move.l rt_intui(a4),a6
 	jsr -444(a6)			; RemoveGList
+	bsr rt_wdrain			; no message may speak of them any more
 	move.l rt_glist(a4),a0
 	clr.l rt_glist(a4)
 	move.l rt_gtlib(a4),a6
@@ -938,6 +1246,8 @@ rt_gmake:
 	move.l d4,18(a1)
 	clr.l 8(a1)
 	tst.l d4
+	beq.s .notext
+	cmp.l #5,GKIND(a3)		; radio buttons have their own
 	beq.s .notext
 	move.l GTEXT(a3),8(a1)
 .notext:
@@ -1168,6 +1478,28 @@ add_choice:	bsr rt_gready
 	bsr rt_gnew
 	tst.l d0
 	beq .no
+	move.l 4(sp),d2
+	bsr rt_glabels
+	tst.l d0
+	beq .no
+	move.l GVAL(a3),d0
+	lea rt_wtags(a4),a0
+	move.l #$8008000e,(a0)+		; GTCY_Labels
+	move.l GLABS(a3),(a0)+
+	move.l #$8008000f,(a0)+		; GTCY_Active
+	move.l d0,(a0)+
+	clr.l (a0)
+	move.l 20(sp),d0
+	move.l 16(sp),d1
+	move.l 12(sp),d2
+	moveq #14,d3
+	moveq #0,d4
+	bra rt_gmake
+.no:	rts
+
+; cut the text of the record a3 at each |, d2 is the chosen one; d0 = 0: no memory, the record is free
+rt_glabels:
+	move.l d2,d6
 	move.l GTEXT(a3),a0		; how many texts
 	moveq #1,d3
 .count:	move.b (a0)+,d0
@@ -1193,15 +1525,79 @@ add_choice:	bsr rt_gready
 	bne.s .skip
 	clr.b -1(a0)
 	bra.s .one
-.done:	move.l 4(sp),d0
+.done:	move.l d6,d0
 	cmp.l GCOUNT(a3),d0
 	bcs.s .in
 	moveq #0,d0
 .in:	move.l d0,GVAL(a3)
+	moveq #1,d0
+	rts
+.bad:	move.l a3,d0
+	bsr rt_free
+	moveq #0,d0
+	rts
+
+; the window has to tell more: INTUITICKS, GADGETDOWN, MOUSEMOVE
+rt_gclock:
+	move.l rt_syswin(a4),a0
+	move.l 82(a0),d0
+	or.l #$400030,d0
+	move.l rt_intui(a4),a6
+	jmp -150(a6)			; ModifyIDCMP
+
+	export add_radio,(lllsl)b	; number, x, y, "one|two|three", which one: all are seen, one under the other
+add_radio:
+	bsr rt_gready
+	tst.l d0
+	beq .no
+	move.l 20(sp),d4
+	moveq #5,d5
+	move.l 8(sp),a2
+	bsr rt_gnew
+	tst.l d0
+	beq .no
+	move.l 4(sp),d2
+	bsr rt_glabels
+	tst.l d0
+	beq .no
+	bsr.s rt_gclock
 	lea rt_wtags(a4),a0
-	move.l #$8008000e,(a0)+		; GTCY_Labels
+	move.l #$80080009,(a0)+		; GTMX_Labels
 	move.l GLABS(a3),(a0)+
-	move.l #$8008000f,(a0)+		; GTCY_Active
+	move.l #$8008000a,(a0)+		; GTMX_Active
+	move.l GVAL(a3),(a0)+
+	move.l #$8008003d,(a0)+		; GTMX_Spacing: 12 from one to the next
+	move.l #4,(a0)+
+	clr.l (a0)
+	move.l 16(sp),d0
+	move.l 12(sp),d1
+	moveq #17,d2
+	moveq #9,d3
+	moveq #2,d4			; PLACETEXT_RIGHT
+	bra rt_gmake
+.no:	rts
+
+	export add_number,(llllll)b	; number, x, y, width, value, so many digits
+add_number:
+	bsr rt_gready
+	tst.l d0
+	beq.s .no
+	move.l 24(sp),d4
+	moveq #3,d5
+	lea rt_nothing(pc),a2
+	bsr rt_gnew
+	tst.l d0
+	beq.s .no
+	move.l 4(sp),d0
+	bgt.s .low
+	moveq #1,d0
+.low:	cmp.l #11,d0
+	ble.s .max
+	moveq #11,d0
+.max:	lea rt_wtags(a4),a0
+	move.l #$8008002f,(a0)+		; GTIN_Number
+	move.l 8(sp),(a0)+
+	move.l #$80080030,(a0)+		; GTIN_MaxChars
 	move.l d0,(a0)+
 	clr.l (a0)
 	move.l 20(sp),d0
@@ -1210,9 +1606,63 @@ add_choice:	bsr rt_gready
 	moveq #14,d3
 	moveq #0,d4
 	bra rt_gmake
-.bad:	move.l a3,d0
-	bsr rt_free
-	moveq #0,d0
+.no:	rts
+
+	export add_scrollbar,(llllllll)b ; number, x, y, width, height, how much there is, how much is seen, the first
+add_scrollbar:
+	bsr rt_gready
+	tst.l d0
+	beq .no
+	move.l 32(sp),d4
+	moveq #9,d5
+	lea rt_nothing(pc),a2
+	bsr rt_gnew
+	tst.l d0
+	beq .no
+	move.l 4(sp),GVAL(a3)
+	bsr rt_gclock
+	lea rt_wtags(a4),a0
+	move.l #$80080016,(a0)+		; GTSC_Total
+	move.l 12(sp),(a0)+
+	move.l #$80080017,(a0)+		; GTSC_Visible
+	move.l 8(sp),(a0)+
+	move.l #$80080015,(a0)+		; GTSC_Top
+	move.l 4(sp),(a0)+
+	move.l #$8008003b,(a0)+		; GTSC_Arrows
+	move.l #16,(a0)+
+	move.l #$80030016,(a0)+		; GA_RelVerify
+	move.l #1,(a0)+
+	move.l 20(sp),d2
+	move.l 16(sp),d3
+	move.l #$80031001,(a0)+		; PGA_Freedom
+	moveq #1,d0			; LORIENT_HORIZ
+	cmp.l d2,d3
+	ble.s .lies
+	moveq #2,d0			; LORIENT_VERT
+	move.l d0,(a0)+
+	move.l #10,-20(a0)		; its arrows are low ones
+	bra.s .end
+.lies:	move.l d0,(a0)+
+.end:	clr.l (a0)
+	move.l 28(sp),d0
+	move.l 24(sp),d1
+	moveq #0,d4
+	bra rt_gmake
+.no:	rts
+
+	export gadget_set_total,(lll)v	; a scrollbar: how much there is, how much is seen
+gadget_set_total:
+	move.l 12(sp),d0
+	bsr rt_gfind
+	beq.s .no
+	cmp.l #9,GKIND(a3)
+	bne.s .no
+	move.l 8(sp),d1
+	move.l #$80080016,d0		; GTSC_Total
+	bsr rt_gset
+	move.l 4(sp),d1
+	move.l #$80080017,d0		; GTSC_Visible
+	bra rt_gset
 .no:	rts
 
 	export add_list,(lllll)b	; number, x, y, width, height: gadget_add_line fills it
@@ -1229,6 +1679,7 @@ add_list:
 	moveq #-1,d0
 	move.l d0,GVAL(a3)
 	bsr rt_gnodes
+	bsr rt_gclock			; its arrows need it
 	lea rt_wtags(a4),a0
 	move.l #$80080006,(a0)+		; GTLV_Labels
 	lea GLIST(a3),a1
@@ -1236,11 +1687,6 @@ add_list:
 	move.l #$80080035,(a0)+		; GTLV_ShowSelected
 	clr.l (a0)+
 	clr.l (a0)
-	move.l rt_syswin(a4),a0		; its arrows need the clock
-	move.l 82(a0),d0
-	or.l #$400030,d0		; INTUITICKS, GADGETDOWN, MOUSEMOVE
-	move.l rt_intui(a4),a6
-	jsr -150(a6)			; ModifyIDCMP
 	move.l 16(sp),d0
 	move.l 12(sp),d1
 	move.l 8(sp),d2
@@ -1317,8 +1763,35 @@ gadget_value:
 	move.l 4(sp),d0
 	bsr rt_gfind
 	beq.s .no
+	cmp.l #3,GKIND(a3)
+	beq.s .number
 	move.l GVAL(a3),d0
 	rts
+.number:
+	move.l GGAD(a3),a0		; what is written there, also without Return
+	move.l 34(a0),a0
+	move.l (a0),a0
+	moveq #0,d0
+	moveq #0,d2
+	cmp.b #'-',(a0)
+	bne.s .digit
+	addq.l #1,a0
+	moveq #1,d2
+.digit:	moveq #0,d1
+	move.b (a0)+,d1
+	sub.b #'0',d1
+	bcs.s .sign
+	cmp.b #9,d1
+	bhi.s .sign
+	add.l d0,d0
+	add.l d0,d1
+	lsl.l #2,d0
+	add.l d1,d0
+	bra.s .digit
+.sign:	tst.l d2
+	beq.s .plus
+	neg.l d0
+.plus:	rts
 .no:	moveq #0,d0
 	rts
 
@@ -1326,7 +1799,7 @@ gadget_value:
 gadget_set:
 	move.l 8(sp),d0
 	bsr rt_gfind
-	beq.s .no
+	beq .no
 	move.l 4(sp),d1
 	move.l GKIND(a3),d2
 	move.l #$80080004,d0		; GTCB_Checked
@@ -1337,6 +1810,15 @@ gadget_set:
 	beq.s .set
 	move.l #$8008000f,d0		; GTCY_Active
 	cmp.w #7,d2
+	beq.s .set
+	move.l #$8008000a,d0		; GTMX_Active
+	cmp.w #5,d2
+	beq.s .set
+	move.l #$80080015,d0		; GTSC_Top
+	cmp.w #9,d2
+	beq.s .set
+	move.l #$8008002f,d0		; GTIN_Number
+	cmp.w #3,d2
 	beq.s .set
 	cmp.w #4,d2
 	bne.s .no
@@ -1365,7 +1847,11 @@ gadget_text:
 	move.l GVAL(a3),d1
 	cmp.w #12,d2
 	beq.s .field
+	cmp.w #3,d2
+	beq.s .field
 	cmp.w #7,d2
+	beq.s .choice
+	cmp.w #5,d2
 	beq.s .choice
 	cmp.w #4,d2
 	beq.s .list
@@ -1440,7 +1926,10 @@ gadget_select:
 	bsr rt_gfind
 	beq.s .no
 	cmp.l #12,GKIND(a3)
+	beq.s .field
+	cmp.l #3,GKIND(a3)
 	bne.s .no
+.field:
 	bsr rt_gdraw
 	move.l GGAD(a3),a0
 	move.l rt_syswin(a4),a1

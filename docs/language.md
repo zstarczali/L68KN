@@ -682,7 +682,7 @@ print("frames:", frames() - t)
 
 ## 18. Programs for the Workbench
 
-<!-- workbench window open_window add_button add_checkbox add_field add_slider add_choice add_list ask_user ask_file icon_files icon_setting gadget_value gadget_text WINDOW_CLOSE WINDOW_SIZE l68win win icon gadget requester -->
+<!-- workbench window dialog open_window open_dialog close_dialog add_button add_checkbox add_field add_number add_slider add_choice add_radio add_scrollbar add_list ask_user ask_file icon_files icon_setting gadget_value gadget_text WINDOW_CLOSE WINDOW_SIZE l68win win icon gadget requester -->
 
 `open_window` opens a window on the Workbench instead of a screen of your own. The other programs go on beside it:
 
@@ -725,16 +725,57 @@ before you draw: what is drawn already does not change.
 | `add_button(n, x, y, width, text)` | 14 | when it is pressed | |
 | `add_checkbox(n, x, y, text, on)` | 11 | at each change | `gadget_value(n)` is 0 or 1 |
 | `add_field(n, x, y, width, text, letters)` | 14 | after Return | `gadget_text(n)`, at any time |
+| `add_number(n, x, y, width, value, digits)` | 14 | after Return | `gadget_value(n)`, at any time |
 | `add_slider(n, x, y, width, low, high, value)` | 12 | while it moves | `gadget_value(n)`; the number stands on its right |
 | `add_choice(n, x, y, width, texts, which)` | 14 | at each change | `gadget_value(n)`, 0 is the first; `gadget_text(n)` |
+| `add_radio(n, x, y, texts, which)` | 12 each | at each change | the same, but all texts are seen |
+| `add_scrollbar(n, x, y, width, height, total, seen, first)` | | while it moves | `gadget_value(n)`: the first that is seen |
 | `add_list(n, x, y, width, height)` | | when a line is clicked | `gadget_value(n)`, -1: none; `gadget_text(n)` |
 
-The texts of a choice have a `|` between them: `"One|Two|Three"`. `gadget_add_line(n, text)` and `gadget_clear_lines(n)` fill a list. `gadget_set` and `gadget_set_text` change what is shown,
+The texts of a choice and of radio buttons have a `|` between them: `"One|Two|Three"`. `gadget_add_line(n, text)` and `gadget_clear_lines(n)` fill a list. `gadget_set` and `gadget_set_text` change what is shown,
 `gadget_enable(n, false)` makes it grey, `gadget_select(n)` puts the cursor into a field. `gadgets_clear()` and `cls(0)` make room for another
 page. All `add_...` need Kickstart 2.0; with an older one they return `false`, the window itself, menus and drawing work with 1.3 too.
 
 **The size.** `window_sizes(200, 80, 600, 400)` before `open_window` lets the user change it. Then `wait_key` returns
 `WINDOW_SIZE`: the inside is empty but for the gadgets, `screen_width()` and `screen_height()` are the new ones, and the program draws again.
+
+**Dialogs.** `open_dialog` opens a small window in front of the first, for settings or questions of your own. The one behind it stays
+as it is and waits. Everything belongs to the dialog now: drawing, `add_...`, the events; its numbers may be the same as those of the
+window. `close_dialog()` goes back. Read what is in the fields before that:
+
+```lua
+const NAME = 510
+const LOUD = 511
+const OK = 512
+string name = "Player 1"
+long loud = 40
+
+function settings()
+    if not open_dialog("Settings", 240, 60) then return end
+    add_field(NAME, 8, 6, 200, name, 20)
+    add_slider(LOUD, 8, 24, 160, 0, 64, loud)
+    add_button(OK, 8, 42, 80, "OK")
+    long e = 0
+    repeat
+        e = wait_key()
+    until e == OK or e == WINDOW_CLOSE
+    if e == OK then
+        name = gadget_text(NAME)
+        loud = gadget_value(LOUD)
+    end
+    close_dialog()
+end
+
+if not open_window("Sound", 300, 100) then exit(20) end
+add_button(500, 8, 80, 96, "Settings...")
+long e = 0
+repeat
+    at(1, 1)
+    write(name, ", ", loud, "      ")
+    e = wait_key()
+    if e == 500 then settings() end
+until e == WINDOW_CLOSE
+```
 
 **Windows of the system.** `ask_user(text, "Save|Forget it|Cancel")` asks a question and returns 1, 2 or 3; `\n` begins a new line.
 `ask_file(title, name, save)` lets the user choose a file and returns its path, or `""`. It needs `asl.library`, which is
@@ -777,8 +818,8 @@ repeat
 until e == OK or e == WINDOW_CLOSE
 ```
 
-You may add functions of your own at the end of the `.win` file; `l68win` keeps what is below its last line. The examples `window.l68kn` and `degrees.l68kn` are
-whole programs.
+You may add functions of your own at the end of the `.win` file; `l68win` keeps what is below its last line. *Window...* makes a dialog of it: then
+`main_open()` opens it in front of the window that is there. The examples `window.l68kn`, `degrees.l68kn` and `dialog.l68kn` are whole programs.
 
 ## 19. Debugger, pictures, disks: the tools of the editor
 

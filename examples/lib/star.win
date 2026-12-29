@@ -1,0 +1,36 @@
+-- A window made with l68win: F6 in a line with its name opens it there again.
+-- star_open() opens it; wait_key() then returns these numbers, and WINDOW_CLOSE.
+
+const TITLE = 600
+const POINTS = 601
+const SIZE = 602
+const COLOUR = 603
+const FILLED = 604
+const LINES = 605
+const OK = 606
+const CANCEL = 607
+
+function star_open() -> bool
+    -- a dialog: close_dialog() ends it
+    if not open_dialog("Settings", 304, 124) then return false end
+    add_field(TITLE, 72, 6, 224, "", 24)
+    add_slider(POINTS, 72, 24, 160, 3, 24, 5)
+    add_number(SIZE, 72, 40, 56, 50, 3)
+    add_radio(COLOUR, 72, 62, "Black|White|Blue", 0)
+    add_checkbox(FILLED, 168, 62, "With a frame", true)
+    add_choice(LINES, 168, 78, 128, "One star|Two stars|Three", 0)
+    add_button(OK, 8, 104, 80, "OK")
+    add_button(CANCEL, 216, 104, 80, "Cancel")
+    star_draw()
+    return true
+end
+
+-- what is no gadget; call it again after WINDOW_SIZE and cls()
+function star_draw()
+    at(1, 1) write("Title")
+    at(3, 1) write("Points")
+    at(5, 1) write("Size")
+    at(8, 1) write("Colour")
+end
+
+-- what is below this line l68win leaves as it is

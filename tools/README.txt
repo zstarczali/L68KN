@@ -17,7 +17,7 @@ WHAT IS IN THE PACKAGES
                         l68paint (sprites and pictures), l68map (maps made
                         of tiles), l68win (windows for the Workbench), l68kn.lib and l68kn.hlp. Keep them in one drawer,
                         or let Install put them on your hard disk.
-  examples/             45 programs with their pictures and sounds
+  examples/             46 programs with their pictures and sounds
   docs/                 the manual (manual.pdf, language.md) and all library
                         functions (library.md)
   l68kn-@VERSION@.vsix      the VS Code extension: Extensions -> ... ->

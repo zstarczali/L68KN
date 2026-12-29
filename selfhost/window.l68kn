@@ -14,10 +14,13 @@ const FIELD = 2
 const SLIDER = 3
 const CHOICE = 4
 const LIST = 5
-const LABEL = 6
-const FRAME = 7
-string kinds[] = {"Button", "Checkbox", "Field", "Slider", "Choice", "List", "Label", "Frame"}
-string calls[] = {"add_button(", "add_checkbox(", "add_field(", "add_slider(", "add_choice(", "add_list(", "at(", "rect("}
+const NUMBER = 6
+const RADIO = 7
+const SCROLL = 8
+const LABEL = 9                 -- from here on it has no name and no number
+const FRAME = 10
+string kinds[] = {"Button", "Checkbox", "Field", "Slider", "Choice", "List", "Number", "Radio", "Scrollbar", "Label", "Frame"}
+string calls[] = {"add_button(", "add_checkbox(", "add_field(", "add_slider(", "add_choice(", "add_list(", "add_number(", "add_radio(", "add_scrollbar(", "at(", "rect("}
 
 struct Item
     long kind
@@ -25,8 +28,8 @@ struct Item
     long y
     long w
     long h
-    long low                    -- of a slider
-    long high                   -- of a slider; letters of a field
+    long low                    -- of a slider; how much a scrollbar shows
+    long high                   -- of a slider, a scrollbar; letters of a field
     long value
     string name
     string text
@@ -42,6 +45,7 @@ string title = "My window"
 long ww = 320
 long wh = 128
 bool sizes = false
+bool dialog = false             -- it opens in front of the program's window
 long first = 600                -- the first number
 long rest = 0                   -- the user's part of the file
 long nrest = 0
@@ -58,7 +62,7 @@ const M_SAVE = 501
 const M_SAVEAS = 502
 const M_ABOUT = 503
 const M_QUIT = 504
-const M_ADD = 510               -- to 517
+const M_ADD = 540               -- to 550
 const M_CHANGE = 520
 const M_COPY = 521
 const M_DELETE = 522
@@ -123,7 +127,7 @@ function drawitem(long i)
     long w = it[i].w
     long h = it[i].h
     string s = it[i].text
-    if k < LABEL and k ~= CHECK then fill_rect(x, y, w, h, 0) end
+    if k < LABEL and k ~= CHECK and k ~= RADIO then fill_rect(x, y, w, h, 0) end
     if k == BUTTON then
         bevel(x, y, w, h, false)
         text_at_pixel(x + (w - len(s) * 8) / 2, y + 3, s)
@@ -152,6 +156,27 @@ function drawitem(long i)
         bevel(x, y, w - 18, h, false)
         bevel(x + w - 18, y, 18, h, false)
         text_at_pixel(x + 4, y + 3, it[i].name)
+    elseif k == NUMBER then
+        bevel(x, y, w, h, false)
+        bevel(x + 2, y + 1, w - 4, h - 2, true)
+        text_at_pixel(x + 6, y + 3, str(it[i].value))
+    elseif k == RADIO then
+        for j = 0, h / 12 - 1 do
+            bevel(x, y + j * 12, 17, 9, false)
+            if j == it[i].value then fill_rect(x + 5, y + j * 12 + 3, 7, 3, 3) end
+            text_at_pixel(x + 25, y + j * 12 + 1, part(s, j))
+        end
+    elseif k == SCROLL then
+        bevel(x, y, w, h, false)
+        if h > w then
+            fill_rect(x + 4, y + 2 + (h - 24) * it[i].value / max(it[i].high, 1), w - 8, max((h - 24) * it[i].low / max(it[i].high, 1), 4), 1)
+            bevel(x, y + h - 20, w, 10, false)
+            bevel(x, y + h - 10, w, 10, false)
+        else
+            fill_rect(x + 4 + (w - 40) * it[i].value / max(it[i].high, 1), y + 2, max((w - 40) * it[i].low / max(it[i].high, 1), 6), h - 4, 1)
+            bevel(x + w - 32, y, 16, h, false)
+            bevel(x + w - 16, y, 16, h, false)
+        end
     elseif k == LABEL then
         text_at_pixel(x, y, s)
     else
@@ -186,6 +211,23 @@ function fit(long i)
         it[i].y = it[i].y / 8 * 8
         it[i].w = max(len(it[i].text), 1) * 8
         it[i].h = 8
+    elseif k == RADIO then
+        long most = 0
+        long many = 0
+        repeat
+            most = max(most, len(part(it[i].text, many)))
+            many += 1
+        until part(it[i].text, many) == ""
+        it[i].w = 25 + most * 8
+        it[i].h = many * 12
+    elseif k == SCROLL then
+        if it[i].h > it[i].w then
+            it[i].w = max(it[i].w, 12)
+            it[i].h = max(it[i].h, 40)
+        else
+            it[i].w = max(it[i].w, 64)
+            it[i].h = max(it[i].h, 8)
+        end
     elseif k == LIST then
         it[i].w = max(it[i].w, 60)
         it[i].h = max(it[i].h, 40)
@@ -292,7 +334,8 @@ function readline(string given)
         sizes = val(argument[0]) ~= 0
         return
     end
-    k = find(s, "open_window(")
+    k = find(s, "open_dialog(")
+    if k ~= NOT_FOUND then dialog = true else k = find(s, "open_window(") end
     if k ~= NOT_FOUND then
         arguments(s, k + 12)
         title = argument[0]
@@ -300,7 +343,7 @@ function readline(string given)
         wh = val(argument[2])
         return
     end
-    for kind = 0, 7 do
+    for kind = 0, FRAME do
         if find(s, calls[kind]) == 0 then
             arguments(s, len(calls[kind]))
             i = newitem(kind)
@@ -325,6 +368,20 @@ function readline(string given)
                 if kind == FIELD then it[i].high = val(argument[5]) end
                 if kind == CHOICE then it[i].value = val(argument[5]) end
                 if kind == LIST then it[i].h = val(argument[4]) end
+                if kind == NUMBER then
+                    it[i].value = val(argument[4])
+                    it[i].high = val(argument[5])
+                end
+                if kind == RADIO then
+                    it[i].text = argument[3]
+                    it[i].value = val(argument[4])
+                end
+                if kind == SCROLL then
+                    it[i].h = val(argument[4])
+                    it[i].high = val(argument[5])
+                    it[i].low = val(argument[6])
+                    it[i].value = val(argument[7])
+                end
                 if kind == CHECK then
                     it[i].text = argument[3]
                     if argument[4] == "true" then it[i].value = 1 end
@@ -351,6 +408,7 @@ function load(string name) -> bool
     nrest = 0
     first = 0
     sizes = false
+    dialog = false
     title = "My window"
     ww = 320
     wh = 128
@@ -430,23 +488,32 @@ function save() -> bool
     end
     put("")
     put("function " .. prefix .. "_open() -> bool")
-    if sizes then put("    window_sizes(" .. ww .. ", " .. wh .. ", 9999, 9999)") else put("    window_sizes(0, 0, 0, 0)") end
-    some("    if not open_window(" .. q .. title .. q)
+    if dialog then
+        put("    -- a dialog: close_dialog() ends it")
+    elseif sizes then
+        put("    window_sizes(" .. ww .. ", " .. wh .. ", 9999, 9999)")
+    else
+        put("    window_sizes(0, 0, 0, 0)")
+    end
+    if dialog then some("    if not open_dialog(") else some("    if not open_window(") end
+    some(q .. title .. q)
     put(", " .. ww .. ", " .. wh .. ") then return false end")
     for i = 0, n - 1 do
         k = it[i].kind
         if k < LABEL then
             some("    " .. calls[k] .. it[i].name .. ", " .. it[i].x .. ", " .. it[i].y .. ", ")
-            if k ~= CHECK then some(it[i].w .. ", ") end
+            if k ~= CHECK and k ~= RADIO then some(it[i].w .. ", ") end
+            if k == NUMBER then some(it[i].value .. ", " .. it[i].high) end
+            if k == SCROLL then some(it[i].h .. ", " .. it[i].high .. ", " .. it[i].low .. ", " .. it[i].value) end
             if k == LIST then some(str(it[i].h)) end
             if k == SLIDER then some(it[i].low .. ", " .. it[i].high .. ", " .. it[i].value) end
-            if k == BUTTON or k == FIELD or k == CHOICE or k == CHECK then
+            if k == BUTTON or k == FIELD or k == CHOICE or k == CHECK or k == RADIO then
                 some(q)
                 some(it[i].text)
                 some(q)
             end
             if k == FIELD then some(", " .. it[i].high) end
-            if k == CHOICE then some(", " .. it[i].value) end
+            if k == CHOICE or k == RADIO then some(", " .. it[i].value) end
             if k == CHECK then
                 if it[i].value ~= 0 then some(", true") else some(", false") end
             end
@@ -567,24 +634,31 @@ function freename(long kind) -> string
     return upper(kinds[kind]) .. k
 end
 
+function hastext(long k) -> bool
+    return k <= CHOICE and k ~= SLIDER or k == RADIO or k == LABEL
+end
+
 function form()
     long k = it[cur].kind
     long i = cur
     string s
     formrow = 0
-    window_sizes(0, 0, 0, 0)
-    if not open_window(kinds[k], 384, 128) then return end
-    if k ~= FRAME and k ~= LIST and k ~= SLIDER then
+    if not open_dialog(kinds[k], 384, 128) then return end
+    if hastext(k) then
         s = "Text"
-        if k == CHOICE then s = "One|Two|..." end
+        if k == CHOICE or k == RADIO then s = "One|Two|..." end
         field(F_TEXT, s, it[i].text, 60)
     end
     if k < LABEL then field(F_NAME, "Name", it[i].name, 20) end
     two(F_Y, "Down", it[i].y)
     field(F_X, "Across", str(it[i].x), 5)
-    if k ~= CHECK and k ~= LABEL then
-        if k == LIST or k == FRAME then two(F_H, "Height", it[i].h) end
-        if k == FIELD then two(F_HIGH, "Letters", it[i].high) end
+    if k == RADIO then
+        two(F_VALUE, "Shows", it[i].value + 1)
+        formrow += 16
+    end
+    if k ~= CHECK and k ~= LABEL and k ~= RADIO then
+        if k == LIST or k == FRAME or k == SCROLL then two(F_H, "Height", it[i].h) end
+        if k == FIELD or k == NUMBER then two(F_HIGH, "Letters", it[i].high) end
         if k == CHOICE then two(F_VALUE, "Shows", it[i].value + 1) end
         if k == SLIDER then two(F_VALUE, "Value", it[i].value) end
         field(F_W, "Width", str(it[i].w), 5)
@@ -593,6 +667,11 @@ function form()
         two(F_HIGH, "Highest", it[i].high)
         field(F_LOW, "Lowest", str(it[i].low), 5)
     end
+    if k == SCROLL then
+        two(F_HIGH, "Of", it[i].high)
+        field(F_LOW, "Shows", str(it[i].low), 5)
+    end
+    if k == SCROLL or k == NUMBER then field(F_VALUE, "Value", str(it[i].value), 11) end
     if k == CHECK then
         add_checkbox(F_ON, 104, formrow + 6, "It is checked", it[i].value ~= 0)
         formrow += 16
@@ -600,7 +679,7 @@ function form()
     if buttons(true) then
         keepold()
         changed = true
-        if k ~= FRAME and k ~= LIST and k ~= SLIDER then it[i].text = noquotes(gadget_text(F_TEXT)) end
+        if hastext(k) then it[i].text = noquotes(gadget_text(F_TEXT)) end
         if k < LABEL then
             s = clean(gadget_text(F_NAME))
             if s == "" or taken(s, i) then
@@ -611,10 +690,19 @@ function form()
         end
         it[i].x = val(gadget_text(F_X))
         it[i].y = val(gadget_text(F_Y))
-        if k ~= CHECK and k ~= LABEL then it[i].w = val(gadget_text(F_W)) end
-        if k == LIST or k == FRAME then it[i].h = val(gadget_text(F_H)) end
+        if k ~= CHECK and k ~= LABEL and k ~= RADIO then it[i].w = val(gadget_text(F_W)) end
+        if k == LIST or k == FRAME or k == SCROLL then it[i].h = val(gadget_text(F_H)) end
         if k == FIELD then it[i].high = clamp(val(gadget_text(F_HIGH)), 1, 127) end
-        if k == CHOICE then
+        if k == NUMBER then
+            it[i].high = clamp(val(gadget_text(F_HIGH)), 1, 11)
+            it[i].value = val(gadget_text(F_VALUE))
+        end
+        if k == SCROLL then
+            it[i].high = max(val(gadget_text(F_HIGH)), 1)
+            it[i].low = clamp(val(gadget_text(F_LOW)), 1, it[i].high)
+            it[i].value = clamp(val(gadget_text(F_VALUE)), 0, it[i].high - it[i].low)
+        end
+        if k == CHOICE or k == RADIO then
             it[i].value = max(val(gadget_text(F_VALUE)) - 1, 0)
             if part(it[i].text, it[i].value) == "" then it[i].value = 0 end
         end
@@ -626,19 +714,22 @@ function form()
         end
         fit(i)
     end
+    close_dialog()
 end
 
 function windowform()
+    long how = 0
+    if sizes then how = 1 end
+    if dialog then how = 2 end
     formrow = 0
-    window_sizes(0, 0, 0, 0)
-    if not open_window("The window", 384, 128) then return end
+    if not open_dialog("The window", 384, 144) then return end
     field(F_TEXT, "Title", title, 60)
     two(F_H, "Height", wh)
     field(F_W, "Width", str(ww), 5)
     field(F_NAME, "Functions", prefix, 20)
     field(F_LOW, "1st number", str(first), 6)
-    add_checkbox(F_ON, 104, formrow + 6, "Its size can be changed", sizes)
-    formrow += 16
+    add_radio(F_ON, 104, formrow + 6, "Of one size|The user changes its size|A dialog in front of a window", how)
+    formrow += 40
     if buttons(false) then
         changed = true
         title = noquotes(gadget_text(F_TEXT))
@@ -648,14 +739,20 @@ function windowform()
         string s = clean(gadget_text(F_NAME))
         if s ~= "" then prefix = s end
         first = clamp(val(gadget_text(F_LOW)), 402, 30000)
-        sizes = gadget_value(F_ON) ~= 0
+        sizes = gadget_value(F_ON) == 1
+        dialog = gadget_value(F_ON) == 2
     end
+    close_dialog()
 end
 
 -- the real thing, until it is closed
 function try()
-    if sizes then window_sizes(ww, wh, 9999, 9999) else window_sizes(0, 0, 0, 0) end
-    if not open_window(title, ww, wh) then return end
+    if dialog then
+        if not open_dialog(title, ww, wh) then return end
+    else
+        if sizes then window_sizes(ww, wh, 9999, 9999) else window_sizes(0, 0, 0, 0) end
+        if not open_window(title, ww, wh) then return end
+    end
     long e = 0
     long k
     for i = 0, n - 1 do
@@ -665,6 +762,9 @@ function try()
         if k == FIELD then add_field(i + 1000, it[i].x, it[i].y, it[i].w, it[i].text, it[i].high) end
         if k == SLIDER then add_slider(i + 1000, it[i].x, it[i].y, it[i].w, it[i].low, it[i].high, it[i].value) end
         if k == CHOICE then add_choice(i + 1000, it[i].x, it[i].y, it[i].w, it[i].text, it[i].value) end
+        if k == NUMBER then add_number(i + 1000, it[i].x, it[i].y, it[i].w, it[i].value, it[i].high) end
+        if k == RADIO then add_radio(i + 1000, it[i].x, it[i].y, it[i].text, it[i].value) end
+        if k == SCROLL then add_scrollbar(i + 1000, it[i].x, it[i].y, it[i].w, it[i].h, it[i].high, it[i].low, it[i].value) end
         if k == LIST then
             add_list(i + 1000, it[i].x, it[i].y, it[i].w, it[i].h)
             for j = 1, 9 do gadget_add_line(i + 1000, "Line " .. j) end
@@ -680,6 +780,13 @@ function try()
         e = wait_key()
         if e >= 1000 then window_title(it[e - 1000].name .. "  value " .. gadget_value(e)) end
     until e == WINDOW_CLOSE or e == 27 or e == M_TRY
+    if dialog then
+        close_dialog()
+        showtitle()
+        picture()
+    else
+        mainwindow()
+    end
 end
 
 -- ---------------------------------------------------------------- the mouse
@@ -714,6 +821,15 @@ function place(long kind, long x, long y)
         it[i].w = 120
         it[i].high = 100
         it[i].value = 50
+    elseif kind == NUMBER then
+        it[i].high = 6
+    elseif kind == RADIO then
+        it[i].text = "One|Two|Three"
+    elseif kind == SCROLL then
+        it[i].w = 160
+        it[i].h = 11
+        it[i].high = 100
+        it[i].low = 20
     elseif kind == CHOICE then
         it[i].w = 120
         it[i].text = "One|Two|Three"
@@ -764,7 +880,7 @@ function mouse()
         lastclick = -100
         while mouse_button(0) do vsync() end
         form()
-        mainwindow()
+        picture()
         return
     end
     lastclick = frames()
@@ -799,7 +915,7 @@ function mouse()
                     it[cur].w = nx
                     it[cur].h = ny
                     fit(cur)
-                    if it[cur].w ~= shownw or it[cur].kind == LIST or it[cur].kind == FRAME then picture() end
+                    if it[cur].w ~= shownw or it[cur].kind == LIST or it[cur].kind == FRAME or it[cur].kind == SCROLL then picture() end
                     shownw = it[cur].w
                 end
             elseif nx ~= it[cur].x or ny ~= it[cur].y then
@@ -846,7 +962,7 @@ end
 
 function command(long e) -> bool
     if e >= 'A' and e <= 'Z' then e += 32 end
-    if e >= M_ADD and e < M_ADD + 8 then
+    if e >= M_ADD and e <= M_ADD + FRAME then
         adding = e - M_ADD
         showtitle()
         return true
@@ -885,14 +1001,20 @@ function command(long e) -> bool
             ask_user("Click on something first.", "OK")
         else
             form()
-            mainwindow()
+            picture()
         end
     elseif e == M_WINDOW or e == 'w' then
+        long oldw = ww
+        long oldh = wh
         windowform()
-        mainwindow()
+        if ww == oldw and wh == oldh then
+            showtitle()
+            picture()
+        else
+            mainwindow()
+        end
     elseif e == M_TRY or e == 't' then
         try()
-        mainwindow()
     elseif (e == M_DELETE or e == 256 + KEY_DEL or e == 8) and cur >= 0 then
         keepold()
         n -= 1
@@ -936,7 +1058,7 @@ menu_item("Try it       T", M_TRY)
 menu_item("About...", M_ABOUT)
 menu_item("Quit         Q", M_QUIT)
 menu_add("Add")
-for i = 0, 7 do menu_item(kinds[i], M_ADD + i) end
+for i = 0, FRAME do menu_item(kinds[i], M_ADD + i) end
 menu_add("Change")
 menu_item("This...   Return", M_CHANGE)
 menu_item("Window...      W", M_WINDOW)

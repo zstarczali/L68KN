@@ -71,20 +71,26 @@ scroll_lines(y, lines, n) | Move part of the screen up by n lines, down if n is 
 scroll_pixels(y, lines, n) | Move these lines left by n pixels (up to 15), right if n is negative. Draw the new columns at the edge yourself.
 # Workbench
 open_window(title, width, height) -> bool | Open a window on the Workbench, so big inside; all that draws and prints goes there. false: it does not fit or there is no memory. screen_close() closes it.
+open_dialog(title, width, height) -> bool | A small window in front of the other: until close_dialog() everything is drawn there, and the buttons, fields and events are those of the dialog. The window behind it stays as it is and waits. A dialog can open another one. Without a window it is one itself.
+close_dialog() | Close the dialog; the window behind it goes on.
 window_sizes(low_width, low_height, high_width, high_height) | Before open_window: the user may change the size within these limits; inkey() then returns WINDOW_SIZE. 0, 0, 0, 0: it stays as it is.
 window_title(text) | Another title for the window.
 add_button(number, x, y, width, text) -> bool | A button, 14 high. inkey() and wait_key() return its number when it is pressed. All add_ functions need Kickstart 2.0, otherwise they return false.
 add_checkbox(number, x, y, text, on) -> bool | A box to check, 26 x 11, with the text on its right.
 add_field(number, x, y, width, text, letters) -> bool | A field for a text of up to so many letters (127), 14 high. Its number comes after Return; gadget_text(number) tells what is in it at any time.
 add_slider(number, x, y, width, lowest, highest, value) -> bool | A slider, 12 high; the value stands on its right. Its number comes while it is moved.
+add_number(number, x, y, width, value, digits) -> bool | A field for a whole number, 14 high; gadget_value(number) tells it at any time.
+add_radio(number, x, y, texts, which) -> bool | One of several texts, "Red|Green|Blue", all of them to be seen, one under the other, 12 points each. 0 is the first.
+add_scrollbar(number, x, y, width, height, total, seen, first) -> bool | A scroll bar with arrows, upright if it is higher than wide: so many lines there are, so many of them are seen, the first one of them. Its number comes while it is moved.
 add_choice(number, x, y, width, texts, which) -> bool | One of several texts, "Red|Green|Blue"; a click shows the next one. 0 is the first.
 add_list(number, x, y, width, height) -> bool | A list to choose a line from; gadget_add_line fills it.
 gadget_add_line(number, text) -> bool | Another line at the end of a list.
 gadget_clear_lines(number) | Empty a list.
-gadget_value(number) -> long | A checkbox: 0 or 1; a slider: its value; a choice or a list: the line, 0 is the first, -1: none.
+gadget_value(number) -> long | A checkbox: 0 or 1; a slider or a number: its value; a scroll bar: the first line that is seen; a choice, radio buttons or a list: the line, 0 is the first, -1: none.
 gadget_set(number, value) | Set what gadget_value returns.
-gadget_text(number) -> string | What is in a field, or the text of the chosen line of a choice or a list.
+gadget_text(number) -> string | What is in a field, or the text of the chosen line of a choice, radio buttons or a list.
 gadget_set_text(number, text) | Another text in a field.
+gadget_set_total(number, total, seen) | Another length for a scroll bar.
 gadget_enable(number, on) | false: it is grey and does nothing.
 gadget_select(number) | Put the cursor into a field.
 gadgets_clear() | Take all buttons, fields and so on away; cls(0) wipes what they looked like.
