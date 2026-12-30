@@ -324,6 +324,10 @@
    "add_list(number, x, y, width, height) -> bool",
    "A list to choose a line from; gadget_add_line fills it."
   ],
+  "gadget_height": [
+   "gadget_height(height)",
+   "Before add_button, add_field, add_number, add_slider or add_choice: this one is higher than usual."
+  ],
   "gadget_add_line": [
    "gadget_add_line(number, text) -> bool",
    "Another line at the end of a list."

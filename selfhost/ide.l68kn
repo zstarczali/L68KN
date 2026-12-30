@@ -11,7 +11,7 @@ include "amiga.l68kn"
 
 -- the editor has a version of its own, whatever the version of the language is
 string idever = "2.1.0"
-string langver = "1.5.0"
+string langver = "1.5.1"
 
 string mainprog         -- what Build, Run and Debug take; "": the text being edited
 string prog             -- the program of the last Build

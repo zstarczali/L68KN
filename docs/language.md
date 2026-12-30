@@ -682,7 +682,7 @@ print("frames:", frames() - t)
 
 ## 18. Programs for the Workbench
 
-<!-- workbench window dialog open_window open_dialog close_dialog add_button add_checkbox add_field add_number add_slider add_choice add_radio add_scrollbar add_list ask_user ask_file icon_files icon_setting gadget_value gadget_text WINDOW_CLOSE WINDOW_SIZE l68win win icon gadget requester -->
+<!-- workbench window dialog open_window open_dialog close_dialog add_button add_checkbox add_field add_number add_slider add_choice add_radio add_scrollbar add_list ask_user ask_file icon_files icon_setting gadget_value gadget_text gadget_height ruler WINDOW_CLOSE WINDOW_SIZE l68win win icon gadget requester -->
 
 `open_window` opens a window on the Workbench instead of a screen of your own. The other programs go on beside it:
 
@@ -734,7 +734,8 @@ before you draw: what is drawn already does not change.
 
 The texts of a choice and of radio buttons have a `|` between them: `"One|Two|Three"`. `gadget_add_line(n, text)` and `gadget_clear_lines(n)` fill a list. `gadget_set` and `gadget_set_text` change what is shown,
 `gadget_enable(n, false)` makes it grey, `gadget_select(n)` puts the cursor into a field. `gadgets_clear()` and `cls(0)` make room for another
-page. All `add_...` need Kickstart 2.0; with an older one they return `false`, the window itself, menus and drawing work with 1.3 too.
+page. `gadget_height(24)` before an `add_...` makes this one higher (not a checkbox or radio buttons).
+All `add_...` need Kickstart 2.0; with an older one they return `false`, the window itself, menus and drawing work with 1.3 too.
 
 **The size.** `window_sizes(200, 80, 600, 400)` before `open_window` lets the user change it. Then `wait_key` returns
 `WINDOW_SIZE`: the inside is empty but for the gadgets, `screen_width()` and `screen_height()` are the new ones, and the program draws again.
@@ -797,8 +798,13 @@ if icon_setting("SHORT") ~= "" then lines = 5 end
 ```
 
 **A window made with the mouse.** `l68win` is an editor for windows. Write a line `include "main.win"` and press F6 in it (or start
-`l68win` by its icon). *Add* puts something where you click next, drag it, or its corner to make it wider; two clicks, or Return, change its
-text and its name. The window has the size your program will show. T tries it out, S saves it.
+`l68win` by its icon). *Add* puts something where you click next; drag it, or one of its sides or corners to change its size; two clicks, or Return, change its
+text and its name. The window has the size your program will show, without the rulers (R takes them away). T tries it out, S saves it.
+
+What you drag goes to the sides of other things when it comes near, a line shows it. **With Shift** nothing pulls: it goes pixel by
+pixel. The cursor keys move the marked thing, with Shift by one pixel, with Ctrl they change its size. For lines of your own
+click in a ruler: the upper one makes an upright line, the left one a level one; or pull a level line down out of the upper ruler, an upright one out of the
+left. A second click at its place in the ruler, or dropping it there, takes it away. They are only for you: the program does not show them.
 
 The file is a piece of L68KN: the names as constants, `main_open()` that opens the window with everything in it, and `main_draw()` for texts and frames.
 So the program is short:
