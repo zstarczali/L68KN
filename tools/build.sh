@@ -28,14 +28,15 @@ $c --convert sprite32x15 examples/assets/saucer.png
 set -- 
 for f in examples/*.l68kn; do set -- "$@" "$f=$f"; done
 # (what the Amiga converts quickly at the first use is not there, for want of room)
-for f in examples/lib/* examples/assets/*; do case $f in *lake.iff.l68i|*.l68w|*.l68m) ;; *) set -- "$@" "$f=$f";; esac; done
+for f in examples/lib/* examples/assets/*; do case $f in *lake.iff.l68i|*hills.l68i|*.l68w|*.l68m) ;; *) set -- "$@" "$f=$f";; esac; done
 $c --disk dist/l68kn.adf --boot l68ide l68ide=dist/l68ide l68paint=dist/l68paint l68map=dist/l68map l68win=dist/l68win l68kn.lib=dist/l68kn.lib l68kn.hlp=dist/l68kn.hlp Install=assets/Install \
   l68ide.info=assets/l68ide.info l68paint.info=assets/l68paint.info l68map.info=assets/l68map.info l68win.info=assets/l68win.info program.icon=assets/program.icon setup.icon=assets/setup.icon setup.script=assets/setup.script Install.info=assets/Install.info examples.info=assets/examples.info drawer.icon=assets/drawer.icon l68wb=assets/l68wb.txt l68wb.info=assets/l68wb.info l68wb.icon=assets/l68wb.icon disk.info=assets/disk.info "$@"
 # the second disk: what one can do without at the Amiga with one drive, and all sources
+# (the manual is not there, for want of room: the help on the first disk has all of it)
 set --
 for f in selfhost/*.l68kn runtime/*.s; do set -- "$@" "source/$f=$f"; done
 $c --disk dist/l68kn2.adf --label L68KN2 l68knc=dist/l68knc-amiga l68kn.lib=dist/l68kn.lib ReadMe=assets/disk2.txt disk.info=assets/disk.info \
-  docs/language.md=docs/language.md docs/library.md=docs/library.md docs/CHANGELOG.md=CHANGELOG.md docs/LICENSE=LICENSE "$@"
+  docs/CHANGELOG.md=CHANGELOG.md docs/LICENSE=LICENSE "$@"
 for f in examples/*.l68kn; do n=$(basename $f .l68kn); $c $f -o build/$n --adf build/$n.adf >/dev/null; done
 python tools/vsix.py
 ls -l dist

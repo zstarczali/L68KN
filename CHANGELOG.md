@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.1
+
+- `l68win` has rulers above and at the left of the window, which show the place of the pointer and of the marked thing, and lines to
+  put things at: a click in a ruler makes one, or it is pulled out of the ruler with the mouse
+- What you move goes to these lines, to the sides of other things and to the middle of the window when it comes near, a
+  label to the letters of the thing beside it; with Shift it goes pixel by pixel. The title tells the numbers
+- Things can be made bigger at all sides and corners, also downwards; Ctrl and a cursor key does it, too
+- `gadget_height(height)` makes the next button, field, number, slider or choice higher than usual
+- Labels of `l68win` can stand at any pixel
+- The editor (**IDE 2.2.0**, `l68ide` and `l68wb`) finishes names: Tab behind the first letters writes the rest, or shows a list to
+  choose from with the functions of the library and what they want, the names of your program, of its other open texts and of the
+  included files. Behind a point it knows the fields and methods of the variable
+- In the brackets of a function the last row shows what it wants and marks the part that comes next; while you write a name it
+  shows the names of the library that begin like it
+
 ## 1.5.0
 
 Programs for the Workbench. The editor is **IDE 2.1.0**.

@@ -21,6 +21,7 @@
 	var rt_gvis,4			; VisualInfo
 	var rt_glist,4			; the gadgets of the window
 	var rt_glast,4
+	var rt_gheight,4
 	var rt_grec,4			; our records of them
 	var rt_gid,4
 	var rt_ng,32			; NewGadget
@@ -1236,7 +1237,16 @@ rt_gnew:
 
 ; make the gadget of the record a3: d0, d1 = place, d2, d3 = size, d4 = where its text goes; the tags are in rt_wtags
 rt_gmake:
-	lea rt_ng(a4),a1
+	move.l rt_gheight(a4),d5
+	clr.l rt_gheight(a4)
+	cmp.l d3,d5
+	ble.s .usual
+	move.l GKIND(a3),d6		; a button, number, choice, slider, field
+	move.l #$188a,d7
+	btst d6,d7
+	beq.s .usual
+	move.l d5,d3
+.usual:	lea rt_ng(a4),a1
 	add.l rt_wox(a4),d0
 	add.l rt_woy(a4),d1
 	move.w d0,(a1)
@@ -1350,6 +1360,11 @@ rt_gfind:
 	bra.s .l
 .yes:	moveq #1,d1
 .no:	rts
+
+	export gadget_height,(l)v	; the next add_button and so on makes it higher than usual
+gadget_height:
+	move.l 4(sp),rt_gheight(a4)
+	rts
 
 	export add_button,(lllls)b		; number, x, y, width, text: 14 high
 add_button:	bsr rt_gready

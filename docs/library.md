@@ -107,6 +107,7 @@ Made by tools/docs.py from library.txt.
 | `add_scrollbar(number, x, y, width, height, total, seen, first) -> bool` | A scroll bar with arrows, upright if it is higher than wide: so many lines there are, so many of them are seen, the first one of them. Its number comes while it is moved. |
 | `add_choice(number, x, y, width, texts, which) -> bool` | One of several texts, "Red|Green|Blue"; a click shows the next one. 0 is the first. |
 | `add_list(number, x, y, width, height) -> bool` | A list to choose a line from; gadget_add_line fills it. |
+| `gadget_height(height)` | Before add_button, add_field, add_number, add_slider or add_choice: this one is higher than usual. |
 | `gadget_add_line(number, text) -> bool` | Another line at the end of a list. |
 | `gadget_clear_lines(number)` | Empty a list. |
 | `gadget_value(number) -> long` | A checkbox: 0 or 1; a slider or a number: its value; a scroll bar: the first line that is seen; a choice, radio buttons or a list: the line, 0 is the first, -1: none. |

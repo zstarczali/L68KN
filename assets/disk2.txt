@@ -6,7 +6,7 @@ l68knc            the compiler for the Shell:  l68knc [-g] prog.l68kn [output]
 l68kn.lib         the library that it needs, keep it beside l68knc
 source/selfhost   the editor, the compiler, l68paint, l68map and l68win, written in L68KN
 source/runtime    the library, in 68000 assembler
-docs              the manual and all functions as texts
+docs              what is new; the manual is the help of the editor
 
 The compiler compiles itself, with 2 MB of memory:
   stack 20000

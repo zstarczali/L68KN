@@ -982,9 +982,9 @@ impl Amiga {
                 2 => vec![(x + w + 8, y + 2, g.text.clone()), (x + 9, y + 2, if g.value != 0 { "x" } else { "" }.into())],
                 5 => g.labels.iter().enumerate().map(|(i, l)| (x + 25, y + 1 + i as i32 * 12, format!("{l}{}", if i as i32 == g.value { " <" } else { "" }))).collect(),
                 9 => vec![],
-                12 | 3 => vec![(x + 5, y + 3, self.cstr(self.bus.long(self.bus.long(g.at + 34))))],
-                7 => vec![(x + 24, y + 3, g.labels[g.value as usize].clone())],
-                11 => vec![(x + w + 8, y + 2, g.value.to_string())],
+                12 | 3 => vec![(x + 5, y + (h - 8) / 2, self.cstr(self.bus.long(self.bus.long(g.at + 34))))],
+                7 => vec![(x + 24, y + (h - 8) / 2, g.labels[g.value as usize].clone())],
+                11 => vec![(x + w + 8, y + (h - 8) / 2, g.value.to_string())],
                 _ => g.labels.iter().take(h as usize / 8).enumerate().map(|(i, l)| (x + 4, y + 2 + i as i32 * 8, l.clone())).collect(),
             };
             let h = if g.kind == 5 { g.labels.len() as i32 * 12 } else { h };

@@ -994,7 +994,7 @@ fn file(p: &str) -> Vec<u8> {
 fn native(files: &[(&str, Vec<u8>)], args: &str) -> Amiga {
     let exe = compile(Path::new("../selfhost/l68knc.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
     let mut a = Amiga::new(false);
-    a.files.insert("l68kn.lib".into(), library().bytes.clone());
+    a.files.insert("l68kn.lib".into(), library().file());
     for (n, d) in files {
         a.files.insert(n.to_string(), d.clone());
     }
@@ -1046,7 +1046,7 @@ fn ide_on(aga: bool, workbench: Option<(u16, u16, u32)>, files: &[(&str, &str)],
         a.name = "DH0:L68KN/l68wb".into();
         a.workbench = workbench;
     }
-    a.files.insert("l68kn.lib".into(), library().bytes.clone());
+    a.files.insert("l68kn.lib".into(), library().file());
     a.files.insert("l68kn.hlp".into(), file("docs/l68kn.hlp"));
     for (n, d) in files {
         a.files.insert(n.to_string(), d.as_bytes().to_vec());
@@ -2069,7 +2069,7 @@ fn system_screen(workbench: Option<(u16, u16, u32)>) {
     let mut a = Amiga::new(false);
     a.name = "DH0:L68KN/l68wb".into();
     a.workbench = workbench;
-    a.files.insert("l68kn.lib".into(), library().bytes.clone());
+    a.files.insert("l68kn.lib".into(), library().file());
     a.files.insert("l68kn.hlp".into(), file("docs/l68kn.hlp"));
     let text: String = (1..=300).map(|i| format!("-- line {i} {}\n", "wide ".repeat(i % 60))).collect();
     a.files.insert("t.l68kn".into(), text.into_bytes());
@@ -2711,6 +2711,100 @@ fn press(a: &mut Amiga, x: i16, y: i16) {
     settle(a);
 }
 
+/// l68win: rulers, lines, things that go to them, sizes in all directions, Shift for single pixels.
+#[test]
+fn window_editor_lines() {
+    let win = compile(Path::new("../selfhost/window.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    let mut a = Amiga::new(false);
+    a.workbench = WORKBENCH;
+    a.start(&win, "disk:w.win\n");
+    a.run(200);
+    // from one place of the design to another; shift: from the beginning
+    fn drag(a: &mut Amiga, from: (i16, i16), to: (i16, i16), shift: bool) {
+        point_at(a, from.0 + 32, from.1 + 14);
+        a.events.push_back((2, 0x68, 0, 0, 0));
+        if shift {
+            a.events.push_back((1, 0x60, 1, 0, 0));
+        }
+        a.events.push_back((2, 0, 0, (to.0 - from.0) / 2, to.1 - from.1));
+        a.events.push_back((2, 0, 0, 0, 0));
+        settle(a);
+        a.save_png("target/window-editor-drag.png");
+        a.events.push_back((2, 0xe8, 0, 0, 0));
+        if shift {
+            a.events.push_back((1, 0xe0, 0, 0, 0));
+        }
+        settle(a);
+    }
+    fn line(a: &mut Amiga, start: &str) -> String {
+        a.keys("s");
+        settle(a);
+        let t = String::from_utf8(a.files["disk:w.win"].clone()).unwrap();
+        t.lines().filter(|l| l.contains(start)).map(|l| l.trim()).collect::<Vec<_>>().join(";")
+    }
+    a.choose(1, 0);
+    settle(&mut a);
+    press(&mut a, 40 + 32, 40 + 14);
+    assert_eq!(line(&mut a, "add_button"), "add_button(BUTTON1, 40, 40, 80, \"Button\")");
+    // down, at the lower side; then the lower right corner
+    drag(&mut a, (80, 53), (80, 63), false);
+    assert_eq!(line(&mut a, "BUTTON1,"), "add_button(BUTTON1, 40, 40, 80, \"Button\")");
+    assert_eq!(line(&mut a, "gadget_height"), "gadget_height(24)");
+    drag(&mut a, (119, 63), (139, 73), false);
+    assert_eq!((line(&mut a, "BUTTON1,"), line(&mut a, "gadget_height")), ("add_button(BUTTON1, 40, 40, 100, \"Button\")".into(), "gadget_height(34)".into()));
+    // the left upper corner: the other one stays
+    drag(&mut a, (40, 40), (60, 50), false);
+    assert_eq!((line(&mut a, "BUTTON1,"), line(&mut a, "gadget_height")), ("add_button(BUTTON1, 60, 50, 80, \"Button\")".into(), "gadget_height(24)".into()));
+    // Shift: single pixels (the mouse of the test makes two)
+    drag(&mut a, (100, 60), (106, 63), true);
+    assert_eq!(line(&mut a, "BUTTON1,"), "add_button(BUTTON1, 66, 53, 80, \"Button\")");
+    // lines: by a click in a ruler, or pulled out of the upper one
+    press(&mut a, 32 + 30, 4);
+    drag(&mut a, (200, -8), (200, 99), false);
+    assert_eq!(line(&mut a, "-- line"), "-- line at x 30;-- line at y 99");
+    // the button goes to them when it comes near
+    drag(&mut a, (100, 60), (66, 104), false);
+    assert_eq!(line(&mut a, "BUTTON1,"), "add_button(BUTTON1, 30, 99, 80, \"Button\")");
+    a.save_png("target/window-editor-lines.png");
+    // a label beside it: the letters on one line
+    a.choose(1, 9);
+    settle(&mut a);
+    press(&mut a, 160 + 32, 40 + 14);
+    drag(&mut a, (170, 44), (170, 110), false);
+    assert_eq!(line(&mut a, "Label"), "text_at_pixel(160, 107, \"Label\")");
+    a.save_png("target/window-editor-lines.png");
+    // read again it is the same; the upright line goes away by a click, the other one into the ruler
+    let text = a.files["disk:w.win"].clone();
+    let mut b = Amiga::new(false);
+    b.workbench = WORKBENCH;
+    b.files.insert("disk:w.win".into(), text.clone());
+    b.start(&win, "disk:w.win\n");
+    b.run(200);
+    b.keys("s");
+    settle(&mut b);
+    assert_eq!(String::from_utf8_lossy(&b.files["disk:w.win"]), String::from_utf8_lossy(&text));
+    press(&mut b, 32 + 30, 4);
+    assert_eq!(line(&mut b, "-- line"), "-- line at y 99");
+    drag(&mut b, (280, 99), (280, -6), false);
+    assert_eq!(line(&mut b, "-- line"), "");
+    // the button as the program shows it
+    b.keys("t");
+    settle(&mut b);
+    b.save_png("target/window-editor-lines-try.png");
+    assert_eq!(b.gadgets.iter().find(|g| g.kind == 1).unwrap().place[2..], [80, 24]);
+    b.close_window();
+    b.run(100);
+    press(&mut b, 32 + 60, 14 + 110);
+    b.keys("C-down C-right S-left");
+    settle(&mut b);
+    assert_eq!((line(&mut b, "BUTTON1,"), line(&mut b, "gadget_height")), ("add_button(BUTTON1, 29, 99, 84, \"Button\")".into(), "gadget_height(26)".into()));
+    b.keys("r");
+    settle(&mut b);
+    assert_eq!(b.bus.system.as_ref().unwrap().w, 328);
+    b.keys("q");
+    ended(&mut b, 1);
+}
+
 /// l68win, started by the editor: everything put into a window, saved, compiled, opened again.
 #[test]
 fn window_editor() {
@@ -2721,23 +2815,23 @@ fn window_editor() {
     a.keys("F6");
     settle(&mut a);
     a.run(200);
-    assert_eq!((a.window_title().as_str(), a.bus.system.as_ref().unwrap().w), ("My window", 328));
+    assert_eq!((a.window_title().as_str(), a.bus.system.as_ref().unwrap().w), ("My window", 328 + 32));
     // one of each kind, and a second button
     for (k, x, y) in [(0, 8, 100), (0, 100, 100), (1, 8, 8), (2, 8, 24), (3, 8, 44), (4, 8, 62), (5, 150, 8), (9, 150, 72), (10, 140, 70), (6, 8, 80), (7, 230, 76), (8, 150, 116)] {
         a.choose(1, k);
         settle(&mut a);
-        press(&mut a, x, y);
+        press(&mut a, x + 32, y + 14);
     }
     a.save_png("target/window-editor.png");
     // the second button is moved by the mouse, then made wider at its corner, moved by keys, copied, undone
-    point_at(&mut a, 110, 106);
+    point_at(&mut a, 110 + 32, 106 + 14);
     a.events.push_back((2, 0x68, 0, 0, 0));
     a.events.push_back((2, 0, 0, 10, 4));
     a.events.push_back((2, 0, 0, 10, 0));
     a.events.push_back((2, 0xe8, 0, 0, 0));
     settle(&mut a);
     a.save_png("target/window-editor-moved.png");
-    point_at(&mut a, 140 + 80, 104 + 14);
+    point_at(&mut a, 140 + 80 + 32, 104 + 14 + 14);
     a.events.push_back((2, 0x68, 0, 0, 0));
     a.events.push_back((2, 0, 0, 20, 0));
     a.events.push_back((2, 0xe8, 0, 0, 0));
@@ -2745,9 +2839,9 @@ fn window_editor() {
     a.keys("left up c u");
     settle(&mut a);
     // two clicks on the field: its window
-    press(&mut a, 20, 30);
+    press(&mut a, 20 + 32, 30 + 14);
     a.run(60);
-    point_at(&mut a, 20, 30);
+    point_at(&mut a, 20 + 32, 30 + 14);
     for _ in 0..2 {
         a.events.push_back((2, 0x68, 0, 0, 0));
         a.events.push_back((2, 0xe8, 0, 0, 0));
@@ -3045,4 +3139,94 @@ fn example_dialog() {
     a.run(60);
     a.close_window();
     ended(&mut a, 0);
+}
+
+/// Tab finishes a name: from the library, the text, an included file, the fields behind a point.
+#[test]
+fn ide_completion() {
+    let main = "include \"part.l68kn\"\nstruct Player\n    fixed xpos, ypos\n    long lives\nend\nclass Ship extends Player\n    Player partner\n    function shoot(long how) end\nend\n\nfunction fly_away(long speed, string why) -> bool\n    return true\nend\nPlayer hero\nShip ship[3]\n-- fly_in_comment\n\n";
+    let part = "const FLY_HIGH = 5\nfunction flying(long a)\nend\n";
+    for workbench in [None, WORKBENCH] {
+        let mut a = ide_on(false, workbench, &[("t.l68kn", main), ("part.l68kn", part)], "t.l68kn");
+        a.keys("C-down C-down");
+        let line = |a: &mut Amiga, text: &str, keys: &str| -> String {
+            a.text(text);
+            settle(a);
+            a.keys(keys);
+            settle(a);
+            a.keys("ret C-s");
+            settle(a);
+            let t = String::from_utf8(a.files["t.l68kn"].clone()).unwrap();
+            t.trim_end().lines().last().unwrap().trim_start().to_string()
+        };
+        // one name only; with ( and, when the function wants nothing, )
+        assert_eq!(line(&mut a, "add_butt", "tab"), "add_button(");
+        assert_eq!(line(&mut a, "vsy", "tab"), "vsync()");
+        assert_eq!(line(&mut a, "KEY_UP", "tab"), "KEY_UP");
+        assert_eq!(line(&mut a, "window_c", "tab"), "WINDOW_CLOSE");
+        // a list: fly_away, FLY_HIGH, flying
+        assert_eq!(line(&mut a, "fly", "tab ret"), "fly_away(");
+        assert_eq!(line(&mut a, "fly", "tab down ret"), "FLY_HIGH");
+        assert_eq!(line(&mut a, "fly", "tab up tab"), "flying(");
+        assert_eq!(line(&mut a, "fl", "tab y i ret"), "flying(");
+        assert_eq!(line(&mut a, "fly", "tab esc"), "fly");
+        // behind a point
+        assert_eq!(line(&mut a, "hero.x", "tab"), "hero.xpos");
+        assert_eq!(line(&mut a, "hero.", "tab down ret"), "hero.xpos");
+        assert_eq!(line(&mut a, "ship[1].", "tab up up up up ret"), "ship[1].partner");
+        assert_eq!(line(&mut a, "ship[1].partner.y", "tab"), "ship[1].partner.ypos");
+        assert_eq!(line(&mut a, "ship[2].sh", "tab"), "ship[2].shoot(");
+        // no name: spaces as always
+        assert_eq!(line(&mut a, "x=5", "tab 6"), "x=5 6");
+        assert_eq!(line(&mut a, "zzq", "tab x"), "zzq x");
+        assert_eq!(line(&mut a, "--add_butt", "tab x"), "--add_butt  x");
+    }
+    // pictures: the list, the last row
+    let mut a = ide(false, &[("t.l68kn", main), ("part.l68kn", part)], "t.l68kn");
+    a.keys("C-down C-down f i l");
+    settle(&mut a);
+    a.save_png("target/ide-complete-hint.png");
+    a.keys("tab");
+    settle(&mut a);
+    a.save_png("target/ide-complete-list.png");
+    a.keys("ret");
+    a.text("1, 2, ");
+    settle(&mut a);
+    a.save_png("target/ide-complete-call.png");
+    a.keys("ret f l y _ a tab");
+    settle(&mut a);
+    a.save_png("target/ide-complete-own.png");
+}
+
+/// How long does Tab take on an A500, with a long program? cargo test --release speed_of_completion -- --ignored --nocapture
+#[test]
+#[ignore]
+fn speed_of_completion() {
+    for (name, copies) in [("shooter", 1), ("long", 4)] {
+        let src = std::fs::read_to_string("../examples/shooter.l68kn").unwrap().replace('\r', "").repeat(copies);
+        let mut a = ide(false, &[("t.l68kn", &src)], "t.l68kn");
+        for _ in 0..70 * copies {
+            a.keys("C-down");
+            a.run(20);
+        }
+        settle(&mut a);
+        a.keys("s");
+        settle(&mut a);
+        for keys in ["h", "tab", "esc", "i"] {
+            a.save_png("target/speed.png");
+            let mut before = std::fs::read("target/speed.png").unwrap();
+            a.keys(keys);
+            let mut last = 0;
+            for f in 1..200 {
+                a.run(1);
+                a.save_png("target/speed.png");
+                let now = std::fs::read("target/speed.png").unwrap();
+                if now != before {
+                    last = f;
+                    before = now;
+                }
+            }
+            println!("{name} {} bytes, {keys}: {} ms", src.len(), last * 20);
+        }
+    }
 }
