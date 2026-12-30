@@ -9,6 +9,11 @@
 - Things can be made bigger at all sides and corners, also downwards; Ctrl and a cursor key does it, too
 - `gadget_height(height)` makes the next button, field, number, slider or choice higher than usual
 - Labels of `l68win` can stand at any pixel
+- The editor (**IDE 2.2.0**, `l68ide` and `l68wb`) finishes names: Tab behind the first letters writes the rest, or shows a list to
+  choose from with the functions of the library and what they want, the names of your program, of its other open texts and of the
+  included files. Behind a point it knows the fields and methods of the variable
+- In the brackets of a function the last row shows what it wants and marks the part that comes next; while you write a name it
+  shows the names of the library that begin like it
 
 ## 1.5.0
 

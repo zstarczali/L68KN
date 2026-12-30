@@ -11,7 +11,7 @@ WHAT IS IN THE PACKAGES
                         and the examples. It starts by itself; 1 MB of
                         memory, Kickstart 1.3 or newer.
   l68kn2.adf            the second floppy: the compiler for the Shell, the
-                        sources of L68KN, the manual as texts
+                        sources of L68KN
   amiga/                the same Amiga programs as files, for a hard disk:
                         l68ide (editor), l68knc (compiler for the Shell),
                         l68paint (sprites and pictures), l68map (maps made

@@ -994,7 +994,7 @@ fn file(p: &str) -> Vec<u8> {
 fn native(files: &[(&str, Vec<u8>)], args: &str) -> Amiga {
     let exe = compile(Path::new("../selfhost/l68knc.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
     let mut a = Amiga::new(false);
-    a.files.insert("l68kn.lib".into(), library().bytes.clone());
+    a.files.insert("l68kn.lib".into(), library().file());
     for (n, d) in files {
         a.files.insert(n.to_string(), d.clone());
     }
@@ -1046,7 +1046,7 @@ fn ide_on(aga: bool, workbench: Option<(u16, u16, u32)>, files: &[(&str, &str)],
         a.name = "DH0:L68KN/l68wb".into();
         a.workbench = workbench;
     }
-    a.files.insert("l68kn.lib".into(), library().bytes.clone());
+    a.files.insert("l68kn.lib".into(), library().file());
     a.files.insert("l68kn.hlp".into(), file("docs/l68kn.hlp"));
     for (n, d) in files {
         a.files.insert(n.to_string(), d.as_bytes().to_vec());
@@ -2069,7 +2069,7 @@ fn system_screen(workbench: Option<(u16, u16, u32)>) {
     let mut a = Amiga::new(false);
     a.name = "DH0:L68KN/l68wb".into();
     a.workbench = workbench;
-    a.files.insert("l68kn.lib".into(), library().bytes.clone());
+    a.files.insert("l68kn.lib".into(), library().file());
     a.files.insert("l68kn.hlp".into(), file("docs/l68kn.hlp"));
     let text: String = (1..=300).map(|i| format!("-- line {i} {}\n", "wide ".repeat(i % 60))).collect();
     a.files.insert("t.l68kn".into(), text.into_bytes());
@@ -3139,4 +3139,94 @@ fn example_dialog() {
     a.run(60);
     a.close_window();
     ended(&mut a, 0);
+}
+
+/// Tab finishes a name: from the library, the text, an included file, the fields behind a point.
+#[test]
+fn ide_completion() {
+    let main = "include \"part.l68kn\"\nstruct Player\n    fixed xpos, ypos\n    long lives\nend\nclass Ship extends Player\n    Player partner\n    function shoot(long how) end\nend\n\nfunction fly_away(long speed, string why) -> bool\n    return true\nend\nPlayer hero\nShip ship[3]\n-- fly_in_comment\n\n";
+    let part = "const FLY_HIGH = 5\nfunction flying(long a)\nend\n";
+    for workbench in [None, WORKBENCH] {
+        let mut a = ide_on(false, workbench, &[("t.l68kn", main), ("part.l68kn", part)], "t.l68kn");
+        a.keys("C-down C-down");
+        let line = |a: &mut Amiga, text: &str, keys: &str| -> String {
+            a.text(text);
+            settle(a);
+            a.keys(keys);
+            settle(a);
+            a.keys("ret C-s");
+            settle(a);
+            let t = String::from_utf8(a.files["t.l68kn"].clone()).unwrap();
+            t.trim_end().lines().last().unwrap().trim_start().to_string()
+        };
+        // one name only; with ( and, when the function wants nothing, )
+        assert_eq!(line(&mut a, "add_butt", "tab"), "add_button(");
+        assert_eq!(line(&mut a, "vsy", "tab"), "vsync()");
+        assert_eq!(line(&mut a, "KEY_UP", "tab"), "KEY_UP");
+        assert_eq!(line(&mut a, "window_c", "tab"), "WINDOW_CLOSE");
+        // a list: fly_away, FLY_HIGH, flying
+        assert_eq!(line(&mut a, "fly", "tab ret"), "fly_away(");
+        assert_eq!(line(&mut a, "fly", "tab down ret"), "FLY_HIGH");
+        assert_eq!(line(&mut a, "fly", "tab up tab"), "flying(");
+        assert_eq!(line(&mut a, "fl", "tab y i ret"), "flying(");
+        assert_eq!(line(&mut a, "fly", "tab esc"), "fly");
+        // behind a point
+        assert_eq!(line(&mut a, "hero.x", "tab"), "hero.xpos");
+        assert_eq!(line(&mut a, "hero.", "tab down ret"), "hero.xpos");
+        assert_eq!(line(&mut a, "ship[1].", "tab up up up up ret"), "ship[1].partner");
+        assert_eq!(line(&mut a, "ship[1].partner.y", "tab"), "ship[1].partner.ypos");
+        assert_eq!(line(&mut a, "ship[2].sh", "tab"), "ship[2].shoot(");
+        // no name: spaces as always
+        assert_eq!(line(&mut a, "x=5", "tab 6"), "x=5 6");
+        assert_eq!(line(&mut a, "zzq", "tab x"), "zzq x");
+        assert_eq!(line(&mut a, "--add_butt", "tab x"), "--add_butt  x");
+    }
+    // pictures: the list, the last row
+    let mut a = ide(false, &[("t.l68kn", main), ("part.l68kn", part)], "t.l68kn");
+    a.keys("C-down C-down f i l");
+    settle(&mut a);
+    a.save_png("target/ide-complete-hint.png");
+    a.keys("tab");
+    settle(&mut a);
+    a.save_png("target/ide-complete-list.png");
+    a.keys("ret");
+    a.text("1, 2, ");
+    settle(&mut a);
+    a.save_png("target/ide-complete-call.png");
+    a.keys("ret f l y _ a tab");
+    settle(&mut a);
+    a.save_png("target/ide-complete-own.png");
+}
+
+/// How long does Tab take on an A500, with a long program? cargo test --release speed_of_completion -- --ignored --nocapture
+#[test]
+#[ignore]
+fn speed_of_completion() {
+    for (name, copies) in [("shooter", 1), ("long", 4)] {
+        let src = std::fs::read_to_string("../examples/shooter.l68kn").unwrap().replace('\r', "").repeat(copies);
+        let mut a = ide(false, &[("t.l68kn", &src)], "t.l68kn");
+        for _ in 0..70 * copies {
+            a.keys("C-down");
+            a.run(20);
+        }
+        settle(&mut a);
+        a.keys("s");
+        settle(&mut a);
+        for keys in ["h", "tab", "esc", "i"] {
+            a.save_png("target/speed.png");
+            let mut before = std::fs::read("target/speed.png").unwrap();
+            a.keys(keys);
+            let mut last = 0;
+            for f in 1..200 {
+                a.run(1);
+                a.save_png("target/speed.png");
+                let now = std::fs::read("target/speed.png").unwrap();
+                if now != before {
+                    last = f;
+                    before = now;
+                }
+            }
+            println!("{name} {} bytes, {keys}: {} ms", src.len(), last * 20);
+        }
+    }
 }

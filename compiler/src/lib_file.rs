@@ -36,9 +36,25 @@ const ROUTINES: [&str; 23] = [
 
 pub struct Library {
     pub bytes: Vec<u8>,
+    /// For the editor: a line for each function as docs/library.txt describes it, each constant and keyword; its first
+    /// letter is f, c or k. In order, whatever the case.
+    pub names: String,
     /// name, parameters, result
     pub functions: Vec<(String, String)>,
     pub consts: Vec<(String, i64)>,
+}
+
+impl Library {
+    /// l68kn.lib: the library, then the names, their length and `NAME`
+    pub fn file(&self) -> Vec<u8> {
+        let mut b = self.bytes.clone();
+        b.extend_from_slice(self.names.as_bytes());
+        b.resize((b.len() + 3) & !3, 10);
+        let n = (b.len() - self.bytes.len()) as u32;
+        b.extend_from_slice(&n.to_be_bytes());
+        b.extend_from_slice(b"NAME");
+        b
+    }
 }
 
 pub fn hash(s: &str) -> u32 {
@@ -123,7 +139,12 @@ pub fn build() -> Result<Library, String> {
             b.extend_from_slice(&p);
         }
     }
-    Ok(Library { bytes: b, functions, consts: o.consts })
+    let docs = include_str!("../../docs/library.txt").replace('\r', "");
+    let mut lines: Vec<String> = docs.lines().filter_map(|l| l.split_once(" | ")).map(|(sig, _)| format!("f{sig}")).collect();
+    lines.extend(o.consts.iter().map(|(n, _)| format!("c{n}")));
+    lines.extend(KEYWORDS.iter().chain(&TYPES).map(|k| format!("k{k}")));
+    lines.sort_by_key(|l| l[1..].split('(').next().unwrap().to_lowercase());
+    Ok(Library { bytes: b, names: lines.join("\n") + "\n", functions, consts: o.consts })
 }
 
 #[cfg(test)]

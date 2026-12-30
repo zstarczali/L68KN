@@ -84,6 +84,7 @@ beside it, and Amiga M goes from screen to screen.
 | in the file window | Return: open, Backspace: the directory above, Tab: drives, a letter: the next name with it |
 | F4, Ctrl W | the next of up to 6 texts, close this one |
 | F2 | list of functions |
+| Tab behind the first letters of a name | finish it, or choose from a list: cursor keys, Return; behind a point the fields and methods |
 | Ctrl L | format the code |
 | Ctrl R or F5 | save, compile and run; a key or click ends a finished program |
 | Ctrl B or F7 | save and compile; an error puts the cursor on its place |

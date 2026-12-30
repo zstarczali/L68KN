@@ -23,6 +23,12 @@ In the Shell, `l68knc prog.l68kn` writes the program `prog`. It is on the second
 
 The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.
 A click on the scroll bar at the right edge turns the page, its bright part can be pulled with the mouse; the help and the lists have one too.
+
+**Tab finishes names.** Behind the first letters it writes the rest, or shows the names that begin like this, with what a function
+wants: go through them with the cursor keys, take one with Return or Tab, or go on typing. It knows the library, your program with
+its included files and the other open texts, and behind a point the fields and methods of the variable. Where no name is, Tab makes
+spaces. Between the brackets of a function the last row shows what the function wants, the next part is marked.
+
 Ctrl F finds, Ctrl E replaces, F2 lists the functions of the text; type a letter there to jump to a name. Ctrl L formats the code: every line stands
 4 spaces in for each block it is in. The debugger, the paint program and disks of your own are in chapter 19.
 

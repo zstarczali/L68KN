@@ -123,7 +123,7 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("l68knc {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        ["--lib", out] => write(Path::new(out), &compiler::library().bytes),
+        ["--lib", out] => write(Path::new(out), &compiler::library().file()),
         ["--functions"] => {
             let l = compiler::library();
             l.functions.iter().for_each(|(n, s)| println!("{n}{s}"));

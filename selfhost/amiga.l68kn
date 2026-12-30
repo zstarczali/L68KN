@@ -1,9 +1,11 @@
 -- amiga.l68kn -- what compiler.l68kn needs from the machine it runs on
 -- The program that includes it has a function progress(string s): what is being done now.
 
-const MAXLIB = 34000
+const MAXLIB = 44000
 byte libfile[MAXLIB]     -- the runtime library, l68kn.lib
 long libsize
+long names               -- behind it: the lines the editor finishes names with (complete.l68kn)
+long namesend
 string srcdir           -- the directory of the program, "" or ending with / or :
 
 byte outbuf[2048]
@@ -16,6 +18,12 @@ function loadlib() -> bool
     if libsize < 100 then libsize = file_load("progdir:l68kn.lib", libfile, MAXLIB) end
     if libsize < 100 then libsize = file_load("s:l68kn.lib", libfile, MAXLIB) end
     if libsize < 100 or libsize == MAXLIB then return false end
+    -- at the end: how long the names are, NAME
+    if libfile[libsize - 4] == 'N' and libfile[libsize - 1] == 'E' then
+        namesend = addr(libfile) + libsize - 8
+        names = namesend - peekl(namesend)
+        libsize = names - addr(libfile)
+    end
     return libfile[0] == 'L' and libfile[3] == 'K'
 end
 

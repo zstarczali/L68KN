@@ -10,7 +10,7 @@ include "convert.l68kn"
 include "amiga.l68kn"
 
 -- the editor has a version of its own, whatever the version of the language is
-string idever = "2.1.0"
+string idever = "2.2.0"
 string langver = "1.5.1"
 
 string mainprog         -- what Build, Run and Debug take; "": the text being edited
@@ -476,7 +476,19 @@ function bar(long row, string s)
 end
 
 function drawstatus()
-    string s = " " .. filename
+    string s
+    if message == "" and hint ~= "" then
+        -- complete.l68kn has something to say
+        mem_fill(rowtext, width, 32)
+        mem_fill(rowcol, width, C_TEXT + 16 * C_BAR)
+        mem_copy(addr(hint) + 1, addr(rowtext) + 1, min(len(hint), width - 12))
+        if hintlen > 0 and hintat + hintlen < width - 12 then mem_fill(addr(rowcol) + 1 + hintat, hintlen, C_BACK + 16 * C_MARK) end
+        s = curline + 1 .. ":" .. cur - linestart(cur) + 1
+        mem_copy(addr(s) + 1, addr(rowtext) + width - 1 - len(s), len(s))
+        cells(status, 0)
+        return
+    end
+    s = " " .. filename
     if filename == "" then s = " (no name)" end
     if changed then s = s .. " *" end
     s = s .. "   Line " .. curline + 1 .. "  Column " .. cur - linestart(cur) + 1
@@ -1864,6 +1876,7 @@ function runprogram()
     end
 end
 
+include "complete.l68kn"
 include "debugger.l68kn"
 include "makedisk.l68kn"
 include "remember.l68kn"
@@ -2105,20 +2118,20 @@ end
 ---------------------------------------------------------------- menus
 
 -- the key each entry stands for
-word menukey[4][10] = {
+word menukey[4][11] = {
     {14, 15, 19, 1, 23, 0x153, 16, 0x405, 17},
-    {26, 24, 3, 22, 6, 0x152, 5, 7, 0x151, 12},
+    {26, 24, 3, 22, 6, 0x152, 5, 7, 0x151, 12, 9},
     {2, 18, 4, 0x158, 11, 0x157, 0x155, 0x403, 0x404},
     {0x150, 0x402, 0x401}
 }
-string menutext[4][10] = {
+string menutext[4][11] = {
     {"New          Ctrl N", "Open...      Ctrl O", "Save         Ctrl S", "Save as...   Ctrl A", "Close        Ctrl W", "Next text    F4", "Save project Ctrl P", "Close project", "Quit         Ctrl Q"},
-    {"Undo         Ctrl Z", "Cut          Ctrl X", "Copy         Ctrl C", "Paste        Ctrl V", "Find...      Ctrl F", "Find next    F3", "Replace...   Ctrl E", "Go to line   Ctrl G", "Functions    F2", "Format code  Ctrl L"},
+    {"Undo         Ctrl Z", "Cut          Ctrl X", "Copy         Ctrl C", "Paste        Ctrl V", "Find...      Ctrl F", "Find next    F3", "Replace...   Ctrl E", "Go to line   Ctrl G", "Functions    F2", "Format code  Ctrl L", "Finish name  Tab"},
     {"Build        Ctrl B", "Run          Ctrl R", "Debug        Ctrl D", "Stop here    F9", "Main program Ctrl K", "Make disk... F8", "Open file    F6", "Paint program...", "Sound program..."},
     {"Help         F1", "Contents", "About"}
 }
 string menuname[] = {"File", "Edit", "Build", "Help"}
-byte menulen[] = {9, 10, 9, 3}
+byte menulen[] = {9, 11, 9, 3}
 byte menux[] = {0, 7, 14, 22}
 
 function menu(long m, bool bymouse) -> long
@@ -2171,7 +2184,7 @@ function menu(long m, bool bymouse) -> long
             end
         end
         mem_fill(addr(scol) + sco, 12 * width, 255)
-        drawrows(0, 10)
+        drawrows(0, 11)
         if k == 27 or k == 0x159 or (k == 13 and sel >= 0) then
             ownmenu = false
             drawmenubar()
@@ -2440,6 +2453,8 @@ function command(long k) -> bool
         if deleteselection() then newgroup = false end
         if k == 13 then
             newline()
+        elseif k == 9 and complete() then
+            redraw = redraw or lines ~= lines0
         elseif k == 9 then
             repeat
                 if not insert(32) then break end
@@ -2448,6 +2463,11 @@ function command(long k) -> bool
             if insert(k) then k = 0 end
         end
     end
+    if k ~= 9 and k ~= 8 and k ~= 13 and k ~= 0 and (k < 32 or k >= 127) and k ~= K_LEFT and k ~= K_RIGHT and not vertical then ninc = -1 end
+    if k == 0 or k == 8 or k == 9 then typedline = curline else typedline = -1 end
+    hinted = false
+    hintwait = frames()
+    if line0 ~= curline then hint = "" end
     if not vertical then goal = cur - linestart(cur) end
     if k == 13 and line0 + 1 == curline and not redraw then
         -- a line was added or taken away: move the rows below
@@ -2461,6 +2481,9 @@ function command(long k) -> bool
     hi = max(hi, max(line0, curline))
     return true
 end
+
+bool hinted = false             -- the last row is up to date
+long hintwait
 
 string myname = lower(program_name())
 workbench = sub(myname, len(dirof(myname)), 20) == "l68wb"
@@ -2542,6 +2565,10 @@ while go do
     if k == 0x159 then
         k = menu(0, false)
         show()
+    end
+    if k == 0 and not hinted and frames() - hintwait > 8 then
+        hinted = true
+        lookhint()
     end
     if k ~= 0 then
         -- all the keys that are waiting, then draw once
