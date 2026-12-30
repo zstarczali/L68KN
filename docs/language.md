@@ -946,7 +946,7 @@ If **nothing is seen**, the colour may be 0 or black, or `flip()` is missing aft
 | structs and classes | 62 |
 | include | 6 files deep, 38 files |
 | program in the editor (1 MB) | 90,000 characters with all files, 90,000 bytes of code |
-| program for `l68knc` in the Shell | 330,000 characters, 220,000 bytes of code |
+| program for `l68knc` in the Shell | 390,000 characters, 240,000 bytes of code |
 | picture | 1024 x 1024; sample 131,070 bytes |
 | screen | seen: 640 x 256; `big_screen` 960 x 1000 |
 | texts in the editor | 6, each up to 59,000 characters |

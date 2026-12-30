@@ -2447,6 +2447,11 @@ fn site_pictures() {
     shot(&mut a, "manual");
     a.text("c");
     shot(&mut a, "contents");
+    let mut a = ide(true, &refs, "shooter.l68kn");
+    a.keys("C-down C-down C-down C-right ret");
+    a.text("fill");
+    a.keys("tab down");
+    shot(&mut a, "complete");
     let mut a = ide(true, &refs, "cube.l68kn");
     a.keys("C-o down down down down ret");
     settle(&mut a);
