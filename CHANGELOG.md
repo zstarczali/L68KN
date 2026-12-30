@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.5.0
+
+Programs for the Workbench. The editor is **IDE 2.1.0**.
+
+- `open_window` opens a window on the Workbench, where the program runs beside the others: `print`, lines, shapes and pictures go
+  there, `inkey` and `wait_key` return keys, menus, buttons, `WINDOW_CLOSE` and `WINDOW_SIZE`; `window_sizes`, `window_title`
+- `open_dialog` opens a small window in front of it with everything a window can have; `close_dialog` goes back to the one behind
+- Buttons, checkboxes, fields, sliders, choices, radio buttons, scroll bars and lists that look like those of the system (Kickstart 2.0): `add_button`,
+  `add_checkbox`, `add_field`, `add_number`, `add_slider`, `add_choice`, `add_radio`, `add_scrollbar`, `add_list`, and `gadget_...` to ask and change them
+- `ask_user` asks a question, `ask_file` lets the user choose a file; `icon_files`, `icon_file` and `icon_setting` tell what the
+  Workbench gave the program
+- `text_at_pixel(x, y, text)` writes letters at any place, on screens of your own too
+- `l68win`, an editor for windows: put everything in with the mouse, try it, and `include` the file that it writes. F6 in
+  the line `include "main.win"` opens it
+- A program that opens a window gets an icon when it is compiled
+- `wait_key` lets other programs work while it waits, also on a `system_screen`; circles and pictures are drawn there now
+- Examples `window.l68kn`, `degrees.l68kn` and `dialog.l68kn`, a chapter in the manual
+
 ## 1.4.0
 
 A program can be made from the first line to the finished floppy without a PC.

@@ -1,0 +1,93 @@
+-- dialog.l68kn -- a window with a dialog in front of it
+--
+--  * open_dialog() opens a small window. The one behind it stays as it is and waits
+--  * all that draws, the buttons and the events belong to the dialog, until close_dialog()
+--  * lib/star.win was made with l68win: F6 in the line with its name opens it there
+--  * the scroll bar in the window turns the star
+--
+-- It needs the Workbench and Kickstart 2.0. Esc or the close gadget ends it.
+
+include "lib/star.win"
+
+const SETTINGS = 500                    -- in the menu
+const QUIT = 501
+const TURN = 510                        -- the scroll bar
+
+string caption = "A star"
+long points = 5
+long size = 50
+long colour = 0
+long many = 0
+bool frame = true
+long turned = 0
+
+function star(long r)
+    long a
+    long b
+    for i = 0, points - 1 do
+        a = turned + i * 256 / points
+        b = turned + (i + (points - 1) / 2) * 256 / points
+        line(160 + long(sin(a) * r * 2), 68 - long(cos(a) * r),
+             160 + long(sin(b) * r * 2), 68 - long(cos(b) * r), colour + 1)
+    end
+end
+
+function show()
+    fill_rect(0, 0, 320, 134, 0)
+    if frame then rect(4, 2, 312, 130, 1) end
+    text_at_pixel(160 - len(caption) * 4, 6, caption)
+    for i = 0, many do star(size * (3 - i) / 3) end
+end
+
+-- the dialog shows what is set, and OK takes over what is in it
+function settings()
+    if not star_open() then return end
+    gadget_set_text(TITLE, caption)
+    gadget_set(POINTS, points)
+    gadget_set(SIZE, size)
+    gadget_set(COLOUR, colour)
+    gadget_set(LINES, many)
+    gadget_set(FILLED, 0)
+    if frame then gadget_set(FILLED, 1) end
+    long e = 0
+    repeat
+        e = wait_key()
+        if e == OK and (gadget_value(SIZE) < 10 or gadget_value(SIZE) > 55) then
+            ask_user("The size is a number from 10 to 55.", "OK")
+            gadget_select(SIZE)
+            e = 0
+        end
+    until e == OK or e == CANCEL or e == WINDOW_CLOSE or e == 27
+    if e == OK then
+        caption = gadget_text(TITLE)
+        points = gadget_value(POINTS)
+        size = gadget_value(SIZE)
+        colour = gadget_value(COLOUR)
+        many = gadget_value(LINES)
+        frame = gadget_value(FILLED) == 1
+    end
+    close_dialog()
+end
+
+menu_add("Star")
+menu_item("Settings...", SETTINGS)
+menu_item("Quit", QUIT)
+
+if not open_window("Star", 320, 150) then
+    print("This program needs the Workbench.")
+    exit(20)
+end
+add_scrollbar(TURN, 4, 136, 312, 11, 272, 16, 0)
+show()
+
+long e = 0
+repeat
+    e = wait_key()
+    if e == SETTINGS then
+        settings()
+        show()
+    elseif e == TURN then
+        turned = gadget_value(TURN)
+        show()
+    end
+until e == QUIT or e == WINDOW_CLOSE or e == 27

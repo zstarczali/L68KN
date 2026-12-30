@@ -21,6 +21,36 @@ const SCREEN: u32 = 0x1B000;
 const WINDOW: u32 = 0x1B400;
 const CLI: u32 = 0x1B800;
 const MESSAGES: u32 = 0x1C000;
+const GADTOOLS: u32 = 0x18000;
+const ASL: u32 = 0x18800;
+const ICON: u32 = 0x19000;
+/// A DrawInfo and its pens.
+const DRAWINFO: u32 = 0x1BC00;
+
+/// The window behind a dialog.
+struct Behind {
+    system: System,
+    gadgets: Vec<Gadget>,
+    title: String,
+    flags: u32,
+    /// A requester blocks it, the pointer is the busy one.
+    blocked: bool,
+    busy: bool,
+}
+
+/// What gadtools.library made; the Gadget itself is in the memory of the Amiga.
+pub struct Gadget {
+    pub at: u32,
+    pub kind: u32,
+    pub id: u16,
+    pub place: [i32; 4],
+    pub text: String,
+    pub labels: Vec<String>,
+    pub value: i32,
+    pub range: (i32, i32),
+    pub disabled: bool,
+    pub shown: bool,
+}
 
 pub struct Bus {
     pub ram: Vec<u8>,
@@ -47,18 +77,27 @@ pub struct System {
     pub text: Vec<Vec<u8>>,
     pen: (u8, u8, u32),
     at: (i32, i32),
+    /// The place of the window on this picture.
+    top: usize,
+    /// A window on the Workbench: its borders on the left and above.
+    pub border: (i32, i32),
 }
 
 const BAR: usize = 11;
 
 impl System {
     fn new(w: usize, h: usize) -> System {
-        System { w, h, px: vec![0; w * h], colours: vec![[0; 3]; 256], text: vec![vec![b' '; w / 8]; h / 8], pen: (1, 0, 1), at: (0, 0) }
+        System { w, h, px: vec![0; w * h], colours: vec![[0; 3]; 256], text: vec![vec![b' '; w / 8]; h / 8], pen: (1, 0, 1), at: (0, 0), top: BAR, border: (0, 0) }
     }
     /// A place in the window.
     fn set(&mut self, x: i32, y: i32, c: u8) {
-        if (0..self.w as i32).contains(&x) && (0..(self.h - BAR) as i32).contains(&y) {
-            self.px[(y as usize + BAR) * self.w + x as usize] = c;
+        if self.top == 0 {
+            // four and two points of border: a program that draws over them has an error
+            let inside = (4..self.w as i32 - 4).contains(&x) && (11..self.h as i32 - 2).contains(&y);
+            assert!(inside, "drawn over the border of the window: {x}, {y}");
+        }
+        if (0..self.w as i32).contains(&x) && (0..(self.h - self.top) as i32).contains(&y) {
+            self.px[(y as usize + self.top) * self.w + x as usize] = c;
         }
     }
     fn letters(&mut self, s: &[u8]) {
@@ -79,6 +118,7 @@ impl System {
                     }
                 }
             }
+            let (x, y) = (x - self.border.0, y - self.border.1);
             if let Some(p) = self.text.get_mut(y as usize / 8).and_then(|l| l.get_mut(x as usize / 8)) {
                 *p = *c;
             }
@@ -417,6 +457,27 @@ pub struct Amiga {
     pub workbench: Option<(u16, u16, u32)>,
     menus: u32,
     open_fonts: i32,
+    open_libs: i32,
+    pub gadgets: Vec<Gadget>,
+    window_flags: u32,
+    told: u32,
+    /// The window in front; the others behind it.
+    win: u32,
+    blocked: (bool, bool),
+    /// Messages that wait for the window behind the dialog.
+    late: VecDeque<u32>,
+    behind_it: Vec<Behind>,
+    title: String,
+    pens: i32,
+    /// What the user answers to the next requesters: the number of a button (0: the last one), a file.
+    pub answers: VecDeque<u32>,
+    pub chosen: Option<(String, String)>,
+    /// What the requesters showed.
+    pub asked: Vec<String>,
+    /// Icons: path in small letters and its tool types.
+    pub icons: HashMap<String, Vec<String>>,
+    /// Started from the Workbench with these files (directory, name); the first is the program.
+    pub icon_args: Vec<(String, String)>,
     /// Name of the command.
     pub name: String,
     pub dirs: Vec<String>,
@@ -519,6 +580,21 @@ impl Amiga {
             workbench: None,
             menus: 0,
             open_fonts: 0,
+            open_libs: 0,
+            gadgets: vec![],
+            window_flags: 0,
+            told: 0,
+            win: WINDOW,
+            blocked: (false, false),
+            late: VecDeque::new(),
+            behind_it: vec![],
+            title: String::new(),
+            pens: 0,
+            answers: VecDeque::new(),
+            chosen: None,
+            asked: vec![],
+            icons: HashMap::new(),
+            icon_args: vec![],
             name: "".into(),
             dirs: vec![],
             disk_full: usize::MAX,
@@ -726,6 +802,213 @@ impl Amiga {
         self.item(n).1
     }
 
+    /// A message of the window.
+    fn tell(&mut self, class: u32, code: i32, address: u32) {
+        self.told += 1;
+        let m = MESSAGES + 0x2000 + self.told % 128 * 64;
+        self.bus.put(m + 20, class);
+        self.bus.set16(m + 24, code as u16);
+        self.bus.set16(m + 26, 0);
+        self.bus.put(m + 28, address);
+        self.messages.push_back(m);
+    }
+    pub fn libraries_open(&self) -> i32 {
+        self.open_libs + self.open_fonts
+    }
+    /// What is in a field.
+    pub fn field(&self, g: &Gadget) -> String {
+        self.cstr(self.bus.long(self.bus.long(g.at + 34)))
+    }
+    pub fn has_window(&self) -> bool {
+        self.bus.system.as_ref().is_some_and(|s| s.top == 0)
+    }
+    pub fn window_title(&self) -> String {
+        self.title.clone()
+    }
+    pub fn close_window(&mut self) {
+        self.tell(0x200, 0, self.win);
+    }
+    /// The user makes the window another size inside.
+    pub fn size_window(&mut self, w: usize, h: usize) {
+        assert!(self.window_flags & 1 != 0, "it has no size gadget");
+        self.new_window(w + 8, h + 13);
+        self.tell(2, 0, self.win);
+    }
+    /// A window opens in front of the one that is there.
+    fn window_in_front(&mut self) {
+        let Some(system) = self.bus.system.take() else { return };
+        assert!(system.top == 0 && self.behind_it.len() < 3);
+        self.behind_it.push(Behind { system, gadgets: std::mem::take(&mut self.gadgets), title: self.title.clone(), flags: self.window_flags, blocked: false, busy: false });
+        self.win += 0x200;
+        self.messages.clear();
+    }
+    /// The window behind the dialog gets another size.
+    pub fn size_behind(&mut self, w: usize, h: usize) {
+        let now = (self.bus.system.take(), std::mem::take(&mut self.behind_it), std::mem::take(&mut self.messages));
+        self.win -= 0x200;
+        self.new_window(w + 8, h + 13);
+        self.tell(2, 0, self.win);
+        self.win += 0x200;
+        let new = self.bus.system.take().unwrap();
+        (self.bus.system, self.behind_it) = (now.0, now.1);
+        self.late = std::mem::replace(&mut self.messages, now.2);
+        let last = self.behind_it.last_mut().unwrap();
+        last.system = System { colours: last.system.colours.clone(), ..new };
+    }
+    pub fn dialogs(&self) -> usize {
+        self.behind_it.len()
+    }
+    fn new_window(&mut self, w: usize, h: usize) {
+        let mut s = System::new(w, h);
+        (s.top, s.border) = (0, (4, 11));
+        s.text = vec![vec![b' '; (w - 8) / 8]; (h - 13) / 8];
+        for (i, c) in [[170, 170, 170], [0, 0, 0], [255, 255, 255], [102, 136, 187]].into_iter().enumerate() {
+            s.colours[i] = c;
+        }
+        if let Some(b) = self.behind_it.last() {
+            s.colours = b.system.colours.clone();
+        }
+        for y in 0..h {
+            for x in 0..w {
+                if x < 4 || x >= w - 4 || y < 11 || y >= h - 2 {
+                    s.px[y * w + x] = 3;
+                }
+            }
+        }
+        self.bus.system = Some(s);
+        self.bus.put(self.win + 46, SCREEN + 0x100);
+        self.bus.set16(self.win + 8, w as u16);
+        self.bus.set16(self.win + 10, h as u16);
+        self.bus.put(self.win + 54, 0x040b0402);
+        self.bus.put(self.win + 82, 0x75a);
+        self.bus.put(self.win + 86, self.win + 200);
+        self.bus.put(self.win + 50, self.win + 0x100);
+    }
+    /// Use a gadget: a button, or what the user makes of the others.
+    pub fn use_gadget(&mut self, text: &str, value: i32) {
+        let i = self.gadgets.iter().position(|g| g.kind != 0 && (g.text == text || g.id.to_string() == text)).unwrap_or_else(|| panic!("no gadget {text}"));
+        let g = &mut self.gadgets[i];
+        assert!(!g.disabled && g.shown);
+        g.value = value;
+        let (at, kind) = (g.at, g.kind);
+        if kind == 2 {
+            self.bus.set16(at + 12, if value != 0 { 0x80 } else { 0 });
+        }
+        if kind == 11 || kind == 9 {
+            self.tell(0x10, value, at);
+        }
+        if kind == 5 {
+            return self.tell(0x20, value, at);
+        }
+        self.tell(0x40, value, at);
+    }
+    /// Type into a field.
+    pub fn fill_field(&mut self, id: u16, text: &str) {
+        let at = self.gadgets.iter().find(|g| g.id == id && (g.kind == 12 || g.kind == 3)).unwrap().at;
+        self.set_field(at, text);
+        self.tell(0x40, 0, at);
+    }
+    fn set_field(&mut self, at: u32, text: &str) {
+        let b = self.bus.long(self.bus.long(at + 34)) as usize;
+        self.bus.ram[b..][..text.len()].copy_from_slice(text.as_bytes());
+        self.bus.ram[b + text.len()] = 0;
+    }
+    fn gadget_tags(&mut self, i: usize, mut t: u32) {
+        while self.bus.long(t) != 0 {
+            let (tag, v) = (self.bus.long(t), self.bus.long(t + 4));
+            let kind = self.gadgets[i].kind;
+            match (kind, tag) {
+                (2, 0x80080004) => {
+                    self.gadgets[i].value = v as i32;
+                    let at = self.gadgets[i].at;
+                    self.bus.set16(at + 12, if v != 0 { 0x80 } else { 0 });
+                }
+                (12, 0x8008002d) => {
+                    let s = self.cstr(v);
+                    self.set_field(self.gadgets[i].at, &s);
+                }
+                (3, 0x8008002f) => self.set_field(self.gadgets[i].at, &(v as i32).to_string()),
+                (3, 0x80080030) => assert!((1..=11).contains(&v)),
+                (9, 0x80080016) => self.gadgets[i].range.1 = v as i32,
+                (9, 0x80080017) => self.gadgets[i].range.0 = v as i32,
+                (9, 0x80080015) => self.gadgets[i].value = v as i32,
+                (9, 0x80030016) | (5, 0x8008003d) => {}
+                (9, 0x8008003b) => assert!(v == 16 || v == 10),
+                (9, 0x80031001) => assert_eq!(v, if self.gadgets[i].place[3] > self.gadgets[i].place[2] { 2 } else { 1 }),
+                (5, 0x8008000a) => self.gadgets[i].value = v as i32,
+                (12, 0x8008002e) => assert!((1..=127).contains(&v)),
+                (11, 0x80080026) => self.gadgets[i].range.0 = v as i32,
+                (11, 0x80080027) => self.gadgets[i].range.1 = v as i32,
+                (11, 0x80080028) | (7, 0x8008000f) | (4, 0x80080036) => self.gadgets[i].value = v as i32,
+                (11, 0x80080029..=0x8008002b | 0x80030016) | (4, 0x80080005 | 0x80080035) => {}
+                (7, 0x8008000e) | (5, 0x80080009) => {
+                    let mut p = v;
+                    while self.bus.long(p) != 0 {
+                        let s = self.cstr(self.bus.long(p));
+                        self.gadgets[i].labels.push(s);
+                        p += 4;
+                    }
+                }
+                (4, 0x80080006) => {
+                    self.gadgets[i].labels.clear();
+                    if v != u32::MAX {
+                        let (mut n, mut last) = (self.bus.long(v), v);
+                        while self.bus.long(n) != 0 {
+                            assert_eq!(self.bus.long(n + 4), last, "a broken list");
+                            let s = self.cstr(self.bus.long(n + 10));
+                            self.gadgets[i].labels.push(s);
+                            (last, n) = (n, self.bus.long(n));
+                        }
+                        assert_eq!((n, self.bus.long(v + 8)), (v + 4, last), "a broken list");
+                    }
+                }
+                (_, 0x8003000e) => self.gadgets[i].disabled = v != 0,
+                x => panic!("a gadget with {x:x?}"),
+            }
+            t += 8;
+        }
+    }
+    /// Frames and texts, about as gadtools draws them.
+    fn draw_gadgets(&mut self) {
+        for i in 0..self.gadgets.len() {
+            self.gadgets[i].shown = true;
+            let g = &self.gadgets[i];
+            if g.kind == 0 {
+                continue;
+            }
+            let [x, y, w, h] = g.place;
+            let lines: Vec<(i32, i32, String)> = match g.kind {
+                1 => vec![(x + (w - g.text.len() as i32 * 8) / 2, y + (h - 8) / 2, g.text.clone())],
+                2 => vec![(x + w + 8, y + 2, g.text.clone()), (x + 9, y + 2, if g.value != 0 { "x" } else { "" }.into())],
+                5 => g.labels.iter().enumerate().map(|(i, l)| (x + 25, y + 1 + i as i32 * 12, format!("{l}{}", if i as i32 == g.value { " <" } else { "" }))).collect(),
+                9 => vec![],
+                12 | 3 => vec![(x + 5, y + 3, self.cstr(self.bus.long(self.bus.long(g.at + 34))))],
+                7 => vec![(x + 24, y + 3, g.labels[g.value as usize].clone())],
+                11 => vec![(x + w + 8, y + 2, g.value.to_string())],
+                _ => g.labels.iter().take(h as usize / 8).enumerate().map(|(i, l)| (x + 4, y + 2 + i as i32 * 8, l.clone())).collect(),
+            };
+            let h = if g.kind == 5 { g.labels.len() as i32 * 12 } else { h };
+            let knob = (g.kind == 11).then(|| x + 2 + (w - 8) * (g.value - g.range.0) / (g.range.1 - g.range.0).max(1));
+            let s = self.bus.system.as_mut().unwrap();
+            for i in 0..w {
+                s.set(x + i, y, 2);
+                s.set(x + i, y + h - 1, 1);
+            }
+            for i in 0..h {
+                s.set(x, y + i, 2);
+                s.set(x + w - 1, y + i, 1);
+                (0..4).for_each(|j| if let Some(k) = knob { s.set(k + j, y + i, 1) });
+            }
+            let (pen, text) = (s.pen, s.text.clone());
+            s.pen = (1, 0, 0);
+            for (x, y, l) in lines {
+                s.at = (x, y + 6);
+                s.letters(l.as_bytes());
+            }
+            (s.pen, s.text) = (pen, text);
+        }
+    }
+
     fn library_call(&mut self, base: u32, off: u32) {
         let d = |i| self.cpu.d(i);
         let a = |i| self.cpu.a(i);
@@ -747,7 +1030,19 @@ impl Amiga {
                     "dos.library" => DOS,
                     "graphics.library" => GFX,
                     "intuition.library" => INTUI,
+                    "gadtools.library" | "asl.library" if self.workbench.is_none() => 0,
+                    "gadtools.library" => GADTOOLS,
+                    "asl.library" => ASL,
+                    "icon.library" => ICON,
                     _ => panic!("unknown library {n}"),
+                };
+                if [GADTOOLS, ASL, ICON].contains(&r) {
+                    self.open_libs += 1;
+                }
+            }
+            (EXEC, 414) => {
+                if [GADTOOLS, ASL, ICON].contains(&a(1)) {
+                    self.open_libs -= 1;
                 }
             }
             (EXEC, 168) => {
@@ -800,7 +1095,7 @@ impl Amiga {
                     c => panic!("unknown input.device command {c}"),
                 }
             }
-            (EXEC, 132 | 138 | 336 | 414 | 450) => {}
+            (EXEC, 132 | 138 | 336 | 450) => {}
             (GFX, 456) => {
                 assert!(!self.bus.owned, "OwnBlitter twice");
                 self.bus.owned = true;
@@ -823,13 +1118,29 @@ impl Amiga {
                 r = SCREEN + 0x300;
             }
             (GFX, 78) => self.open_fonts -= 1,
+            (GFX, 840) => {
+                // the colours are the pens from 4 on
+                let v = [d(1), d(2), d(3)].map(|v| (v >> 24) as u8);
+                r = 4 + self.pens as u32;
+                self.pens += 1;
+                self.bus.system.as_mut().unwrap().colours[r as usize] = v;
+            }
+            (GFX, 948) => {
+                assert!(d(0) >= 4);
+                self.pens -= 1;
+            }
+            (GFX, 582) => r = [0x05a, 0xfff, 0x002, 0xf80][d(0) as usize],
+            (GFX, 318) => {
+                let s = self.bus.system.as_ref().unwrap();
+                r = s.px[(d(1) as usize + s.top) * s.w + d(0) as usize] as u32;
+            }
             (GFX, 792) => r = 0x29000,
             (GFX, 960) => {
                 assert_eq!(d(1), 4);
                 r = self.workbench.unwrap().2;
             }
             (GFX, 66 | 342 | 348 | 354 | 240 | 246 | 306 | 396 | 60) => {
-                assert_eq!(a(1), WINDOW + 0x100, "not the RastPort of the window");
+                assert_eq!(a(1), self.win + 0x100, "not the RastPort of the window");
                 let text = if off == 60 { self.bus.ram[a(0) as usize..][..d(0) as usize].to_vec() } else { vec![] };
                 let v: Vec<i32> = (0..6).map(|i| self.cpu.d(i) as i16 as i32).collect();
                 let s = self.bus.system.as_mut().expect("no screen");
@@ -853,8 +1164,9 @@ impl Amiga {
                                 s.set(x, y, s.pen.0);
                             }
                         }
-                        for y in (v[1] + 7) / 8..(v[3] + 1) / 8 {
-                            for x in (v[0] + 7) / 8..(v[2] + 1) / 8 {
+                        let (l, t) = s.border;
+                        for y in (v[1] - t + 7) / 8..(v[3] - t + 1) / 8 {
+                            for x in (v[0] - l + 7) / 8..(v[2] - l + 1) / 8 {
                                 if let Some(p) = s.text.get_mut(y as usize).and_then(|l| l.get_mut(x as usize)) {
                                     *p = b' ';
                                 }
@@ -862,16 +1174,17 @@ impl Amiga {
                         }
                     }
                     396 => {
-                        assert_eq!((v[0], v[1] % 8, v[3] % 8, (v[5] + 1) % 8), (0, 0, 0, 0));
+                        let (l, t) = s.border;
+                        assert_eq!((v[0], v[1] % 8, (v[3] - t) % 8, (v[5] - t + 1) % 8, v[2]), (0, 0, 0, 0, l));
                         let (old, text) = (s.px.clone(), s.text.clone());
                         for y in v[3]..=v[5] {
                             let from = y + v[1];
                             for x in v[2]..=v[4] {
-                                let c = if (v[3]..=v[5]).contains(&from) { old[(from as usize + BAR) * s.w + x as usize] } else { s.pen.1 };
+                                let c = if (v[3]..=v[5]).contains(&from) { old[(from as usize + s.top) * s.w + x as usize] } else { s.pen.1 };
                                 s.set(x, y, c);
                             }
-                            if y % 8 == 0 {
-                                s.text[y as usize / 8] = if (v[3]..=v[5]).contains(&from) { text[from as usize / 8].clone() } else { vec![b' '; s.w / 8] };
+                            if (y - t) % 8 == 0 {
+                                s.text[(y - t) as usize / 8] = if (v[3]..=v[5]).contains(&from) { text[(from - t) as usize / 8].clone() } else { vec![b' '; text[0].len()] };
                             }
                         }
                     }
@@ -915,22 +1228,243 @@ impl Amiga {
                 r = SCREEN;
                 self.new_screen(w, h);
             }
+            (INTUI, 210) => {
+                r = SCREEN + 0x100;
+                self.bus.set16(r + 12, 640);
+                self.bus.set16(r + 14, 256);
+                self.bus.ram[r as usize + 189] = 2;
+            }
+            (INTUI, 690) => {
+                r = DRAWINFO;
+                self.bus.put(DRAWINFO + 4, DRAWINFO + 16);
+                for (i, p) in [0, 1, 1, 2, 1, 3, 1, 0, 2, 1, 2, 1].into_iter().enumerate() {
+                    self.bus.set16(DRAWINFO + 16 + i as u32 * 2, p);
+                }
+            }
+            (INTUI, 696) => assert_eq!(a(1), DRAWINFO),
+            (INTUI, 606) => {
+                let (mut t, mut w, mut h) = (a(1), 0, 0);
+                self.window_in_front();
+                while self.bus.long(t) != 0 {
+                    let v = self.bus.long(t + 4);
+                    match self.bus.long(t) - 0x80000063 {
+                        1 | 2 => assert!(v < 10000),
+                        7 => assert_eq!(v, 0x75a),
+                        8 => self.window_flags = v,
+                        11 => self.title = self.cstr(v),
+                        0x13 => w = v,
+                        0x14 => h = v,
+                        0x16 | 0x2d | 0x30 => {}
+                        x => panic!("unknown window tag {x:x}"),
+                    }
+                    t += 8;
+                }
+                if self.behind_it.is_empty() {
+                    self.menus = 0;
+                }
+                self.new_window(w as usize + 8, h as usize + 13);
+                r = self.win;
+            }
+            (INTUI, 204) if self.bus.w16(a(0) + 46) == 1 => {
+                let n = a(0);
+                self.window_in_front();
+                self.window_flags = self.bus.long(n + 14);
+                self.title = self.cstr(self.bus.long(n + 26));
+                if self.behind_it.is_empty() {
+                    self.menus = 0;
+                }
+                self.new_window(self.bus.w16(n + 4) as usize, self.bus.w16(n + 6) as usize);
+                r = self.win;
+            }
+            (INTUI, 276) => {
+                assert_eq!((a(0), a(2)), (self.win, u32::MAX));
+                self.title = self.cstr(a(1));
+            }
+            (INTUI, 318) => {
+                assert!(d(0) <= d(2) && d(1) <= d(3));
+                r = 1;
+            }
+            (INTUI, 150) => assert_eq!(d(0) & 0x75a, 0x75a),
+            (INTUI, 438) => {
+                assert_eq!((a(0), a(1)), (self.win, self.gadgets[0].at));
+            }
+            (INTUI, 444) => assert_eq!((a(0), a(1)), (self.win, self.gadgets[0].at)),
+            (INTUI, 432) => {
+                assert_eq!((a(0), a(1)), (self.gadgets[0].at, self.win));
+                self.draw_gadgets();
+            }
+            (INTUI, 462) => {
+                assert!(self.gadgets.iter().any(|g| g.at == a(0) && (g.kind == 12 || g.kind == 3) && g.shown));
+            }
+            (INTUI, 588) => {
+                let e = a(1);
+                let text = self.cstr(self.bus.long(a(3)));
+                let buttons = self.cstr(self.bus.long(e + 16));
+                assert_eq!((self.bus.long(e), self.cstr(self.bus.long(e + 12)).as_str()), (20, "%s"));
+                self.asked.push(format!("{text} [{buttons}]"));
+                r = self.answers.pop_front().expect("nobody answers the requester");
+            }
+            (GADTOOLS, 126) => r = GADTOOLS + 4,
+            (GADTOOLS, 132) => assert_eq!(a(0), GADTOOLS + 4),
+            (GADTOOLS, 114) => {
+                assert!(self.gadgets.is_empty());
+                let p = a(0);
+                r = self.alloc(224);
+                self.bus.put(p, r);
+                self.gadgets.push(Gadget { at: r, kind: 0, id: 0, place: [0; 4], text: "".into(), labels: vec![], value: 0, range: (0, 0), disabled: false, shown: false });
+            }
+            (GADTOOLS, 30) => {
+                let (kind, n, tags) = (d(0), a(1), a(2));
+                assert_eq!((a(0), self.bus.long(n + 22)), (self.gadgets.last().unwrap().at, GADTOOLS + 4));
+                r = self.alloc(224);
+                self.bus.set16(r + 12, 0);
+                self.bus.set16(r + 38, self.bus.w16(n + 16));
+                self.bus.put(r + 34, r + 48);
+                self.bus.put(r + 48, r + 90);
+                self.bus.ram[r as usize + 90] = 0;
+                let t = self.bus.long(n + 8);
+                let place = [0, 2, 4, 6].map(|i| self.bus.w16(n + i) as i16 as i32);
+                let text = if t == 0 { "".into() } else { self.cstr(t) };
+                self.gadgets.push(Gadget { at: r, kind, id: self.bus.w16(n + 16), place, text, labels: vec![], value: -1, range: (0, 0), disabled: false, shown: false });
+                self.gadget_tags(self.gadgets.len() - 1, tags);
+            }
+            (GADTOOLS, 36) => {
+                assert_eq!(a(0), self.gadgets[0].at);
+                for g in std::mem::take(&mut self.gadgets) {
+                    self.free(g.at, 224);
+                }
+            }
+            (GADTOOLS, 42) => {
+                let i = self.gadgets.iter().position(|g| g.at == a(0)).expect("GT_SetGadgetAttrs of nothing");
+                self.gadget_tags(i, a(3));
+                if self.gadgets[i].shown {
+                    self.draw_gadgets();
+                }
+            }
+            (GADTOOLS, 72) => {
+                assert_eq!(a(0), self.win + 200);
+                r = self.messages.pop_front().unwrap_or(0);
+                self.unreplied += (r != 0) as u32;
+            }
+            (GADTOOLS, 78) => self.unreplied -= 1,
+            (GADTOOLS, 84) => {}
+            (ASL, 48) => {
+                let (mut t, mut text) = (a(0), vec![]);
+                while self.bus.long(t) != 0 {
+                    let v = self.bus.long(t + 4);
+                    text.push(match self.bus.long(t) - 0x80080000 {
+                        1 | 8 | 9 => self.cstr(v),
+                        20 => format!("{v}"),
+                        2 => "".into(),
+                        x => panic!("unknown tag of asl {x}"),
+                    });
+                    t += 8;
+                }
+                self.asked.push(text.join("|"));
+                r = self.alloc(512);
+                self.bus.put(r + 4, r + 100);
+                self.bus.put(r + 8, r + 250);
+            }
+            (ASL, 60) => {
+                if let Some((dir, file)) = self.chosen.take() {
+                    for (at, s) in [(250, dir), (100, file)] {
+                        let p = (a(0) + at) as usize;
+                        self.bus.ram[p..][..s.len()].copy_from_slice(s.as_bytes());
+                        self.bus.ram[p + s.len()] = 0;
+                    }
+                    r = 1;
+                }
+            }
+            (ASL, 54) => self.free(a(0), 512),
+            (ICON, 78) => {
+                let n = self.cstr(a(0));
+                let key = n.rsplit([':', '/']).next().unwrap().to_ascii_lowercase();
+                if self.icons.contains_key(&key) {
+                    r = self.alloc(128);
+                    let i = self.icons.keys().position(|k| *k == key).unwrap() as u32;
+                    self.bus.put(r + 54, 0x1000 + i);
+                }
+            }
+            (ICON, 90) => self.free(a(0), 128),
+            (ICON, 96) => {
+                let want = self.cstr(a(1)).to_ascii_lowercase();
+                let types = self.icons.values().nth((a(0) - 0x1000) as usize).unwrap();
+                let found = types.iter().find_map(|t| {
+                    let (k, v) = t.split_once('=').unwrap_or((t, ""));
+                    (k.to_ascii_lowercase() == want).then(|| v.to_string())
+                });
+                if let Some(v) = found {
+                    r = 0x15800;
+                    self.bus.ram[r as usize..][..v.len()].copy_from_slice(v.as_bytes());
+                    self.bus.ram[r as usize + v.len()] = 0;
+                }
+            }
+            (DOS, 96) => {
+                let p = self.locks[&d(1)].clone();
+                r = self.lock(p);
+            }
+            (DOS, 882) => {
+                let mut dir = self.cstr(d(1));
+                if !dir.is_empty() && !dir.ends_with([':', '/']) {
+                    dir.push('/');
+                }
+                dir += &self.cstr(d(2));
+                assert!(dir.len() < d(3) as usize);
+                let p = d(1) as usize;
+                self.bus.ram[p..][..dir.len()].copy_from_slice(dir.as_bytes());
+                self.bus.ram[p + dir.len()] = 0;
+                r = 1;
+            }
+            (DOS, 126) => {}
             (INTUI, 204) => {
                 let s = self.bus.system.as_ref().unwrap();
                 assert_eq!((self.bus.long(a(0) + 10), self.bus.long(a(0) + 30)), (0x508, SCREEN));
                 assert_eq!((self.bus.w16(a(0) + 2) as usize, self.bus.w16(a(0) + 6) as usize), (BAR, s.h - BAR));
-                self.bus.put(WINDOW + 86, WINDOW + 200);
-                self.bus.put(WINDOW + 50, WINDOW + 0x100);
-                self.bus.put(WINDOW + 12, 0);
-                r = WINDOW;
+                self.bus.put(self.win + 86, self.win + 200);
+                self.bus.put(self.win + 50, self.win + 0x100);
+                self.bus.put(self.win + 12, 0);
+                r = self.win;
             }
+            (INTUI, 72) if !self.behind_it.is_empty() => {
+                assert_eq!((a(0), self.unreplied, self.gadgets.len()), (self.win, 0, 0));
+                self.bus.put(self.win + 86, 0);
+                self.win -= 0x200;
+                let b = self.behind_it.pop().unwrap();
+                (self.bus.system, self.gadgets, self.window_flags) = (Some(b.system), b.gadgets, b.flags);
+                self.title = b.title;
+                self.blocked = (b.blocked, b.busy);
+                self.messages = std::mem::take(&mut self.late);
+            }
+            (INTUI, 240) => {
+                assert_eq!(a(1), self.win - 0x200);
+                self.behind_it.last_mut().unwrap().blocked = true;
+                r = 1;
+            }
+            (INTUI, 120) => {
+                assert_eq!((a(1), self.blocked.0), (self.win, true));
+                self.blocked.0 = false;
+            }
+            (INTUI, 816) => {
+                if self.bus.long(a(1)) == 0 {
+                    assert_eq!(a(0), self.win);
+                    self.blocked.1 = false;
+                } else {
+                    assert_eq!((a(0), self.bus.long(a(1)), self.bus.long(a(1) + 4), self.bus.long(a(1) + 8)), (self.win - 0x200, 0x80000098, 1, 0));
+                    self.behind_it.last_mut().unwrap().busy = true;
+                }
+            }
+            (INTUI, 450) => assert_eq!((a(0), self.blocked), (self.win, (false, false))),
             (INTUI, 72) => {
-                assert_eq!((a(0), self.unreplied, self.menus), (WINDOW, 0, 0));
-                self.bus.put(WINDOW + 86, 0);
+                assert_eq!((a(0), self.unreplied, self.menus, self.pens), (self.win, 0, 0, 0));
+                assert!(self.gadgets.is_empty());
+                if self.bus.system.as_ref().unwrap().top == 0 {
+                    self.bus.system = None;
+                }
+                self.bus.put(self.win + 86, 0);
                 self.messages.clear();
             }
             (INTUI, 66) => {
-                assert_eq!((a(0), self.bus.long(WINDOW + 86)), (SCREEN, 0));
+                assert_eq!((a(0), self.bus.long(self.win + 86)), (SCREEN, 0));
                 self.bus.system = None;
             }
             (INTUI, 246) => self.behind = true,
@@ -941,8 +1475,12 @@ impl Amiga {
             (INTUI, 54) => self.menus = 0,
             (INTUI, 144) => r = self.item(d(0)).0,
             (INTUI, 390) => {}
+            (EXEC, 384) => assert!(!self.icon_args.is_empty()),
+            (EXEC, 372) if a(0) == TASK + 92 => r = 0x15900,
+            (EXEC, 378) if a(1) == 0x15900 => {}
+            (EXEC, 318) => assert_eq!(d(0), 1),
             (EXEC, 372) => {
-                assert_eq!(a(0), WINDOW + 200);
+                assert_eq!(a(0), self.win + 200);
                 r = self.messages.pop_front().unwrap_or(0);
                 self.unreplied += (r != 0) as u32;
             }
@@ -1130,8 +1668,11 @@ impl Amiga {
 
     fn step(&mut self) {
         let pc = self.cpu.pc;
-        for b in [EXEC, DOS, GFX, DEV, INTUI] {
-            if (b - 0x800..b).contains(&pc) {
+        for b in [EXEC, DOS, GFX, DEV, INTUI, GADTOOLS, ASL, ICON] {
+            if (b - 0x700..b).contains(&pc) {
+                if (b, b - pc) == (EXEC, 318) && self.messages.is_empty() {
+                    return; // Wait
+                }
                 self.library_call(b, b - pc);
                 let sp = self.cpu.sp();
                 let back = self.bus.long(sp);
@@ -1171,13 +1712,13 @@ impl Amiga {
             }
         }
         // one at a time, so that no event waits when the program is through with them
-        if self.bus.system.is_some() && self.bus.long(WINDOW + 86) != 0 && self.messages.is_empty() {
+        if self.bus.system.is_some() && self.bus.long(self.win + 86) != 0 && self.messages.is_empty() {
             if let Some((class, code, q, x, y)) = self.events.pop_front() {
-                let (w, h) = self.bus.system.as_ref().map(|s| (s.w, s.h - BAR)).unwrap();
-                let mx = (self.bus.w16(WINDOW + 14) as i32 + x as i32 * 2).clamp(0, w as i32 - 1);
-                let my = (self.bus.w16(WINDOW + 12) as i32 + y as i32).clamp(0, h as i32 - 1);
-                self.bus.set16(WINDOW + 14, mx as u16);
-                self.bus.set16(WINDOW + 12, my as u16);
+                let (w, h) = self.bus.system.as_ref().map(|s| (s.w, s.h - s.top)).unwrap();
+                let mx = (self.bus.w16(self.win + 14) as i32 + x as i32 * 2).clamp(0, w as i32 - 1);
+                let my = (self.bus.w16(self.win + 12) as i32 + y as i32).clamp(0, h as i32 - 1);
+                self.bus.set16(self.win + 14, mx as u16);
+                self.bus.set16(self.win + 12, my as u16);
                 if class != 2 || code != 0 {
                     let m = MESSAGES + self.frames % 128 * 64;
                     self.bus.put(m + 20, [0, 0x400, 8, 0x100][class as usize]);
@@ -1203,6 +1744,18 @@ impl Amiga {
         let name = self.name.clone();
         self.bus.ram[CLI as usize + 64] = name.len() as u8;
         self.bus.ram[CLI as usize + 65..][..name.len()].copy_from_slice(name.as_bytes());
+        if !self.icon_args.is_empty() {
+            self.bus.put(TASK + 172, 0);
+            self.bus.put(0x15900 + 28, self.icon_args.len() as u32);
+            self.bus.put(0x15900 + 36, 0x15940);
+            for (i, (dir, name)) in self.icon_args.clone().into_iter().enumerate() {
+                let (at, text) = (0x15940 + i as u32 * 8, 0x15a00 + i as u32 * 32);
+                let lock = self.lock(self.full(&dir));
+                self.bus.put(at, lock);
+                self.bus.put(at + 4, text);
+                self.bus.ram[text as usize..][..name.len()].copy_from_slice(name.as_bytes());
+            }
+        }
         let pc = self.load(exe).expect("not an executable");
         self.start_hunks = self.allocated.len();
         self.cpu.reset(&mut self.bus);

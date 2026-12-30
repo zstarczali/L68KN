@@ -469,9 +469,12 @@ fn manual() {
     for b in blocks {
         let exe = compile(Path::new("../examples/manual.l68kn"), Some(b)).unwrap_or_else(|e| panic!("{e:?} in\n{b}")).exe;
         let mut a = Amiga::new(true);
+        if b.contains("open_window") || b.contains("ask_") {
+            a.workbench = WORKBENCH;
+        }
         a.start(&exe, "\n");
         for _ in 0..20 {
-            a.keys("esc");
+            if a.has_window() { a.close_window() } else { a.keys("esc") }
             if let Some(r) = a.run(60) {
                 assert_eq!(r, 0, "{b}");
                 break;
@@ -1017,7 +1020,7 @@ fn selfhost_same_program() {
 fn selfhost_editor() {
     let files: Vec<_> = std::fs::read_dir("../selfhost").unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".l68kn")).collect();
     let files: Vec<_> = files.iter().map(|n| (n.as_str(), file(&format!("selfhost/{n}")))).collect();
-    for n in ["ide.l68kn", "paint.l68kn", "map.l68kn"] {
+    for n in ["ide.l68kn", "paint.l68kn", "map.l68kn", "window.l68kn"] {
         let a = native(&files, &format!("{n} out"));
         assert!(a.files.contains_key("out"), "{}", a.output);
         assert!(a.files["out"] == compile(&Path::new("../selfhost").join(n), None).unwrap().exe, "different programs");
@@ -2456,4 +2459,590 @@ fn site_pictures() {
     settle(&mut a);
     a.run(500);
     shot(&mut a, "error");
+}
+
+// ---------------------------------------------------------------- programs for the Workbench
+
+const WORKBENCH: Option<(u16, u16, u32)> = Some((640, 256, 2));
+
+fn app(source: &str, setup: impl Fn(&mut Amiga)) -> Amiga {
+    let exe = compile_text(source);
+    let mut a = Amiga::new(false);
+    a.workbench = WORKBENCH;
+    setup(&mut a);
+    a.start(&exe, "\n");
+    a
+}
+fn compile_text(source: &str) -> Vec<u8> {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let p = std::env::temp_dir().join(format!("l68kn-{}-{}.l68kn", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    std::fs::write(&p, source).unwrap();
+    let exe = compile(&p, None).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    std::fs::remove_file(p).unwrap();
+    exe
+}
+fn row(a: &Amiga, n: usize) -> String {
+    a.bus.system.as_ref().expect("no window").line(n)
+}
+fn ended(a: &mut Amiga, code: u32) {
+    assert_eq!(a.run(300), Some(code));
+    assert_eq!(a.allocated.len(), a.start_hunks, "it leaks");
+    assert_eq!((a.bus.wild, a.libraries_open()), (None, 0));
+}
+
+#[test]
+fn window_with_gadgets() {
+    let mut a = app(
+        r#"
+menu_add("Project")
+menu_item("Quit", 600)
+window_sizes(200, 100, 400, 200)
+print(open_window("A window", 320, 150))
+add_button(700, 8, 100, 80, "OK")
+add_checkbox(701, 100, 100, "Loud", true)
+add_field(702, 8, 80, 120, "Zsolt", 20)
+add_slider(703, 8, 120, 120, 0, 64, 20)
+add_choice(704, 136, 80, 100, "Red|Green|Blue", 1)
+add_list(705, 210, 4, 104, 60)
+for i = 1, 12 do gadget_add_line(705, "Line " .. i) end
+long e = 0
+repeat
+    e = wait_key()
+    if e == 706 then
+        gadget_clear_lines(705)
+        gadget_add_line(705, "one")
+        gadget_set(705, 0)
+        gadget_set(701, 1)
+        gadget_set(703, 7)
+        gadget_set(704, 0)
+        gadget_set_text(702, "new")
+        gadget_enable(700, false)
+        gadget_select(702)
+    end
+    if e == 700 then add_button(706, 100, 116, 40, "More") end
+    if e == 707 then gadgets_clear() end
+    if e == WINDOW_SIZE then add_button(707, 0, 0, 40, "None") end
+    at(2, 0)
+    write(e, " ", gadget_value(e), " ", gadget_text(702), " ", gadget_text(704), " ", gadget_text(705), " ", gadget_value(705), " ", gadget_value(703), " ", gadget_value(701), "                    ")
+    at(3, 0)
+    write(screen_width(), " ", screen_height(), " ", text_columns(), "  ")
+until e == 600
+exit(3)
+"#,
+        |_| {},
+    );
+    a.run(60);
+    assert_eq!(row(&a, 0), "true");
+    a.save_png("target/window-gadgets.png");
+    let mut step = |what: &dyn Fn(&mut Amiga), want: &str| {
+        what(&mut a);
+        a.run(60);
+        assert_eq!(row(&a, 2), want);
+    };
+    step(&|a| a.keys("a"), "97 0 Zsolt Green  -1 20 1");
+    step(&|a| a.use_gadget("Loud", 0), "701 0 Zsolt Green  -1 20 0");
+    step(&|a| a.use_gadget("5", 2), "704 2 Zsolt Blue  -1 20 0");
+    step(&|a| a.use_gadget("6", 11), "705 11 Zsolt Blue Line 12 11 20 0");
+    step(&|a| a.use_gadget("4", 33), "703 33 Zsolt Blue Line 12 11 33 0");
+    step(&|a| a.fill_field(3, "somebody else"), "702 0 somebody else Blue Line 12 11 33 0");
+    step(&|a| a.use_gadget("OK", 0), "700 0 somebody else Blue Line 12 11 33 0");
+    step(&|a| a.use_gadget("More", 0), "706 0 new Red one 0 7 1");
+    step(&|a| a.close_window(), "400 0 new Red one 0 7 1");
+    step(&|a| a.size_window(400, 180), "401 0 new Red one 0 7 1");
+    assert_eq!(row(&a, 3), "400 180 50");
+    a.save_png("target/window-size.png");
+    a.use_gadget("None", 0);
+    a.run(60);
+    assert_eq!((row(&a, 2).as_str(), a.gadgets.len()), ("707 0    0 0 0", 0));
+    assert_eq!(a.choose(0, 0), "Quit");
+    ended(&mut a, 3);
+}
+
+/// All that draws stays inside the window (the test Amiga looks at the border) and has the colours it should.
+#[test]
+fn window_drawing() {
+    let mut a = app(
+        r#"
+open_window("Drawing", 160, 96)
+color(5, $ff0000)
+color(6, $00ff00)
+cls(5)
+for i = 0, 40 do
+    line(-30 + i * 7, -20, 200 - i * 5, 130, 1 + i % 3)
+    circle(i * 5, i * 3, 20, 6)
+    fill_circle(160 - i * 5, i * 3, 9, 2)
+    plot(i * 5 - 9, i * 4 - 8, 1)
+end
+fill_ellipse(80, 48, 200, 20, 3)
+fill_triangle(-20, 50, 90, -30, 200, 150, 6)
+rect(-5, -5, 170, 106, 1)
+word xs[3]
+word ys[3]
+for i = 0, 2 do xs[i] = i * 100 ys[i] = i * 60 end
+plot_list(addr(xs), addr(ys), 3, 2)
+color(6, $0000ff)
+fill_rect(150, 90, 50, 50, 6)
+at(11, 15) print("abcdefghijkl")
+scroll_lines(0, 96, 8)
+fill_rect(0, 0, 40, 20, 5)
+plot(3, 4, 6)
+at(20, 0)
+console()
+print(point(3, 4), point(9, 9), point(-1, 0), point(500, 0), screen_width(), screen_height())
+wait_key()
+"#,
+        |_| {},
+    );
+    a.run(200);
+    a.save_png("target/window-drawing.png");
+    assert_eq!(a.output, "6 5 0 0 160 96\n");
+    let (w, _, px) = a.bus.render();
+    let at = |x: usize, y: usize| px[(y + 11) * w + x + 4];
+    assert_eq!((at(3, 4), at(9, 9)), ([0, 0, 255], [255, 0, 0]));
+    a.keys("esc");
+    ended(&mut a, 0);
+}
+
+/// Pictures in a window look like those on a screen of our own, clipped and mirrored too.
+#[test]
+fn window_pictures() {
+    let dir = std::path::Path::new("../examples").canonicalize().unwrap();
+    let picture = dir.join("assets/ball.png");
+    let body = r#"
+draw_image(p, 20, 10)
+draw_image(p, -5, -3)
+draw_image(p, 150, 90)
+draw_image_flip(p, 60, 10, FLIP_X)
+draw_image_flip(p, 100, 10, FLIP_X | FLIP_Y)
+draw_image_part(p, 20, 50, 3, 2, 9, 7)
+draw_image_part(p, 40, 50, -3, 2, 90, 7)
+draw_image_part_flip(p, 60, 60, 3, 2, 9, 7, FLIP_Y)
+ink(3)
+text_at_pixel(3, 41, "Letters")
+text_at_pixel(97, 77, "97,77")
+wait_key()
+exit(0)
+"#;
+    let text = |open: &str| format!("asset p = image(\"{}\")\n{open}\nimage_palette(p)\ncls(1)\n{body}", picture.display());
+    let render = |open: &str| {
+        let mut a = app(&text(open), |_| {});
+        a.run(300);
+        a.save_png(&format!("target/window-pictures-{}.png", open.contains("window")));
+        let (w, _, px) = a.bus.render();
+        let (x0, y0) = if open.contains("window") { (4, 11) } else { (0, 0) };
+        let v: Vec<[u8; 3]> = (0..96).flat_map(|y| (0..160).map(move |x| (x, y))).map(|(x, y)| px[(y + y0) * w + x + x0].map(|c| c >> 4)).collect();
+        a.keys("esc");
+        ended(&mut a, 0);
+        v
+    };
+    let (own, window) = (render("screen(320, 256, 5)"), render("open_window(\"P\", 160, 96)"));
+    let wrong = (0..own.len()).filter(|i| own[*i] != window[*i]).map(|i| (i % 160, i / 160)).collect::<Vec<_>>();
+    assert!(wrong.is_empty(), "{} points, the first is {:?}", wrong.len(), wrong[0]);
+}
+
+#[test]
+fn window_requesters_and_icons() {
+    let mut a = app(
+        r#"
+console()
+print(ask_user("50% of it?", "Yes|Maybe|No"))        -- without a window
+open_window("Ask", 200, 80)
+print(ask_user("a\nb", "Yes|Maybe|No"), ask_user("c", "OK"))
+print(ask_file("Which?", "Work:games/one", false) .. "!")
+print(ask_file("Where?", "name", true) .. "!")
+print(icon_files(), icon_file(1), icon_file(2), icon_file(3) .. "!")
+print(icon_setting("SPEED"), icon_setting("quiet"), icon_setting("nothing") .. "!")
+print(program_name())
+"#,
+        |a| {
+            a.answers.extend([1, 0, 0]);
+            a.chosen = Some(("Work:tunes".into(), "a.mod".into()));
+            a.files.insert("disk:docs/letter".into(), vec![1]);
+            a.files.insert("disk:tools/app".into(), vec![1]);
+            a.icons.insert("app".into(), vec!["Speed=12".into(), "QUIET".into()]);
+            a.icon_args = vec![("disk:tools/".into(), "app".into()), ("disk:docs/".into(), "letter".into()), ("disk:".into(), "x".into())];
+        },
+    );
+    a.run(200);
+    assert_eq!(a.output, "1\n3 1\nWork:tunes/a.mod!\n!\n2 disk:docs/letter disk:x !\n12 yes !\nx\n");
+}
+
+#[test]
+fn example_window() {
+    let mut a = app(&std::fs::read_to_string("../examples/window.l68kn").unwrap(), |a| {
+        a.files.insert("disk:old".into(), b"first\nsecond\n".to_vec());
+        a.icon_args = vec![("disk:".into(), "window".into()), ("disk:".into(), "old".into())];
+    });
+    a.run(100);
+    a.save_png("target/example-window-app.png");
+    assert_eq!(row(&a, 1), " 2 notes");
+    a.fill_field(2, "third");
+    a.run(60);
+    a.use_gadget("4", 1);
+    a.run(20);
+    a.fill_field(2, "top");
+    a.run(60);
+    assert_eq!(row(&a, 1), " 4 notes");
+    a.use_gadget("1", 1);
+    a.run(20);
+    a.use_gadget("Remove", 0);
+    a.run(60);
+    assert_eq!(a.gadgets.iter().find(|g| g.id == 1).unwrap().labels, ["top", "second", "third"]);
+    a.answers.push_back(0);
+    a.close_window();
+    a.run(60);
+    a.answers.push_back(1);
+    a.chosen = Some(("disk:".into(), "new".into()));
+    a.keys("esc");
+    ended(&mut a, 0);
+    assert_eq!(a.files["disk:new"], b"top\nsecond\nthird\n");
+    assert_eq!(a.asked, ["The notes are not saved. [Save|Forget them|Cancel]", "The notes are not saved. [Save|Forget them|Cancel]", "Save the notes as|old|disk:|32|"]);
+}
+
+/// A place in the window (even x) and what the left button does there.
+fn point_at(a: &mut Amiga, x: i16, y: i16) {
+    a.events.push_back((2, 0, 0, -9000, -9000));
+    a.events.push_back((2, 0, 0, (x + 4) / 2, y + 11));
+}
+fn press(a: &mut Amiga, x: i16, y: i16) {
+    point_at(a, x, y);
+    a.events.push_back((2, 0x68, 0, 0, 0));
+    a.events.push_back((2, 0xe8, 0, 0, 0));
+    settle(a);
+}
+
+/// l68win, started by the editor: everything put into a window, saved, compiled, opened again.
+#[test]
+fn window_editor() {
+    let main = "include \"game.win\"\nif not game_open() then exit(5) end\nlong e = wait_key()\nfile_save(\"n\", str(e), 5)\nexit(0)\n";
+    let win = compile(Path::new("../selfhost/window.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe;
+    let mut a = ide_on(false, WORKBENCH, &[("main.l68kn", main)], "main.l68kn");
+    a.files.insert("l68win".into(), win.clone());
+    a.keys("F6");
+    settle(&mut a);
+    a.run(200);
+    assert_eq!((a.window_title().as_str(), a.bus.system.as_ref().unwrap().w), ("My window", 328));
+    // one of each kind, and a second button
+    for (k, x, y) in [(0, 8, 100), (0, 100, 100), (1, 8, 8), (2, 8, 24), (3, 8, 44), (4, 8, 62), (5, 150, 8), (9, 150, 72), (10, 140, 70), (6, 8, 80), (7, 230, 76), (8, 150, 116)] {
+        a.choose(1, k);
+        settle(&mut a);
+        press(&mut a, x, y);
+    }
+    a.save_png("target/window-editor.png");
+    // the second button is moved by the mouse, then made wider at its corner, moved by keys, copied, undone
+    point_at(&mut a, 110, 106);
+    a.events.push_back((2, 0x68, 0, 0, 0));
+    a.events.push_back((2, 0, 0, 10, 4));
+    a.events.push_back((2, 0, 0, 10, 0));
+    a.events.push_back((2, 0xe8, 0, 0, 0));
+    settle(&mut a);
+    a.save_png("target/window-editor-moved.png");
+    point_at(&mut a, 140 + 80, 104 + 14);
+    a.events.push_back((2, 0x68, 0, 0, 0));
+    a.events.push_back((2, 0, 0, 20, 0));
+    a.events.push_back((2, 0xe8, 0, 0, 0));
+    settle(&mut a);
+    a.keys("left up c u");
+    settle(&mut a);
+    // two clicks on the field: its window
+    press(&mut a, 20, 30);
+    a.run(60);
+    point_at(&mut a, 20, 30);
+    for _ in 0..2 {
+        a.events.push_back((2, 0x68, 0, 0, 0));
+        a.events.push_back((2, 0xe8, 0, 0, 0));
+    }
+    settle(&mut a);
+    a.save_png("target/window-editor-form.png");
+    assert_eq!(a.window_title(), "Field");
+    let id = |a: &Amiga, name: &str| a.gadgets.iter().find(|g| g.kind == 12 && a.field(g) == name).unwrap_or_else(|| panic!("no field with {name}")).id;
+    let (name, letters) = (id(&a, "FIELD1"), id(&a, "60"));
+    a.fill_field(name, "Your name");
+    a.fill_field(letters, "20");
+    a.fill_field(id(&a, ""), "say \"hi\"");
+    a.run(30);
+    a.use_gadget("OK", 0);
+    a.run(100);
+    // the title and the size
+    a.keys("w");
+    settle(&mut a);
+    a.fill_field(id(&a, "My window"), "The game");
+    a.save_png("target/window-editor-window.png");
+    let how = a.gadgets.iter().find(|g| g.kind == 5).unwrap().id.to_string();
+    a.use_gadget(&how, 1);
+    a.run(30);
+    a.use_gadget("OK", 0);
+    a.run(100);
+    assert_eq!(a.window_title(), "The game");
+    a.keys("t");
+    settle(&mut a);
+    assert_eq!(a.gadgets.iter().filter(|g| g.kind != 0).count(), 10);
+    a.save_png("target/window-editor-try.png");
+    a.close_window();
+    a.run(100);
+    a.keys("s q");
+    settle(&mut a);
+    a.run(300);
+    let text = String::from_utf8(a.files["game.win"].clone()).unwrap();
+    println!("{text}");
+    for line in [
+        "const BUTTON2 = 601",
+        "function game_open() -> bool",
+        "    window_sizes(320, 128, 9999, 9999)",
+        "    if not open_window(\"The game\", 320, 128) then return false end",
+        "    add_button(BUTTON2, 136, 102, 120, \"Button\")",
+        "    add_checkbox(CHECKBOX1, 8, 8, \"Checkbox\", false)",
+        "    add_field(Yourname, 8, 24, 120, \"say 'hi'\", 20)",
+        "    add_slider(SLIDER1, 8, 44, 120, 0, 100, 50)",
+        "    add_choice(CHOICE1, 8, 62, 120, \"One|Two|Three\", 0)",
+        "    add_list(LIST1, 148, 8, 160, 56)",
+        "    add_number(NUMBER1, 8, 80, 80, 0, 6)",
+        "    add_radio(RADIO1, 228, 76, \"One|Two|Three\", 0)",
+        "    add_scrollbar(SCROLLBAR1, 148, 116, 160, 11, 100, 20, 0)",
+        "    at(9, 18) write(\"Label\")",
+        "    rect(140, 70, 120, 48, 1)",
+    ] {
+        assert!(text.lines().any(|l| l == line), "{line}");
+    }
+    // the editor compiles and runs the program
+    a.keys("C-r");
+    settle(&mut a);
+    a.run(1500);
+    assert_eq!(a.window_title(), "The game");
+    let list = a.gadgets.iter().find(|g| g.kind == 4).unwrap().id.to_string();
+    a.use_gadget(&list, 0);
+    a.run(300);
+    assert_eq!(a.files["n"][0..4], *b"\x03606");
+    // l68win alone, from an icon: what it reads it writes again, with the user's own lines
+    let mut b = Amiga::new(false);
+    b.workbench = WORKBENCH;
+    let own = format!("{text}function mine()\n    print(\"{}\")\nend\n", "x".repeat(300));
+    b.files.insert("disk:game.win".into(), own.clone().into_bytes());
+    b.icon_args = vec![("disk:".into(), "l68win".into()), ("disk:".into(), "game.win".into())];
+    b.start(&win, "\n");
+    b.run(200);
+    b.save_png("target/window-editor-again.png");
+    b.keys("s");
+    b.run(100);
+    b.close_window();
+    ended(&mut b, 1);
+    assert_eq!(String::from_utf8_lossy(&b.files["disk:game.win"]), own);
+}
+
+
+#[test]
+fn example_degrees() {
+    let exe = compile(Path::new("../examples/degrees.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}"));
+    assert!(exe.window && !compile(Path::new("../examples/hello.l68kn"), None).unwrap().window);
+    let mut a = Amiga::new(false);
+    a.workbench = WORKBENCH;
+    a.start(&exe.exe, "\n");
+    a.run(100);
+    let field = |a: &Amiga, id: u16| a.field(a.gadgets.iter().find(|g| g.id == id).unwrap());
+    a.use_gadget("1", 33);
+    a.run(60);
+    assert_eq!((field(&a, 2).as_str(), field(&a, 3).as_str()), ("33", "91"));
+    a.use_gadget("Steps of 5", 1);
+    a.use_gadget("1", -12);
+    a.run(60);
+    assert_eq!((field(&a, 2).as_str(), field(&a, 3).as_str()), ("-10", "14"));
+    a.fill_field(3, "212");
+    a.run(60);
+    assert_eq!((field(&a, 2).as_str(), field(&a, 3).as_str()), ("50", "122"));
+    a.use_gadget("5", 2);
+    a.use_gadget("Note it", 0);
+    a.run(60);
+    assert_eq!(a.gadgets.iter().find(|g| g.kind == 4).unwrap().labels, ["Evening: 50 degrees"]);
+    a.save_png("target/example-degrees-app.png");
+    a.close_window();
+    ended(&mut a, 0);
+    // l68win reads such files and writes the same again
+    for file in ["degrees", "star"] {
+        let text = std::fs::read(format!("../examples/lib/{file}.win")).unwrap();
+        let name = format!("disk:{file}.win");
+        let mut b = Amiga::new(false);
+        b.workbench = WORKBENCH;
+        b.files.insert(name.clone(), text.clone());
+        b.start(&compile(Path::new("../selfhost/window.l68kn"), None).unwrap().exe, &format!("{name}\n"));
+        b.run(200);
+        b.save_png(&format!("target/window-editor-{file}.png"));
+        b.keys("s q");
+        ended(&mut b, 1);
+        assert_eq!(String::from_utf8_lossy(&b.files[&name]).lines().collect::<Vec<_>>(), String::from_utf8_lossy(&text).lines().collect::<Vec<_>>());
+    }
+}
+
+/// A dialog in front of a window, and one in front of that; the window goes on as it was.
+#[test]
+fn window_dialogs() {
+    for workbench in [WORKBENCH, None] {
+        let exe = compile_text(
+            r#"
+menu_add("Project")
+menu_item("Set", 600)
+window_sizes(200, 80, 400, 200)
+open_window("Main", 320, 120)
+color(6, $ff0000)
+fill_rect(0, 60, 40, 20, 6)
+at(1, 1)
+write("before")
+bool full = add_button(700, 8, 100, 80, "OK")
+add_slider(701, 100, 100, 100, 0, 9, 4)
+long e = 0
+long r = 0
+repeat
+    e = wait_key()
+    if e == 600 then
+        ink(3)
+        if not open_dialog("Settings", 240, 100) then exit(9) end
+        ink(1)
+        add_field(700, 8, 4, 100, "a", 9)
+        add_number(701, 8, 20, 100, -12, 6)
+        add_checkbox(702, 8, 36, "On", true)
+        add_slider(703, 8, 50, 100, -5, 5, 1)
+        add_choice(704, 8, 64, 100, "x|y|z", 2)
+        add_radio(705, 120, 4, "one|two|three", 1)
+        add_scrollbar(706, 120, 60, 100, 10, 100, 10, 20)
+        add_scrollbar(707, 224, 4, 14, 50, 100, 10, 0)
+        add_list(708, 120, 72, 80, 26)
+        gadget_add_line(708, "L")
+        add_button(709, 8, 84, 60, "Close")
+        add_button(710, 70, 84, 40, "More")
+        repeat
+            e = wait_key()
+            at(5, 0) write(e, " ", gadget_text(700), " ", gadget_value(701), " ", gadget_text(701), " ", gadget_value(702), gadget_value(703), gadget_value(704), gadget_value(705), " ", gadget_text(705), " ", gadget_value(706), " ", gadget_value(707), "      ")
+            if e == 710 then
+                open_dialog("Third", 100, 40)
+                add_button(700, 8, 8, 60, "Deep")
+                r = wait_key()
+                close_dialog()
+                at(7, 0) write("deep ", r, " ", gadget_text(700))
+                gadget_set(701, 77)
+                gadget_set(705, 0)
+                gadget_set(706, 50)
+                gadget_set_total(706, 60, 5)
+                gadget_select(701)
+            end
+        until e == 709 or e == WINDOW_CLOSE or e == 'x'
+        r = gadget_value(705)
+        close_dialog()
+        write("+", r)
+    end
+    if e == WINDOW_SIZE then
+        at(0, 0)
+        write("size ", screen_width(), " ", screen_height())
+    end
+    if e == 700 or e == 701 then
+        at(3, 1)
+        write("main ", e, " ", gadget_value(701))
+    end
+until e == 'q'
+open_dialog("The end", 100, 30)
+if e ~= 0 then add_button(1, 1, 1, 50, "b") end
+exit(4)
+"#,
+        );
+        let mut a = Amiga::new(false);
+        a.workbench = workbench;
+        a.start(&exe, "\n");
+        a.run(60);
+        let main = a.bus.render();
+        assert_eq!(a.choose(0, 0), "Set");
+        a.run(60);
+        assert_eq!((a.dialogs(), a.window_title().as_str(), a.bus.system.as_ref().unwrap().w), (1, "Settings", 248));
+        if workbench.is_some() {
+            a.save_png("target/window-dialog.png");
+            let step = |a: &mut Amiga, what: &dyn Fn(&mut Amiga), want: &str| {
+                what(a);
+                a.run(60);
+                assert_eq!(row(a, 5), want);
+            };
+            step(&mut a, &|a| a.keys("b"), "98 a -12 -12 1121 two 20 0");
+            step(&mut a, &|a| a.use_gadget("8", 2), "705 a -12 -12 1122 three 20 0");
+            step(&mut a, &|a| a.use_gadget("9", 33), "706 a -12 -12 1122 three 33 0");
+            step(&mut a, &|a| a.use_gadget("10", 7), "707 a -12 -12 1122 three 33 7");
+            step(&mut a, &|a| a.fill_field(4, "123"), "701 a 123 123 1122 three 33 7");
+            step(&mut a, &|a| a.use_gadget("6", -3), "703 a 123 123 1-322 three 33 7");
+            a.use_gadget("More", 0);
+            a.run(60);
+            assert_eq!((a.dialogs(), a.window_title().as_str()), (2, "Third"));
+            a.use_gadget("Deep", 0);
+            a.run(60);
+            assert_eq!((a.dialogs(), a.window_title().as_str(), row(&a, 7).as_str()), (1, "Settings", "deep 700 a"));
+            step(&mut a, &|a| a.keys("c"), "99 a 77 77 1-320 one 50 7");
+            a.use_gadget("Close", 0);
+        } else {
+            a.keys("x");
+        }
+        a.run(60);
+        assert_eq!((a.dialogs(), a.window_title().as_str()), (0, "Main"));
+        assert!(row(&a, 1).starts_with(" before+"));
+        if workbench.is_some() {
+            // nothing else has changed, the button behind works
+            let after = a.bus.render();
+            let differ = |r: std::ops::Range<usize>| r.filter(|i| main.2[*i] != after.2[*i]).count();
+            assert_eq!((differ(0..main.0 * 18), differ(main.0 * 28..main.2.len())), (0, 0));
+            a.use_gadget("OK", 0);
+            a.run(60);
+            assert_eq!(row(&a, 3), " main 700 4");
+            a.choose(0, 0);
+            a.run(60);
+            a.size_behind(400, 160);
+            a.close_window();
+            a.run(60);
+            assert_eq!(row(&a, 0), "size 400 160");
+        }
+        a.keys("q");
+        ended(&mut a, 4);
+    }
+    // a program that is only a dialog
+    let mut a = app("open_dialog(\"Only\", 100, 40)\nadd_button(5, 1, 1, 50, \"b\")\nwait_key()\nclose_dialog()\nconsole()\nprint(\"end\")\n", |_| {});
+    a.run(60);
+    assert_eq!((a.dialogs(), a.window_title().as_str()), (0, "Only"));
+    a.use_gadget("b", 0);
+    ended(&mut a, 0);
+    assert_eq!(a.output, "end\n");
+}
+
+#[test]
+fn example_dialog() {
+    let mut a = Amiga::new(false);
+    a.workbench = WORKBENCH;
+    a.start(&compile(Path::new("../examples/dialog.l68kn"), None).unwrap_or_else(|e| panic!("{e:?}")).exe, "\n");
+    a.run(100);
+    let settings = |a: &mut Amiga| {
+        assert_eq!(a.choose(0, 0), "Settings...");
+        a.run(60);
+        assert_eq!(a.window_title(), "Settings");
+    };
+    // the n-th thing in the window that is in front
+    let nth = |a: &Amiga, n: usize| a.gadgets[n].id;
+    let before = a.bus.render().2;
+    settings(&mut a);
+    a.use_gadget(&nth(&a, 2).to_string(), 9);
+    a.use_gadget("Cancel", 0);
+    a.run(60);
+    assert!(a.bus.render().2 == before, "Cancel changes nothing");
+    settings(&mut a);
+    a.fill_field(nth(&a, 1), "Nine");
+    a.use_gadget(&nth(&a, 2).to_string(), 9);
+    a.use_gadget(&nth(&a, 4).to_string(), 1);
+    a.fill_field(nth(&a, 3), "99");
+    a.answers.push_back(0);
+    a.use_gadget("OK", 0);
+    a.run(60);
+    assert_eq!((a.asked.len(), a.dialogs()), (1, 1));
+    a.fill_field(nth(&a, 3), "40");
+    a.use_gadget("OK", 0);
+    a.run(60);
+    assert_eq!(a.dialogs(), 0);
+    a.use_gadget(&nth(&a, 1).to_string(), 100);
+    a.run(60);
+    a.save_png("target/example-dialog-app.png");
+    settings(&mut a);
+    assert_eq!(a.gadgets.iter().filter(|g| g.kind == 3 || g.kind == 12).map(|g| a.field(g)).collect::<Vec<_>>(), ["Nine", "40"]);
+    a.keys("esc");
+    a.run(60);
+    a.close_window();
+    ended(&mut a, 0);
 }

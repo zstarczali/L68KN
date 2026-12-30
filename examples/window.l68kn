@@ -1,0 +1,134 @@
+-- window.l68kn -- a program for the Workbench: a window with a menu, buttons, a list and a field
+--
+--  * open_window() opens it on the screen of the Workbench, among those of other programs
+--  * add_button(), add_field(), add_list() put things into it that look like all of the system;
+--    each has a number, and wait_key() returns it when the thing was used, as it returns the
+--    numbers of the menus
+--  * the texts are kept in a file, ask_user() asks before something is lost
+--
+-- The buttons need Kickstart 2.0. Esc, the close gadget or the menu end it.
+
+const ABOUT = 500                       -- the numbers of the menus and the things in the window
+const SAVE = 501
+const QUIT = 502
+const LIST = 510
+const FIELD = 511
+const ADD = 512
+const REMOVE = 513
+const ORDER = 514
+const MOST = 50
+
+string lines[MOST]
+long count = 0
+bool changed = false
+string name = "ram:notes"
+
+function show()
+    gadget_clear_lines(LIST)
+    for i = 0, count - 1 do gadget_add_line(LIST, lines[i]) end
+    gadget_enable(REMOVE, count > 0)
+    at(1, 1)
+    write(count, " notes ")
+end
+
+function load(string from)
+    long f = file_open(from, false)
+    if f == 0 then return end
+    count = 0
+    string s = ""
+    long c = file_getc(f)
+    while c >= 0 and count < MOST do
+        if c == 10 then
+            lines[count] = s
+            count += 1
+            s = ""
+        else
+            s = s .. chr(c)
+        end
+        c = file_getc(f)
+    end
+    file_close(f)
+end
+
+function save()
+    name = ask_file("Save the notes as", name, true)
+    if name == "" then return end
+    long f = file_open(name, true)
+    if f == 0 then
+        ask_user("I cannot write to\n" .. name, "Pity")
+        return
+    end
+    for i = 0, count - 1 do
+        string s = lines[i] .. chr(10)
+        file_write(f, addr(s) + 1, len(s))
+    end
+    file_close(f)
+    changed = false
+end
+
+-- at the end of the list, or at the top
+function add(string text)
+    if text == "" or count == MOST then return end
+    if gadget_value(ORDER) == 1 then
+        for i = count, 1, -1 do lines[i] = lines[i - 1] end
+        lines[0] = text
+    else
+        lines[count] = text
+    end
+    count += 1
+    changed = true
+    gadget_set_text(FIELD, "")
+    show()
+    gadget_select(FIELD)                -- the cursor is there again
+end
+
+function remove(long which)
+    if which < 0 then return end
+    count -= 1
+    for i = which, count - 1 do lines[i] = lines[i + 1] end
+    changed = true
+    show()
+end
+
+menu_add("Project")
+menu_item("About...", ABOUT)
+menu_item("Save as...", SAVE)
+menu_item("Quit", QUIT)
+
+if not open_window("Notes", 304, 136) then
+    print("This program needs the Workbench.")
+    exit(20)
+end
+
+if icon_files() > 0 then                -- a file was dropped on the icon
+    name = icon_file(1)
+    load(name)
+end
+
+add_list(LIST, 8, 20, 288, 72)
+if not add_field(FIELD, 8, 96, 200, "", 60) then
+    at(3, 1)
+    print("The buttons need Kickstart 2.0.")
+end
+add_button(ADD, 216, 96, 80, "Add")
+add_choice(ORDER, 8, 114, 200, "At the end|At the top", 0)
+add_button(REMOVE, 216, 114, 80, "Remove")
+show()
+gadget_select(FIELD)
+
+long e = 0
+repeat
+    e = wait_key()                      -- it sleeps until something happens
+    if e == ABOUT then ask_user("Notes\nAn example of L68KN", "Fine") end
+    if e == SAVE then save() end
+    if e == ADD or e == FIELD then add(gadget_text(FIELD)) end
+    if e == REMOVE then remove(gadget_value(LIST)) end
+    if e == QUIT or e == WINDOW_CLOSE or e == 27 then
+        e = 27
+        if changed then
+            long a = ask_user("The notes are not saved.", "Save|Forget them|Cancel")
+            if a == 1 then save() end
+            if a == 3 or a == 1 and changed then e = 0 end
+        end
+    end
+until e == 27

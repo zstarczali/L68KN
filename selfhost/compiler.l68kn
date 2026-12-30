@@ -134,6 +134,8 @@ bool inmain
 long vbladdr
 
 long rtsym[32]      -- addresses of runtime routines
+long winfn          -- the function open_window
+bool usewin         -- the program calls it: it gets an icon
 
 long em             -- an operand: 0 d16(aN), 1 absolute, 2 d8(a0,dN.l)
 long er
@@ -2218,6 +2220,7 @@ function gencall(long n, long t)
         ncall += 1
         reloc(0, 0)
     else
+        if f == winfn then usewin = true end
         w(0x4EB9)
         reloc(faddr[f], 0)
     end
@@ -3766,6 +3769,7 @@ function readlib(long n)
         pos += 4
         h = srcl()
         if v == K_FUNC then
+            if h == 0xa8810e15 then winfn = nfunc end
             s = addsym(h, len0, v, 0, nfunc)
             faddr[nfunc] = srcl()
             fret[nfunc] = t
@@ -3804,6 +3808,7 @@ function compile(long libn, string name) -> bool
     nstruct = 0
     vbladdr = 0
     aga_only = false
+    usewin = false
     nnode = 0
     tpos = 0
     readlib(libn)

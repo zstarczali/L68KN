@@ -59,7 +59,7 @@ for sec, name, sig, text in entries:
         last = sec
     hlp += "\n".join(textwrap.wrap(sig, 78)) + "\n" + "\n".join("    " + t for t in textwrap.wrap(text, 74)) + "\n"
     md += f"| `{sig}` | {text} |\n"
-keys = re.findall(r"^\s*const (\w+),(\S+)", open("runtime/io.s").read() + "\n" + open("runtime/gfx.s").read() + "\n" + open("runtime/core.s").read(), re.M)
+keys = re.findall(r"^\s*const (\w+),(\S+)", open("runtime/io.s").read() + "\n" + open("runtime/gfx.s").read() + "\n" + open("runtime/core.s").read() + "\n" + open("runtime/window.s").read(), re.M)
 md += "\n## Constants\n\n" + ", ".join(f"`{k}`" for k, _ in keys) + "\n"
 bad = [l for l in hlp.split("\n") if len(l) > 79 or not l.isascii()]
 if bad: sys.exit("l68kn.hlp: these lines are too long or have strange characters:\n" + "\n".join(bad))

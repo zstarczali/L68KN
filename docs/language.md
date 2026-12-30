@@ -24,7 +24,7 @@ In the Shell, `l68knc prog.l68kn` writes the program `prog`. It is on the second
 The editor holds up to 6 texts: Ctrl O and Ctrl N add one, F4 or a click on the names at the top goes to another, Ctrl W closes one.
 A click on the scroll bar at the right edge turns the page, its bright part can be pulled with the mouse; the help and the lists have one too.
 Ctrl F finds, Ctrl E replaces, F2 lists the functions of the text; type a letter there to jump to a name. Ctrl L formats the code: every line stands
-4 spaces in for each block it is in. The debugger, the paint program and disks of your own are in chapter 18.
+4 spaces in for each block it is in. The debugger, the paint program and disks of your own are in chapter 19.
 
 **On a PC** `l68knc prog.l68kn` does the same, and `l68knc prog.l68kn --adf prog.adf` also makes a floppy image that
 starts the program.
@@ -680,7 +680,148 @@ for i = 1, 100000 do x += i & 7 end
 print("frames:", frames() - t)
 ```
 
-## 18. Debugger, pictures, disks: the tools of the editor
+## 18. Programs for the Workbench
+
+<!-- workbench window dialog open_window open_dialog close_dialog add_button add_checkbox add_field add_number add_slider add_choice add_radio add_scrollbar add_list ask_user ask_file icon_files icon_setting gadget_value gadget_text WINDOW_CLOSE WINDOW_SIZE l68win win icon gadget requester -->
+
+`open_window` opens a window on the Workbench instead of a screen of your own. The other programs go on beside it:
+
+```lua
+menu_add("Project")                     -- before the window
+menu_item("About...", 500)
+menu_item("Quit", 501)
+if not open_window("Greetings", 240, 64) then exit(20) end
+add_field(510, 8, 16, 160, "World", 40)
+add_button(511, 176, 16, 56, "Greet")
+long e = 0
+repeat
+    e = wait_key()                      -- sleeps until something happens
+    if e == 510 or e == 511 then
+        at(5, 1)
+        write("Hello ", gadget_text(510), "!      ")
+    end
+    if e == 500 then ask_user("Greetings 1.0", "OK") end
+until e == 501 or e == WINDOW_CLOSE
+```
+
+Everything comes from `inkey()` or `wait_key()`: keys as always, the numbers of menus and of the things in the window, `WINDOW_CLOSE`
+when the user clicks on the close gadget. **You choose the numbers, from 402 on.** What the program does then is its own
+business: without the last line above the close gadget would do nothing. `wait_key` lets the Amiga work for others; a
+program that moves something uses `inkey` and `vsync`.
+
+**Drawing.** `print`, `line`, `fill_rect`, `circle`, `draw_image` and so on draw into the window; 0, 0 is the point under
+the title, and what would be outside stays away. `text_at_pixel(x, y, text)` writes beside a button at the right height. What other windows cover comes back by itself. There are no
+`bob`s, no sprites, no second buffer and no copper: these need the whole display.
+
+**Colours.** The Workbench belongs to all programs, so its colours stay as they are. 0 is the background, 1 the colour of
+texts, 2 the light and 3 the dark or coloured one, whatever the user has set. `color(5, $ff8000)` finds the colour of the
+Workbench that comes nearest, with Kickstart 3.0 it takes a free one if there is any. So call `color` or `image_palette`
+before you draw: what is drawn already does not change.
+
+**Things in the window** have a number, a place and a width. They look as the user's Kickstart draws them:
+
+| | High | `wait_key` returns its number | then |
+|---|---|---|---|
+| `add_button(n, x, y, width, text)` | 14 | when it is pressed | |
+| `add_checkbox(n, x, y, text, on)` | 11 | at each change | `gadget_value(n)` is 0 or 1 |
+| `add_field(n, x, y, width, text, letters)` | 14 | after Return | `gadget_text(n)`, at any time |
+| `add_number(n, x, y, width, value, digits)` | 14 | after Return | `gadget_value(n)`, at any time |
+| `add_slider(n, x, y, width, low, high, value)` | 12 | while it moves | `gadget_value(n)`; the number stands on its right |
+| `add_choice(n, x, y, width, texts, which)` | 14 | at each change | `gadget_value(n)`, 0 is the first; `gadget_text(n)` |
+| `add_radio(n, x, y, texts, which)` | 12 each | at each change | the same, but all texts are seen |
+| `add_scrollbar(n, x, y, width, height, total, seen, first)` | | while it moves | `gadget_value(n)`: the first that is seen |
+| `add_list(n, x, y, width, height)` | | when a line is clicked | `gadget_value(n)`, -1: none; `gadget_text(n)` |
+
+The texts of a choice and of radio buttons have a `|` between them: `"One|Two|Three"`. `gadget_add_line(n, text)` and `gadget_clear_lines(n)` fill a list. `gadget_set` and `gadget_set_text` change what is shown,
+`gadget_enable(n, false)` makes it grey, `gadget_select(n)` puts the cursor into a field. `gadgets_clear()` and `cls(0)` make room for another
+page. All `add_...` need Kickstart 2.0; with an older one they return `false`, the window itself, menus and drawing work with 1.3 too.
+
+**The size.** `window_sizes(200, 80, 600, 400)` before `open_window` lets the user change it. Then `wait_key` returns
+`WINDOW_SIZE`: the inside is empty but for the gadgets, `screen_width()` and `screen_height()` are the new ones, and the program draws again.
+
+**Dialogs.** `open_dialog` opens a small window in front of the first, for settings or questions of your own. The one behind it stays
+as it is and waits. Everything belongs to the dialog now: drawing, `add_...`, the events; its numbers may be the same as those of the
+window. `close_dialog()` goes back. Read what is in the fields before that:
+
+```lua
+const NAME = 510
+const LOUD = 511
+const OK = 512
+string name = "Player 1"
+long loud = 40
+
+function settings()
+    if not open_dialog("Settings", 240, 60) then return end
+    add_field(NAME, 8, 6, 200, name, 20)
+    add_slider(LOUD, 8, 24, 160, 0, 64, loud)
+    add_button(OK, 8, 42, 80, "OK")
+    long e = 0
+    repeat
+        e = wait_key()
+    until e == OK or e == WINDOW_CLOSE
+    if e == OK then
+        name = gadget_text(NAME)
+        loud = gadget_value(LOUD)
+    end
+    close_dialog()
+end
+
+if not open_window("Sound", 300, 100) then exit(20) end
+add_button(500, 8, 80, 96, "Settings...")
+long e = 0
+repeat
+    at(1, 1)
+    write(name, ", ", loud, "      ")
+    e = wait_key()
+    if e == 500 then settings() end
+until e == WINDOW_CLOSE
+```
+
+**Windows of the system.** `ask_user(text, "Save|Forget it|Cancel")` asks a question and returns 1, 2 or 3; `\n` begins a new line.
+`ask_file(title, name, save)` lets the user choose a file and returns its path, or `""`. It needs `asl.library`, which is
+on every disk of Workbench 2.0 or newer, but not on a floppy that starts only your program.
+
+**The icon.** A program is started by its icon. The compiler puts one beside every program that opens a window, unless there is one:
+change it with `IconEdit` or put your own there. `icon_files()` tells how many files were dropped on it, `icon_file(1)` is the first path.
+`icon_setting("SPEED")` reads the tool type `SPEED=...` that the user can write into the icon (*Icons, Information* of the Workbench):
+
+```lua
+string name = "ram:text"
+if icon_files() > 0 then
+    name = icon_file(1)
+else
+    name = ask_file("Which text?", name, false)
+end
+long lines = 0
+if icon_setting("SHORT") ~= "" then lines = 5 end
+```
+
+**A window made with the mouse.** `l68win` is an editor for windows. Write a line `include "main.win"` and press F6 in it (or start
+`l68win` by its icon). *Add* puts something where you click next, drag it, or its corner to make it wider; two clicks, or Return, change its
+text and its name. The window has the size your program will show. T tries it out, S saves it.
+
+The file is a piece of L68KN: the names as constants, `main_open()` that opens the window with everything in it, and `main_draw()` for texts and frames.
+So the program is short:
+
+```lua
+const OK = 600                          -- this part would be in main.win
+function main_open() -> bool
+    if not open_window("Mine", 200, 60) then return false end
+    add_button(OK, 8, 8, 80, "OK")
+    return true
+end
+
+if not main_open() then exit(20) end
+long e = 0
+repeat
+    e = wait_key()
+until e == OK or e == WINDOW_CLOSE
+```
+
+You may add functions of your own at the end of the `.win` file; `l68win` keeps what is below its last line. *Window...* makes a dialog of it: then
+`main_open()` opens it in front of the window that is there. The examples `window.l68kn`, `degrees.l68kn` and `dialog.l68kn` are whole programs.
+
+## 19. Debugger, pictures, disks: the tools of the editor
 
 <!-- debugger debug breakpoint l68paint paint l68map map draw_map project disk floppy shell debug_program debug_go debug_info program_args -->
 
@@ -719,7 +860,7 @@ for sprites and small pictures with up to 16 colours: a row of frames that can b
 file yet, it begins a new one, as wide and with as many colours as the `sprite` in the line says. It writes IFF files; a
 PNG is read, too, and saved as IFF. *Build, Paint program* sets another program instead, for example
 `Work:DPaint/DPaint`, *Sound program* one for sounds. In `l68wb` they run beside the editor. For an `include` F6
-opens the text.
+opens the text, for one of a `.win` file `l68win` (chapter 18).
 
 **Maps.** `asset level = map("level.map")` puts a map made of tiles into the program. F6 in this line opens it in `l68map`:
 choose a tile below, draw above. The first time it asks for the picture with the tiles, all of the same size, one beside
@@ -760,7 +901,7 @@ end
 floppy(0, 9, 0, 0, 0)                   -- the motor off
 ```
 
-## 19. When something goes wrong
+## 20. When something goes wrong
 
 The compiler stops at the first error and says where it is; in the editor the cursor goes there.
 
@@ -784,7 +925,7 @@ If a program **crashes or shows rubbish**, look first for an index outside its a
 
 If **nothing is seen**, the colour may be 0 or black, or `flip()` is missing after `double_buffer()`.
 
-## 20. Limits, and what LZ80N does differently
+## 21. Limits, and what LZ80N does differently
 
 | | |
 |---|---|

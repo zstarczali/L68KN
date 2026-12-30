@@ -1010,6 +1010,7 @@ cls:	bsr rt_need_screen
 	moveq #0,d1
 	move.l rt_vw(a4),d2
 	move.l rt_vh(a4),d3
+	st rt_gdirty(a4)		; buttons come back
 	bra rt_sysfill
 .own:	tst.b rt_dual(a4)
 	bne.s .keep
@@ -1302,6 +1303,8 @@ plot_list:
 	move.l 12(sp),a3
 	move.l 8(sp),d5
 	ble.s .no
+	tst.l rt_sysscr(a4)
+	bne.s .sys
 	move.w rt_rowb+2(a4),d4
 	move.l rt_psize(a4),d7
 	move.l rt_draw(a4),a6
@@ -1339,10 +1342,24 @@ plot_list:
 	bne.s .l
 .no:	rts
 
+.sys:	moveq #0,d0
+	moveq #0,d1
+	move.w (a2)+,d0
+	move.w (a3)+,d1
+	moveq #1,d2
+	moveq #1,d3
+	move.l 4(sp),d4
+	bsr rt_sysfill
+	subq.l #1,d5
+	bne.s .sys
+	rts
+
 	export point,(ll)l		; the colour of a pixel, 0 outside the screen
 point:	bsr rt_need_screen
 	move.l 8(sp),d0
 	move.l 4(sp),d1
+	tst.l rt_sysscr(a4)
+	bne rt_syspoint
 	moveq #0,d3
 	cmp.l rt_w(a4),d0
 	bcc.s .no
@@ -1486,7 +1503,7 @@ rt_linesoft:
 	add.l d5,d6			; error
 .sl:	movem.l d0-d2/d6/d7/a0/a1,-(sp)
 	move.l a3,d2
-	bsr rt_plot
+	bsr.s rt_plotany
 	movem.l (sp)+,d0-d2/d6/d7/a0/a1
 	cmp.l a1,d0
 	bne.s .go
@@ -1504,6 +1521,17 @@ rt_linesoft:
 	add.l d3,d1
 	bra.s .sl
 .sdone:	rts
+; rt_plot, also on a screen of the system
+rt_plotany:
+	tst.l rt_sysscr(a4)
+	beq rt_plot
+	movem.l d2-d4,-(sp)
+	move.l d2,d4
+	moveq #1,d2
+	moveq #1,d3
+	bsr rt_sysfill
+	movem.l (sp)+,d2-d4
+	rts
 
 	export circle,(llll)v		; x, y, radius, colour
 circle:	bsr rt_need_screen
@@ -1548,7 +1576,7 @@ circle:	bsr rt_need_screen
 .one:	move.l a3,d1
 	add.l d4,d1
 	move.l a6,d2
-	bra rt_plot
+	bra rt_plotany
 
 	export fill_circle,(llll)v
 fill_circle:
@@ -2423,7 +2451,7 @@ IMF	equ 24				; not 0: upside down
 
 	export draw_image,(pll)v	; picture, x, y
 draw_image:
-	bsr rt_nosys
+	bsr rt_need_screen
 	move.l 12(sp),a2
 	lea rt_im(a4),a3
 	move.l 8(sp),IMX(a3)
@@ -2440,7 +2468,7 @@ draw_image:
 
 	export draw_image_part,(pllllll)v	; picture, x, y, from x, from y, width, height
 draw_image_part:
-	bsr rt_nosys
+	bsr rt_need_screen
 	lea rt_im(a4),a3
 	move.l 28(sp),a2
 	move.l 24(sp),IMX(a3)
@@ -2452,6 +2480,9 @@ draw_image_part:
 	clr.l IMF(a3)
 ; a2 = picture, a3 = the rectangle: clip to the picture, then to the screen
 rt_image:
+	moveq #0,d0
+	tst.l rt_sysscr(a4)
+	bne rt_sysimage
 	moveq #0,d3
 	move.w (a2),d3			; the picture's width
 	move.l rt_w(a4),d4
@@ -2800,7 +2831,7 @@ bob_part:	bsr rt_nosys
 	const FLIP_Y,2
 	export draw_image_flip,(plll)v	; picture, x, y, FLIP_X + FLIP_Y
 draw_image_flip:
-	bsr rt_nosys
+	bsr rt_need_screen
 	lea rt_im(a4),a3
 	move.l 16(sp),a2
 	move.l 12(sp),IMX(a3)
@@ -2817,7 +2848,7 @@ draw_image_flip:
 
 	export draw_image_part_flip,(plllllll)v	; the same, from x, from y, width, height, flip
 draw_image_part_flip:
-	bsr rt_nosys
+	bsr rt_need_screen
 	lea rt_im(a4),a3
 	move.l 32(sp),a2
 	move.l 28(sp),IMX(a3)
@@ -2828,6 +2859,8 @@ draw_image_part_flip:
 	move.l 8(sp),IMH(a3)
 	move.l 4(sp),d0
 rt_flipped:
+	tst.l rt_sysscr(a4)
+	bne rt_sysimage
 	clr.l IMF(a3)
 	btst #0,d0
 	beq.s .nox

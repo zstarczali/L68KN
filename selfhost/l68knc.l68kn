@@ -47,4 +47,5 @@ if not saveprogram(target) then
     print("cannot write " .. target)
     exit(20)
 end
+giveicon(target)
 print(target .. ": " .. ncode .. " bytes of code")

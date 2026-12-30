@@ -378,6 +378,18 @@ function openmap(string path)
     runtool("l68map", path .. "|" .. cachename(sub(dir .. pic, len(srcdir), 120), K_IMAGE) .. "|" .. pic)
 end
 
+-- include "main.win": l68win makes the file if there is none
+function opendesign(string path)
+    long was = file_size(path)
+    show()
+    long r = runtool("l68win", path)
+    if r == 20 then
+        alert("l68win needs Kickstart 2.0.", "")
+    elseif r == 1 then
+        if was < 0 then message = "It is made: " .. path else message = "Saved: " .. path end
+    end
+end
+
 -- open the file that the line at the cursor names
 function openasset()
     long p = linestart(cur)
@@ -414,6 +426,8 @@ function openasset()
         end
     elseif end1 == ".map" then
         openmap(path)
+    elseif end1 == ".win" then
+        opendesign(path)
     elseif end1 == ".png" or end1 == ".iff" or end1 == ".ilbm" or end1 == ".lbm" or end1 == ".pic" then
         if painter ~= "" and file_size(path) >= 0 then
             givefile(painter, path)

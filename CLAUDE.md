@@ -13,6 +13,9 @@ Lua-like language for the Amiga (OCS + AGA). Sister of ../LZ80N.
 - `runtime/*.s`: the library, assembled by `compiler/src/asm.rs` (asm blocks use asm68k.l68kn; a test compares the two). `export name,(signature)result`.
   a4 = small data, a5 = frame, the rest is scratch; arguments are longs, the last at 4(sp).
   `L68KN_RUNTIME=runtime` reads it from disk without a rebuild.
+- `runtime/window.s`: windows on the Workbench (`open_window`, gadtools, asl, icons); a window is a "system screen" (`rt_sysscr`) with
+  borders (`rt_wox`, `rt_woy`) and shared pens (`rt_wpen`). New library names are taken from every program: choose rare ones.
+- `selfhost/paint.l68kn`, `map.l68kn`, `window.l68kn`: l68paint, l68map, l68win.
 - `compiler/src/emu.rs`: the test Amiga (system calls are emulated in Rust; not a real Kickstart).
 - `docs/language.md` is the manual; every ```lua block in it must be a whole program (the test `manual` compiles and
   runs them). `docs/library.txt` describes every library function. `tools/docs.py` makes the editor's help

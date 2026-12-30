@@ -17,6 +17,8 @@ pub struct Program {
     pub code_size: usize,
     /// Bytes of the program itself, without the runtime library.
     pub own_size: usize,
+    /// It opens a window on the Workbench.
+    pub window: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -186,7 +188,7 @@ pub fn compile_for(path: &Path, text: Option<&str>, debug: i32) -> Result<Progra
         let code = G_ncode as usize;
         writeprogram_();
         let runtime = u32::from_be_bytes(lib.bytes[4..8].try_into().unwrap()) as usize;
-        Ok(Program { exe: std::mem::take(&mut host().out), code_size: code, own_size: code - runtime })
+        Ok(Program { exe: std::mem::take(&mut host().out), code_size: code, own_size: code - runtime, window: G_usewin })
     }
 }
 

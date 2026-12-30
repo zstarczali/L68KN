@@ -1,5 +1,5 @@
 """Makes the Workbench icons in this directory: l68ide.info and l68wb.info (the editor), l68paint.info, l68map.info,
-program.icon (for the programs on the disks that the editor makes), Install.info, examples.info
+l68win.info, program.icon (for the programs on the disks that the editor makes), Install.info, examples.info
 (a drawer), disk.info (the floppy) and drawer.icon, which becomes the .info of the drawer L68KN is
 installed in (it is not called .info: the Workbench would show a drawer that is not there). Plain Python.
 
@@ -122,6 +122,23 @@ for y in range(4):
         if c == 2 and (x * y) % 3 == 1:
             p.box(10 + x * 6, 6 + y * 6, 3, 3, 1)
 icon("l68map.info", TOOL, p, stack=8000)
+
+# the window program: a window with a list, a check mark and a button
+p = tile()
+p.box(8, 4, 48, 23, 1)
+p.box(10, 5, 44, 21, 0)
+p.box(10, 5, 44, 4, 2)
+p.box(12, 6, 4, 2, 1)
+p.box(48, 6, 4, 2, 1)
+p.box(14, 11, 18, 12, 1)
+p.box(16, 12, 14, 10, 2)
+for i in range(3):
+    p.box(18, 13 + i * 3, 10 - i * 2, 1, 1)
+p.box(36, 11, 4, 3, 1)
+p.box(42, 12, 8, 1, 1)
+p.box(36, 18, 14, 5, 1)
+p.box(38, 19, 10, 3, 2)
+icon("l68win.info", TOOL, p, stack=8000)
 
 # a program made with L68KN: a joystick
 p = tile()
