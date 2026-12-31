@@ -15,8 +15,11 @@ WHAT IS IN THE PACKAGES
   amiga/                the same Amiga programs as files, for a hard disk:
                         l68ide (editor), l68knc (compiler for the Shell),
                         l68paint (sprites and pictures), l68map (maps made
-                        of tiles), l68win (windows for the Workbench), l68kn.lib and l68kn.hlp. Keep them in one drawer,
+                        of tiles), l68win (windows for the Workbench), l68kn.lib and
+                        l68kn.hlp. Keep them in one drawer,
                         or let Install put them on your hard disk.
+                        (In the Amiga package they are in the drawer L68KN
+                        itself: unpack it, and start l68ide or l68wb.)
   examples/             46 programs with their pictures and sounds
   docs/                 the manual (manual.pdf, language.md) and all library
                         functions (library.md)

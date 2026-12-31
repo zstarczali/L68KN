@@ -18,7 +18,7 @@ import sys
 import urllib.request
 
 WORKFLOW = '.github/workflows/release.yml'
-ARCHIVE = re.compile(r'^l68kn-(\d+)\.(\d+)\.(\d+)(?:-[a-z0-9]+)+\.(?:zip|tar\.gz)$', re.IGNORECASE)
+ARCHIVE = re.compile(r'^l68kn-(\d+)\.(\d+)\.(\d+)(?:-[a-z0-9]+)+\.(?:zip|tar\.gz|lha)$', re.IGNORECASE)
 DOCUMENTS = {'README.txt', 'CHANGELOG.md', 'LICENSE', 'SHA256SUMS.txt', 'manual.pdf', 'l68kn.adf', 'l68kn2.adf'}
 REQUIRED_PLATFORMS = ['windows-x64', 'windows-arm64', 'macos-x64', 'macos-arm64',
                       'linux-x64', 'linux-arm64', 'amiga']
@@ -85,7 +85,7 @@ def collect_files(root):
     if missing:
         raise ValueError('Missing document files: ' + ', '.join(sorted(missing)))
     # the Amiga package (release.yml, the amiga job) must go up with the others
-    missing = [p for p in REQUIRED_PLATFORMS if not any(n.endswith(f'-{p}.zip') or n.endswith(f'-{p}.tar.gz') for n in files)]
+    missing = [p for p in REQUIRED_PLATFORMS if not any(n.endswith(f'-{p}.zip') or n.endswith(f'-{p}.tar.gz') or n.endswith(f'-{p}.lha') for n in files)]
     if missing:
         raise ValueError('Missing release archives: ' + ', '.join(missing))
     return files, releases.pop()

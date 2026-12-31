@@ -10,7 +10,7 @@ include "convert.l68kn"
 include "amiga.l68kn"
 
 -- the editor has a version of its own, whatever the version of the language is
-string idever = "2.2.0"
+string idever = "2.2.1"
 string langver = "1.5.1"
 
 string mainprog         -- what Build, Run and Debug take; "": the text being edited
@@ -518,7 +518,8 @@ function drawmenubar()
     else
         for i = 0, ntab - 1 do
             if i == tab then path = filename else path = tabname[i] end
-            name = stem(sub(path, len(dirof(path)), 60))
+            name = sub(path, len(dirof(path)), 60)
+            if len(name) > w1 - 3 then name = stem(name) end        -- no room for .l68kn
             if name == "" then name = "(no name)" end
             if mainprog ~= "" and lower(path) == lower(mainprog) then name = "*" .. name end
             a = tabstart() + i * w1
@@ -834,10 +835,17 @@ function confirm(string question) -> bool
     return false
 end
 
+-- the program gets the name of its text without the ending, so there has to be one
+function withending(string name) -> string
+    string s = name
+    if s ~= "" and stem(s) == s then s = s .. ".l68kn" end
+    return s
+end
+
 function savetext() -> bool
     long f
     bool ok = false
-    if filename == "" then filename = ask("Save as:", "") end
+    if filename == "" then filename = withending(ask("Save as:", "")) end
     if filename == "" then return false end
     bar(status, " Saving " .. filename)
     f = file_open(filename, true)
@@ -1756,7 +1764,7 @@ function buildprogram(bool stay) -> bool
     if mainprog ~= "" then prog = mainprog end
     target = stem(prog)
     if target == prog then
-        message = "The file name needs an ending, such as .l68kn"
+        alert("The name " .. prog .. " has no ending, such as .l68kn.", "The program would overwrite its text. Save as: Ctrl A")
         return false
     end
     show()                      -- another window may have been here
@@ -2183,7 +2191,7 @@ function menu(long m, bool bymouse) -> long
                 end
             end
         end
-        mem_fill(addr(scol) + sco, 12 * width, 255)
+        mem_fill(addr(scol) + sco, 13 * width, 255)
         drawrows(0, 11)
         if k == 27 or k == 0x159 or (k == 13 and sel >= 0) then
             ownmenu = false
@@ -2363,7 +2371,7 @@ function command(long k) -> bool
     elseif k == 1 then
         s = ask("Save as:", filename)
         if s ~= "" then
-            filename = s
+            filename = withending(s)
             if savetext() then changed = false end
         end
     elseif k == 17 then
