@@ -2086,7 +2086,7 @@ fn system_screen(workbench: Option<(u16, u16, u32)>) {
     settle(&mut a);
     let line = |a: &Amiga, n: usize| a.bus.system.as_ref().unwrap().line(n);
     let rows = |a: &Amiga| ((a.bus.system.as_ref().unwrap().h - 11) / 8).min(150) - 1;
-    assert_eq!(line(&a, 0).trim(), "t");
+    assert_eq!(line(&a, 0).trim(), "t.l68kn");
     assert_eq!(line(&a, 1), "-- line 1 wide");
     assert!(line(&a, rows(&a)).contains("Welcome"), "{:?}", line(&a, rows(&a)));
     assert!(!a.bus.owned, "the blitter belongs to the system");
@@ -3144,6 +3144,32 @@ fn example_dialog() {
     a.run(60);
     a.close_window();
     ended(&mut a, 0);
+}
+
+/// The menus leave nothing behind; a name without an ending gets one, and the program runs.
+#[test]
+fn ide_menus_and_names() {
+    for workbench in [None, WORKBENCH] {
+        let mut a = ide_on(false, workbench, &[("t.l68kn", "print(1)\n")], "t.l68kn");
+        settle(&mut a);
+        let look = |a: &mut Amiga| {
+            settle(a);
+            a.save_png("target/ide-menu.png");
+            std::fs::read("target/ide-menu.png").unwrap()
+        };
+        let before = look(&mut a);
+        for keys in ["F10 esc", "F10 right esc", "F10 right right esc", "F10 left esc", "F10 right left esc"] {
+            a.keys(keys);
+            assert!(look(&mut a) == before, "{keys}, {}", workbench.is_some());
+        }
+        a.keys("C-n");
+        a.text("print(\"seven\")\n");
+        a.keys("C-r");
+        a.text("two\n");
+        settle(&mut a);
+        assert!(a.files.contains_key("two.l68kn") && a.files.contains_key("two"), "{:?}", a.files.keys());
+        a.save_png("target/ide-names.png");
+    }
 }
 
 /// Tab finishes a name: from the library, the text, an included file, the fields behind a point.

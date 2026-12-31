@@ -25,9 +25,9 @@ jobs:
         run: |
           sh tools/build.sh
           python3 tools/package.py
-          echo "name=$(basename dist/l68kn-*-amiga.zip .zip)-$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
+          echo "name=$(basename dist/l68kn-*-amiga.lha .lha)-$(git rev-parse --short HEAD)" >> "$GITHUB_ENV"
           mkdir out
-          python3 -m zipfile -e dist/l68kn-*-amiga.zip out
+          cp dist/l68kn-*-amiga.lha dist/l68kn.adf dist/l68kn2.adf out
 
       - uses: actions/upload-artifact@v4
         with:

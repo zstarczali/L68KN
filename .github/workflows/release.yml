@@ -1,7 +1,7 @@
 name: release
 
 # Builds L68KN for Windows, macOS and Linux (x64 and ARM64) and packs the compiler, the Amiga floppy and programs,
-# the manual and the examples into one archive per platform. l68kn-<version>-amiga.zip has the Amiga part alone.
+# the manual and the examples into one archive per platform. l68kn-<version>-amiga.lha has the Amiga part alone.
 #
 # * push a tag `v1.2.3` (it must match compiler/Cargo.toml) -> GitHub release
 # * run it by hand (Actions -> release -> Run workflow) -> the archives are kept as workflow artifacts;
@@ -116,7 +116,7 @@ jobs:
             "$c" selfhost/ide.l68kn -o ide.test
             cmp ide.test dist/l68ide
           fi
-          rm -f dist/*-amiga.zip
+          rm -f dist/*-amiga.lha
           "$py" tools/package.py ${{ matrix.name }} "$c"
 
       - uses: actions/upload-artifact@v4
@@ -146,7 +146,7 @@ jobs:
           # this version's section of CHANGELOG.md
           awk -v v="$v" '$0 ~ "^## "v {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
           mkdir files
-          cp artifacts/l68kn-"$v"-*.zip artifacts/l68kn-"$v"-*.tar.gz artifacts/l68kn-"$v".vsix artifacts/l68kn*.adf artifacts/manual.pdf files/
+          cp artifacts/l68kn-"$v"-*.zip artifacts/l68kn-"$v"-*.lha artifacts/l68kn-"$v"-*.tar.gz artifacts/l68kn-"$v".vsix artifacts/l68kn*.adf artifacts/manual.pdf files/
           sed "s/@VERSION@/$v/g; s/@PLATFORM@/all platforms/g" tools/README.txt > files/README.txt
           (cd files && sha256sum * > SHA256SUMS.txt)
           ls -l files

@@ -1,11 +1,12 @@
 """The archives of a release, after tools/build.sh; into dist/.
 
-package.py                       l68kn-<version>-amiga.zip: the floppies, the Amiga programs, examples, manual
+package.py                       l68kn-<version>-amiga.lha: the floppies, the Amiga programs, examples, manual
 package.py linux-x64 l68knc      l68kn-<version>-linux-x64.tar.gz: the same with this compiler for the PC
                                  (.zip for windows-*)
 
 dist/manual.pdf goes in when it is there (.github/workflows/release.yml makes it)."""
 import io, os, re, subprocess, sys, tarfile, zipfile
+import lha
 os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 ver = re.search(r'^version = "(.*?)"', open("compiler/Cargo.toml").read(), re.M)[1]
 platform, exe = sys.argv[1:] or ("amiga", None)
@@ -32,7 +33,14 @@ data = {n: open(f, "rb").read() for n, f in files.items()}
 readme = open("tools/README.txt", encoding="utf8").read().replace("@VERSION@", ver).replace("@PLATFORM@", platform)
 data["README.txt"] = readme.encode()
 mode = lambda n: 0o755 if exe and n == os.path.basename(exe) else 0o644
-if exe and not platform.startswith("windows"):
+if not exe:
+    # a drawer that can be used as it is, wherever it is unpacked: the programs are not in one of their own
+    out = f"dist/{root}.lha"
+    files = {"L68KN.info": data.pop("amiga.info")}
+    for n, d in sorted(data.items(), key=lambda f: f[0].lower()):
+        files["L68KN/" + n.removeprefix("amiga/")] = d
+    lha.write(out, files, os.path.getmtime("dist/l68kn.adf"))
+elif not platform.startswith("windows"):
     out = f"dist/{root}.tar.gz"
     with tarfile.open(out, "w:gz") as t:
         for n, d in sorted(data.items()):
